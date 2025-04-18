@@ -20,11 +20,24 @@ class MtasSSDProcessor : public Processor{
 		virtual void RegisterTree([[maybe_unused]] std::unordered_map<std::string,TTree*>&) final;
 		virtual void CleanupTree() final;
 
+		double GetMaxEnergy() const;
+
+		double GetTopEnergy(int) const;
+
+		double GetBottomEnergy(int) const;
+
 	private:
 
 		void Reset();
 
-		PhysicsData* MaxEvent;
+		double MaxErg;
+		double Maxidx;
+
+		std::vector<int> TopSiHits;
+		std::vector<double> TopSi;
+
+		std::vector<int> BottomSiHits;
+		std::vector<double> BottomSi;
 };
 
 #endif
