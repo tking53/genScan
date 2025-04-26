@@ -20,12 +20,19 @@ class SimpleHPGeProcessor : public Processor{
 		virtual void CleanupTree() final;
 
 		double GetEnergy(int) const;
+		double GetCrystalFireTime(int) const;
+		bool DidCrystalPileup(int) const;
+		bool DidCrystalSaturate(int) const;
+		int GetNumCrystals() const;
 
 	private:
 
 		void Reset();
 
 		std::vector<double> Energies;
+		std::vector<double> TS;
+		std::vector<bool> Saturate;
+		std::vector<bool> Pileup;
 		int NumHPGe;
 };
 
