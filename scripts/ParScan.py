@@ -31,7 +31,7 @@ if __name__ == "__main__":
     nthreads = args.nthreads
 
     ports = [ -1 for _ in files]
-    outputs = [ args.outputdir+os.path.splitext(os.path.basename(x))[0] for x in files ]
+    outputs = [ os.path.normpath(args.outputdir)+'/'+os.path.splitext(os.path.basename(x))[0] for x in files ]
     limits = [ args.limit for _ in files ]
     crates = [ args.max_crates for _ in files ]
     slots = [ args.max_slots for _ in files ]
