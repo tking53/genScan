@@ -9,34 +9,30 @@
 	<Global EventWidth="2" EventWidthUnit="us" CorrelationType="rolling-trigger" />
 	<DetectorDriver>
 		<Processor name="PidProcessor" TofFlip="true">
-			<!-- <Histogram id="01" nbinx="2000" xlow="-200" xhigh="0" /> -->
-			<!-- <Histogram id="02" nbinx="2000" xlow="-200" xhigh="0" /> -->
-			<!-- <Histogram id="03" nbinx="2000" xlow="-200" xhigh="0" /> -->
-			<!-- <Histogram id="04" nbinx="2000" xlow="-200" xhigh="0" /> -->
-			<!-- <Histogram id="05" nbinx="2000" xlow="-200" xhigh="0" /> -->
-			<!-- <Histogram id="06" nbinx="2000" xlow="-200" xhigh="0" /> -->
-			<!-- <Histogram id="07" nbinx="2000" xlow="-200" xhigh="0" /> -->
-			<!-- <Histogram id="08" nbinx="2000" xlow="-200" xhigh="0" /> -->
-			<!-- <Histogram id="09" xlow="-150" xhigh="-145" ylow="10000" yhigh="13000" nbinsx="50" nbinsy="6000" /> -->
-			<!-- <Histogram id="10" xlow="-150" xhigh="-145" ylow="0" yhigh="17000" nbinsx="50" nbinsy="17000" /> -->
-			<!-- <Histogram id="11" xlow="-150" xhigh="-145" ylow="0" yhigh="13000" nbinsx="50" nbinsy="13000" /> -->
-			<!-- <Histogram id="12" xlow="-150" xhigh="-145" ylow="0" yhigh="13000" nbinsx="50" nbinsy="13000" /> -->
-			<!-- <Histogram id="13" xlow="-152" xhigh="-147" ylow="10000" yhigh="13000" nbinsx="50" nbinsy="6000" /> -->
-			<!-- <Histogram id="14" xlow="-152" xhigh="-147" ylow="0" yhigh="17000" nbinsx="50" nbinsy="17000" /> -->
-			<!-- <Histogram id="15" xlow="-152" xhigh="-147" ylow="0" yhigh="13000" nbinsx="50" nbinsy="13000" /> -->
-			<!-- <Histogram id="16" xlow="-152" xhigh="-147" ylow="0" yhigh="17000" nbinsx="50" nbinsy="17000" /> -->
-			<!-- <Histogram id="17" xlow="-143" xhigh="-138" ylow="10000" yhigh="13000" nbinsx="50" nbinsy="6000" /> -->
-			<!-- <Histogram id="18" xlow="-143" xhigh="-138" ylow="0" yhigh="17000" nbinsx="50" nbinsy="17000" /> -->
-			<!-- <Histogram id="19" xlow="-143" xhigh="-138" ylow="0" yhigh="13000" nbinsx="50" nbinsy="13000" /> -->
-			<!-- <Histogram id="20" xlow="-143" xhigh="-138" ylow="0" yhigh="17000" nbinsx="50" nbinsy="17000" /> -->
-			<!-- <Histogram id="21" xlow="-143" xhigh="-138" ylow="10000" yhigh="13000" nbinsx="50" nbinsy="6000" /> -->
-			<!-- <Histogram id="22" xlow="-143" xhigh="-138" ylow="0" yhigh="17000" nbinsx="50" nbinsy="17000" /> -->
-			<!-- <Histogram id="23" xlow="-143" xhigh="-138" ylow="0" yhigh="13000" nbinsx="50" nbinsy="13000" /> -->
-			<!-- <Histogram id="24" xlow="-143" xhigh="-138" ylow="0" yhigh="17000" nbinsx="50" nbinsy="17000" /> -->
-			<!-- <Histogram id="3000" xlow="-20" xhigh="20" ylow="-20" yhigh="20" nbinsx="400" nbinsy="400" /> -->
-			<!-- <Histogram id="3010" xlow="-20" xhigh="20" ylow="-20" yhigh="20" nbinsx="400" nbinsy="400" /> -->
-			<!-- <Histogram id="4000" xlow="-20" xhigh="20" ylow="-20" yhigh="20" nbinsx="400" nbinsy="400" /> -->
-			<!-- <Histogram id="4010" xlow="-20" xhigh="20" ylow="-20" yhigh="20" nbinsx="400" nbinsy="400" /> -->
+			<Histogram id="101" nbinx="200" xlow="-200" xhigh="-180" />
+			<Histogram id="102" nbinx="200" xlow="-200" xhigh="-180" />
+			<Histogram id="105" nbinx="220" xlow="-200" xhigh="-160" />
+			<Histogram id="106" nbinx="220" xlow="-200" xhigh="-160" />
+			<Histogram id="107" nbinx="220" xlow="-200" xhigh="-160" />
+			<Histogram id="108" nbinx="220" xlow="-200" xhigh="-160" />
+
+			<Histogram id="109" xlow="-200" xhigh="-180" ylow="0" yhigh="25000" nbinsx="200" nbinsy="25000" />
+			<Histogram id="110" xlow="-200" xhigh="-180" ylow="0" yhigh="31000" nbinsx="200" nbinsy="31000" />
+			<Histogram id="111" xlow="-200" xhigh="-180" ylow="0" yhigh="31000" nbinsx="200" nbinsy="31000" />
+
+			<Histogram id="117" xlow="-195" xhigh="-175" ylow="0" yhigh="25000" nbinsx="400" nbinsy="25000" />
+			<Histogram id="118" xlow="-195" xhigh="-175" ylow="0" yhigh="31000" nbinsx="400" nbinsy="31000" />
+			<Histogram id="119" xlow="-195" xhigh="-175" ylow="0" yhigh="31000" nbinsx="400" nbinsy="31000" />
+			
+			<Histogram id="121" xlow="-200" xhigh="-180" ylow="0" yhigh="25000" nbinsx="400" nbinsy="25000" />
+			<Histogram id="122" xlow="-200" xhigh="-180" ylow="0" yhigh="31000" nbinsx="400" nbinsy="31000" />
+			<Histogram id="123" xlow="-200" xhigh="-180" ylow="0" yhigh="31000" nbinsx="400" nbinsy="31000" />
+			
+			<Histogram id="3000" xlow="-20" xhigh="20" ylow="-20" yhigh="20" nbinsx="400" nbinsy="400" /> 
+			<Histogram id="3010" xlow="-20" xhigh="20" ylow="-20" yhigh="20" nbinsx="400" nbinsy="400" />
+			<Histogram id="4000" xlow="-20" xhigh="20" ylow="-20" yhigh="20" nbinsx="400" nbinsy="400" />
+			<Histogram id="5000" xlow="-20" xhigh="20" ylow="-20" yhigh="20" nbinsx="400" nbinsy="400" />
+			<Histogram id="5010" xlow="-20" xhigh="20" ylow="-20" yhigh="20" nbinsx="400" nbinsy="400" />
 		</Processor>
 		<Processor name="PSPMTProcessor" method="corners" >
 			<HighGain dyLow="30" dyHigh="65536"/>

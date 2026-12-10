@@ -1,0 +1,320 @@
+<?xml version='1.0' encoding='utf-8'?>
+<Configuration>
+	<Author>
+		<Name>T. T. King</Name>
+		<Date>November 17th, 2026</Date>
+		<Email>default AT gmail</Email>
+	</Author>
+	<Description> Initial XML for W5Testings </Description>
+	<Global EventWidth="2" EventWidthUnit="us" CorrelationType="rolling-trigger" />
+	<DetectorDriver>
+		<Processor name="RootDevProcessor" included_types="dssd"/>
+		<Processor name="DSSDProcessor" NumDSSDs="1" NumStrips="32">
+				<Histogram id="1" nbinsx="32" xlow="0" xhigh="32" nbinsy="32" ylow="0" yhigh="32" />
+		</Processor>
+	</DetectorDriver>
+	<Map>
+		<Crate number="0">
+			<Module number="0" Revision="D" Frequency="100" Firmware="R32777" TraceDelay="120">
+				<Channel number="0" type="dssd" subtype="LL" group="0" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="1" type="dssd" subtype="LL" group="1" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="2" type="dssd" subtype="LL" group="2" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="3" type="dssd" subtype="LL" group="3" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="4" type="dssd" subtype="LL" group="4" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="5" type="dssd" subtype="LL" group="5" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="6" type="dssd" subtype="LL" group="6" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="7" type="dssd" subtype="LL" group="7" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="8" type="dssd" subtype="LL" group="8" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="9" type="dssd" subtype="LL" group="9" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="10" type="dssd" subtype="LL" group="10" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="11" type="dssd" subtype="LL" group="11" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="12" type="dssd" subtype="LL" group="12" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="13" type="dssd" subtype="LL" group="13" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="14" type="dssd" subtype="LL" group="14" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="15" type="dssd" subtype="LL" group="15" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+			</Module>
+			<Module number="1" Revision="D" Frequency="100" Firmware="R32777" TraceDelay="120">
+				<Channel number="0" type="dssd" subtype="LL" group="16" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="1" type="dssd" subtype="LL" group="17" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="2" type="dssd" subtype="LL" group="18" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="3" type="dssd" subtype="LL" group="19" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="4" type="dssd" subtype="LL" group="20" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="5" type="dssd" subtype="LL" group="21" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="6" type="dssd" subtype="LL" group="22" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="7" type="dssd" subtype="LL" group="23" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="8" type="dssd" subtype="LL" group="24" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="9" type="dssd" subtype="LL" group="25" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="10" type="dssd" subtype="LL" group="26" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="11" type="dssd" subtype="LL" group="27" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="12" type="dssd" subtype="LL" group="28" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="13" type="dssd" subtype="LL" group="29" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="14" type="dssd" subtype="LL" group="30" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="15" type="dssd" subtype="LL" group="31" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+			</Module>
+			<Module number="2" Revision="D" Frequency="100" Firmware="R32777" TraceDelay="120">
+				<Channel number="0" type="dssd" subtype="HG" group="0" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="1" type="dssd" subtype="HG" group="1" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="2" type="dssd" subtype="HG" group="2" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="3" type="dssd" subtype="HG" group="3" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="4" type="dssd" subtype="HG" group="4" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="5" type="dssd" subtype="HG" group="5" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="6" type="dssd" subtype="HG" group="6" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="7" type="dssd" subtype="HG" group="7" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="8" type="dssd" subtype="HG" group="8" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="9" type="dssd" subtype="HG" group="9" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="10" type="dssd" subtype="HG" group="10" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="11" type="dssd" subtype="HG" group="11" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="12" type="dssd" subtype="HG" group="12" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="13" type="dssd" subtype="HG" group="13" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="14" type="dssd" subtype="HG" group="14" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="15" type="dssd" subtype="HG" group="15" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+			</Module>
+			<Module number="3" Revision="D" Frequency="100" Firmware="R32777" TraceDelay="120">
+				<Channel number="0" type="dssd" subtype="HG" group="16" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="1" type="dssd" subtype="HG" group="17" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="2" type="dssd" subtype="HG" group="18" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="3" type="dssd" subtype="HG" group="19" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="4" type="dssd" subtype="HG" group="20" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="5" type="dssd" subtype="HG" group="21" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="6" type="dssd" subtype="HG" group="22" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="7" type="dssd" subtype="HG" group="23" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="8" type="dssd" subtype="HG" group="24" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="9" type="dssd" subtype="HG" group="25" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="10" type="dssd" subtype="HG" group="26" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="11" type="dssd" subtype="HG" group="27" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="12" type="dssd" subtype="HG" group="28" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="13" type="dssd" subtype="HG" group="29" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="14" type="dssd" subtype="HG" group="30" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="15" type="dssd" subtype="HG" group="31" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+			</Module>
+			<Module number="4" Revision="D" Frequency="100" Firmware="R32777" TraceDelay="120">
+				<Channel number="0" type="dssd" subtype="LG" group="0" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="1" type="dssd" subtype="LG" group="1" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="2" type="dssd" subtype="LG" group="2" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="3" type="dssd" subtype="LG" group="3" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="4" type="dssd" subtype="LG" group="4" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="5" type="dssd" subtype="LG" group="5" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="6" type="dssd" subtype="LG" group="6" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="7" type="dssd" subtype="LG" group="7" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="8" type="dssd" subtype="LG" group="8" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="9" type="dssd" subtype="LG" group="9" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="10" type="dssd" subtype="LG" group="10" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="11" type="dssd" subtype="LG" group="11" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="12" type="dssd" subtype="LG" group="12" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="13" type="dssd" subtype="LG" group="13" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="14" type="dssd" subtype="LG" group="14" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="15" type="dssd" subtype="LG" group="15" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+			</Module>
+			<Module number="5" Revision="D" Frequency="100" Firmware="R32777" TraceDelay="120">
+				<Channel number="0" type="dssd" subtype="LG" group="16" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="1" type="dssd" subtype="LG" group="17" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="2" type="dssd" subtype="LG" group="18" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="3" type="dssd" subtype="LG" group="19" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="4" type="dssd" subtype="LG" group="20" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="5" type="dssd" subtype="LG" group="21" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="6" type="dssd" subtype="LG" group="22" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="7" type="dssd" subtype="LG" group="23" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="8" type="dssd" subtype="LG" group="24" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="9" type="dssd" subtype="LG" group="25" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="10" type="dssd" subtype="LG" group="26" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="11" type="dssd" subtype="LG" group="27" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="12" type="dssd" subtype="LG" group="28" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="13" type="dssd" subtype="LG" group="29" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="14" type="dssd" subtype="LG" group="30" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+				<Channel number="15" type="dssd" subtype="LG" group="31" tags="dssd0">
+					<Calibration model="linear" min="0">0 1</Calibration>
+				</Channel>
+			</Module>
+		</Crate>
+	</Map>
+</Configuration>
