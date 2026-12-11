@@ -1,4 +1,4 @@
-#include "e23064Processor.hpp"
+#include "TKEProcessor.hpp"
 
 #include "CutManager.hpp"
 #include "EventSummary.hpp"
@@ -9,8 +9,8 @@
 #include <stdexcept>
 #include <string>
 
-e23064Processor::e23064Processor(const std::string& log)
-	: Processor(log, "e23064Processor", {}){
+TKEProcessor::TKEProcessor(const std::string& log)
+	: Processor(log, "TKEProcessor", {}){
 	this->DSSDProc = std::make_shared<DSSDProcessor>(log);
 	this->PidProc = std::make_shared<PidProcessor>(log);
 	this->CloverProc = std::make_shared<CloverProcessor>(log);
@@ -65,7 +65,7 @@ e23064Processor::e23064Processor(const std::string& log)
 	this->Reset();
 }
 
-[[maybe_unused]] bool e23064Processor::PreProcess(EventHistoryManager* eventhistory, PLOTS::PlotRegistry* hismanager, CUTS::CutRegistry* cutmanager) {
+[[maybe_unused]] bool TKEProcessor::PreProcess(EventHistoryManager* eventhistory, PLOTS::PlotRegistry* hismanager, CUTS::CutRegistry* cutmanager) {
 	Processor::PreProcess();
 
 	auto summary = eventhistory->GetCurrentEventSummary();
@@ -95,7 +95,7 @@ e23064Processor::e23064Processor(const std::string& log)
 	return true;
 }
 
-[[maybe_unused]] bool e23064Processor::Process(EventHistoryManager* eventhistory, PLOTS::PlotRegistry* hismanager, CUTS::CutRegistry* cutmanager) {
+[[maybe_unused]] bool TKEProcessor::Process(EventHistoryManager* eventhistory, PLOTS::PlotRegistry* hismanager, CUTS::CutRegistry* cutmanager) {
 	Processor::Process();
 	if (this->EventHasDSSD) {
 		this->DSSDProc->Process(eventhistory, hismanager, cutmanager);
@@ -168,7 +168,7 @@ e23064Processor::e23064Processor(const std::string& log)
 	return true;
 }
 
-[[maybe_unused]] bool e23064Processor::PostProcess(EventHistoryManager* eventhistory, PLOTS::PlotRegistry* hismanager, CUTS::CutRegistry* cutmanager) {
+[[maybe_unused]] bool TKEProcessor::PostProcess(EventHistoryManager* eventhistory, PLOTS::PlotRegistry* hismanager, CUTS::CutRegistry* cutmanager) {
 	Processor::PostProcess();
 	if (this->EventHasDSSD) {
 		this->DSSDProc->PostProcess(eventhistory, hismanager, cutmanager);
@@ -187,14 +187,14 @@ e23064Processor::e23064Processor(const std::string& log)
 	return true;
 }
 
-void e23064Processor::Finalize() {
+void TKEProcessor::Finalize() {
 	this->DSSDProc->Finalize();
 	this->PidProc->Finalize();
 	this->CloverProc->Finalize();
 	this->console->info("{} has been finalized", this->ProcessorName);
 }
 
-void e23064Processor::Init(const pugi::xml_node& config) {
+void TKEProcessor::Init(const pugi::xml_node& config) {
 	this->IsotopeCuts.clear();
 	this->IsotopeTags.clear();
 
@@ -214,21 +214,21 @@ void e23064Processor::Init(const pugi::xml_node& config) {
             this->VetoProc->Init(proc);
             this->ConfigHasVeto = true;
         } else {
-			throw std::runtime_error("unknown subprocessor declared in e23064Processor");
+			throw std::runtime_error("unknown subprocessor declared in TKEProcessor");
 		}
 	}
 
 	if (!this->ConfigHasDSSD) {
-		throw std::runtime_error("missing DSSDProcessor in e23064Processor");
+		throw std::runtime_error("missing DSSDProcessor in TKEProcessor");
 	}
 	if (!this->ConfigHasPid) {
-		throw std::runtime_error("missing PidProcessor in e23064Processor");
+		throw std::runtime_error("missing PidProcessor in TKEProcessor");
 	}
 	if (!this->ConfigHasClover) {
-		throw std::runtime_error("missing CloverProcessor in e23064Processor");
+		throw std::runtime_error("missing CloverProcessor in TKEProcessor");
 	}
     if (!this->ConfigHasVeto) {
-        throw std::runtime_error("missing VetoProcessor in e23064Processor");
+        throw std::runtime_error("missing VetoProcessor in TKEProcessor");
     }
 
 	this->DSSDThreshold = config.attribute("DSSDThreshold").as_double(0.0);
@@ -249,33 +249,33 @@ void e23064Processor::Init(const pugi::xml_node& config) {
 	this->LoadCustomCuts(config);
 }
 
-void e23064Processor::DeclarePlots(PLOTS::PlotRegistry* hismanager) {
+void TKEProcessor::DeclarePlots(PLOTS::PlotRegistry* hismanager) {
 	this->DSSDProc->DeclarePlots(hismanager);
 	this->PidProc->DeclarePlots(hismanager);
 	this->CloverProc->DeclarePlots(hismanager);
 	this->VetoProc->DeclarePlots(hismanager);
 
-	hismanager->RegisterPlot<TH1F>("EXP_1000", "E23064::Ion TKE; Energy (arb))", this->h1dsettings.at(1000));
-	hismanager->RegisterPlot<TH1F>("EXP_1001", "E23064::DSSD low-gain sum; Energy (keV)", this->h1dsettings.at(1001));
-	hismanager->RegisterPlot<TH1F>("EXP_1002", "E23064::4-pin sum; Energy (keV)", this->h1dsettings.at(1002));
-	hismanager->RegisterPlot<TH1F>("EXP_1100", "E23064::Clover singles ungated; Energy (keV)", this->h1dsettings.at(1100));
-	hismanager->RegisterPlot<TH2F>("EXP_1200", "E23064::DSSD LG vs pin sum; DSSD LG (keV); Pin sum (keV)", this->h2dsettings.at(1200));
-	hismanager->RegisterPlot<TH2F>("EXP_1300", "E23064::TKE vs dE; TKE (keV); Pin 1 dE (keV)", this->h2dsettings.at(1300));
-    hismanager->RegisterPlot<TH2F>("EXP_1301", "E23064::TKE vs dE; TKE (keV); Pin 2 dE (keV)", this->h2dsettings.at(1301));
-    hismanager->RegisterPlot<TH2F>("EXP_1302", "E23064::TKE vs dE; TKE (keV); Pin 3 dE (keV)", this->h2dsettings.at(1302));
-    hismanager->RegisterPlot<TH2F>("EXP_1303", "E23064::TKE vs dE; TKE (keV); Pin 4 dE (keV)", this->h2dsettings.at(1303));
+	hismanager->RegisterPlot<TH1F>("EXP_1000", "TKE::Ion TKE; Energy (arb))", this->h1dsettings.at(1000));
+	hismanager->RegisterPlot<TH1F>("EXP_1001", "TKE::DSSD low-gain sum; Energy (keV)", this->h1dsettings.at(1001));
+	hismanager->RegisterPlot<TH1F>("EXP_1002", "TKE::4-pin sum; Energy (keV)", this->h1dsettings.at(1002));
+	hismanager->RegisterPlot<TH1F>("EXP_1100", "TKE::Clover singles ungated; Energy (keV)", this->h1dsettings.at(1100));
+	hismanager->RegisterPlot<TH2F>("EXP_1200", "TKE::DSSD LG vs pin sum; DSSD LG (keV); Pin sum (keV)", this->h2dsettings.at(1200));
+	hismanager->RegisterPlot<TH2F>("EXP_1300", "TKE::TKE vs dE; TKE (keV); Pin 1 dE (keV)", this->h2dsettings.at(1300));
+    hismanager->RegisterPlot<TH2F>("EXP_1301", "TKE::TKE vs dE; TKE (keV); Pin 2 dE (keV)", this->h2dsettings.at(1301));
+    hismanager->RegisterPlot<TH2F>("EXP_1302", "TKE::TKE vs dE; TKE (keV); Pin 3 dE (keV)", this->h2dsettings.at(1302));
+    hismanager->RegisterPlot<TH2F>("EXP_1303", "TKE::TKE vs dE; TKE (keV); Pin 4 dE (keV)", this->h2dsettings.at(1303));
 
 	for (size_t ii = 0; ii < this->IsotopeTags.size(); ++ii) {
 		const auto label = "EXP_" + std::to_string(2000 + static_cast<int>(ii));
-		const auto title = "E23064 Clover Singles gated on " + this->IsotopeTags[ii] + "; Energy (keV)";
+		const auto title = "TKE Clover Singles gated on " + this->IsotopeTags[ii] + "; Energy (keV)";
 		hismanager->RegisterPlot<TH1F>(label, title, this->h1dsettings.at(2000));
 	}
 
 	this->console->info("Finished Declaring Plots");
 }
 
-void e23064Processor::RegisterTree(std::unordered_map<std::string, TTree*>& outputtrees) {
-	this->OutputTree = new TTree("e23064", "e23064 Processor output");
+void TKEProcessor::RegisterTree(std::unordered_map<std::string, TTree*>& outputtrees) {
+	this->OutputTree = new TTree("TKE", "TKE Processor output");
 	this->OutputTree->Branch("exp", &(this->EXPData));
 	outputtrees[this->ProcessorName] = this->OutputTree;
 
@@ -285,7 +285,7 @@ void e23064Processor::RegisterTree(std::unordered_map<std::string, TTree*>& outp
 	this->VetoProc->RegisterTree(outputtrees);
 }
 
-void e23064Processor::CleanupTree() {
+void TKEProcessor::CleanupTree() {
 	this->DSSDProc->CleanupTree();
 	this->PidProc->CleanupTree();
 	this->CloverProc->CleanupTree();
@@ -294,21 +294,21 @@ void e23064Processor::CleanupTree() {
 	this->EXPData = ProcessorStruct::DEFAULT_EXP_STRUCT;
 }
 
-void e23064Processor::RegisterCuts(CUTS::CutRegistry* cutmanager) {
+void TKEProcessor::RegisterCuts(CUTS::CutRegistry* cutmanager) {
 	this->DSSDProc->RegisterCuts(cutmanager);
 	this->PidProc->RegisterCuts(cutmanager);
 	this->CloverProc->RegisterCuts(cutmanager);
 	this->VetoProc->RegisterCuts(cutmanager);
 }
 
-void e23064Processor::Reset() {
+void TKEProcessor::Reset() {
 	this->EventHasDSSD = false;
 	this->EventHasPid = false;
 	this->EventHasClover = false;
 	this->EventHasVeto = false;
 }
 
-bool e23064Processor::IsWithinPidGate(const EventSummary* summary, const std::string& cutid, CUTS::CutRegistry* cutmanager) const {
+bool TKEProcessor::IsWithinPidGate(const EventSummary* summary, const std::string& cutid, CUTS::CutRegistry* cutmanager) const {
 	if (summary == nullptr || cutmanager == nullptr) {
 		return false;
 	}
@@ -323,7 +323,7 @@ bool e23064Processor::IsWithinPidGate(const EventSummary* summary, const std::st
 
 
 
-double e23064Processor::ComputePinEnergySum(bool& valid) const {
+double TKEProcessor::ComputePinEnergySum(bool& valid) const {
 	valid = false;
 
 	double total = 0.0;

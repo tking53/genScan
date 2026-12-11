@@ -14,7 +14,7 @@
 #include "BSMExpProcessor.hpp"
 #include "e21069b_fp2Processor.hpp"
 #include "e21027Processor.hpp"
-#include "e23064Processor.hpp"
+#include "TKEProcessor.hpp"
 #include "KClComptonProcessor.hpp"
 #include "ribf168Processor.hpp"
 #include "YAPProcessor.hpp"
@@ -123,8 +123,8 @@ void ProcessorList::CreateProc(const std::string& name) {
 		known_processors.push_back(std::make_shared<e21027Processor>(this->LogName));
 	} else if (name.compare("e21069b_fp2Processor") == 0) {
 		known_processors.push_back(std::make_shared<e21069b_fp2Processor>(this->LogName));
-	} else if (name.compare("e23064Processor") == 0) {
-		known_processors.push_back(std::make_shared<e23064Processor>(this->LogName));
+	} else if (name.compare("TKEProcessor") == 0) {
+		known_processors.push_back(std::make_shared<TKEProcessor>(this->LogName));
 	} else if (name.compare("EBSSProcessor") == 0) {
 		known_processors.push_back(std::make_shared<EBSSProcessor>(this->LogName));
 	} else if (name.compare("KClComptonProcessor") == 0) {

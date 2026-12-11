@@ -1,5 +1,5 @@
-#ifndef __E23064_PROCESSOR_HPP__
-#define __E23064_PROCESSOR_HPP__
+#ifndef __TKE_PROCESSOR_HPP__
+#define __TKE_PROCESSOR_HPP__
 
 #include "CloverProcessor.hpp"
 #include "DSSDProcessor.hpp"
@@ -7,7 +7,7 @@
 #include "VetoProcessor.hpp"
 #include "Processor.hpp"
 
-#include "e23064Struct.hpp"
+#include "TKEStruct.hpp"
 
 #include <memory>
 #include <string>
@@ -15,10 +15,10 @@
 #include <utility>
 #include <vector>
 
-class e23064Processor : public Processor {
+class TKEProcessor : public Processor {
 public:
-	e23064Processor(const std::string&);
-	virtual ~e23064Processor() = default;
+	TKEProcessor(const std::string&);
+	virtual ~TKEProcessor() = default;
 
 	[[maybe_unused]] virtual bool PreProcess(EventHistoryManager*, PLOTS::PlotRegistry*, CUTS::CutRegistry*) final;
 	[[maybe_unused]] virtual bool Process(EventHistoryManager*, PLOTS::PlotRegistry*, CUTS::CutRegistry*) final;

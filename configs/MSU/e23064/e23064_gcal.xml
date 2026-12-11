@@ -8,7 +8,7 @@
 	<Description> Calibrated Gammas XML for E23064 (Pb seniority Isomers)</Description>
 	<Global EventWidth="2" EventWidthUnit="us" CorrelationType="rolling-trigger" />
 	<DetectorDriver>
-		<Processor name="e23064Processor" RequireAllPins="true" DSSDThreshold="0.0" PinThreshold="0.0" ImplantDSSDIndex="0">
+		<Processor name="TKEProcessor" RequireAllPins="true" DSSDThreshold="0.0" PinThreshold="0.0" ImplantDSSDIndex="0">
 			<Processor name="DSSDProcessor" NumDSSDs="1" NumStrips="64">
 				<Histogram id="11" nbinsx="6553" xlow="0" xhigh="65536" />
 				<Histogram id="12" nbinsx="6553" xlow="0" xhigh="65536" />

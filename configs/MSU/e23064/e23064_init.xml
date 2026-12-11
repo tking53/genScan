@@ -18,7 +18,7 @@
 				<!-- <PSD begin="45" middle="85" end="240" pre="5" post="10" fraction="0.75" /> -->
 			<!-- </settings> -->
 		<!-- </Analyzer> -->
-		<Processor name="e23064Processor" RequireAllPins="true" DSSDThreshold="0.0" PinThreshold="0.0" ImplantDSSDIndex="0">
+		<Processor name="TKEProcessor" RequireAllPins="true" DSSDThreshold="0.0" PinThreshold="0.0" ImplantDSSDIndex="0">
 			<Processor name="DSSDProcessor" NumDSSDs="1" NumStrips="64">
 				<Histogram id="11" nbinsx="6553" xlow="0" xhigh="65536" />
 				<Histogram id="12" nbinsx="6553" xlow="0" xhigh="65536" />

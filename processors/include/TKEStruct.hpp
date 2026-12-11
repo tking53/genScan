@@ -1,5 +1,5 @@
-#ifndef __E23064STRUCT_HPP__
-#define __E23064STRUCT_HPP__
+#ifndef __TKESTRUCT_HPP__
+#define __TKESTRUCT_HPP__
 
 namespace ProcessorStruct {
 	struct EXP {
@@ -7,4 +7,4 @@ namespace ProcessorStruct {
         double pin_sum = -999.0;
     }; static const EXP DEFAULT_EXP_STRUCT;
 } // namespace ProcessorStruct
-#endif // !__E23064STRUCT_HPP__
+#endif // !__TKESTRUCT_HPP__
