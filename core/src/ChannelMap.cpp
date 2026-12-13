@@ -178,6 +178,18 @@ void ChannelMap::SetInternalTrapParams(int crid, int bid, int cid, int fl, int f
 	val.InternalFilter = TrapezoidFilter<float, uint16_t>(fl, fg, fb, ftau);
 	val.InternalParams = ip;
 }
+void ChannelMap::SetChannelTraceDelay(int crid, int bid, int cid, double tracedelay) {
+	auto gcid = this->GetGlobalChanID(crid, bid, cid);
+	if ((gcid >= MAX_FID) or (cid >= MAX_CHANNELS_PER_BOARD)) {
+		throw std::runtime_error("Invalid config file, Crate : " + std::to_string(crid) + " Board : " + std::to_string(bid) + " Channel : " + std::to_string(cid) + " Is Invalid");
+	}
+	this->ChannelConfigMap.at(gcid).TraceDelay = tracedelay;
+}
+
+[[nodiscard]] double ChannelMap::GetChannelTraceDelay(int crid, int bid, int cid) const {
+	return this->ChannelConfigMap.at(this->GetGlobalChanID(crid, bid, cid)).TraceDelay;
+}
+
 void ChannelMap::SetIntegralParams(int crid, int bid, int cid, int bl, int bu, int il, int iu, const std::vector<double>& ip) {
 	auto gcid = this->GetGlobalChanID(crid, bid, cid);
 	auto gbid = this->GetGlobalBoardID(crid, bid);

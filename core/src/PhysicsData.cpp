@@ -43,6 +43,9 @@ PhysicsData::PhysicsData(int headerlength, int eventlength, int cratenum, int mo
 	this->Group = "";
 	this->Tags = "";
 	this->TagList = {};
+
+	this->NSPerSample = 0.0;
+	this->TraceDelayNS = -1.0;
 }
 
 PhysicsData::PhysicsData(const PhysicsData& other)
@@ -89,7 +92,8 @@ PhysicsData::PhysicsData(const PhysicsData& other)
 	, InternalIntegralRaw(other.InternalIntegralRaw)
 	, InternalIntegralEnergy(other.InternalIntegralEnergy)
 	, AliasValue(other.AliasValue) 
-	, NSPerSample(other.NSPerSample) {
+	, NSPerSample(other.NSPerSample)
+	, TraceDelayNS(other.TraceDelayNS) {
 }
 
 PhysicsData::PhysicsData(PhysicsData&& other) noexcept
@@ -136,7 +140,8 @@ PhysicsData::PhysicsData(PhysicsData&& other) noexcept
 	, InternalIntegralRaw(other.InternalIntegralRaw)
 	, InternalIntegralEnergy(other.InternalIntegralEnergy)
 	, AliasValue(other.AliasValue) 
-	, NSPerSample(other.NSPerSample) {
+	, NSPerSample(other.NSPerSample)
+	, TraceDelayNS(other.TraceDelayNS) {
 }
 
 PhysicsData& PhysicsData::operator=(const PhysicsData& other) {
@@ -185,6 +190,7 @@ PhysicsData& PhysicsData::operator=(const PhysicsData& other) {
 		InternalIntegralEnergy = other.InternalIntegralEnergy;
 		AliasValue = other.AliasValue;
 		NSPerSample = other.NSPerSample;
+		TraceDelayNS = other.TraceDelayNS;
 	}
 	return *this;
 }
@@ -235,6 +241,7 @@ PhysicsData& PhysicsData::operator=(PhysicsData&& other) noexcept {
 		InternalIntegralEnergy = other.InternalIntegralEnergy;
 		AliasValue = other.AliasValue;
 		NSPerSample = other.NSPerSample;
+		TraceDelayNS = other.TraceDelayNS;
 	}
 	return *this;
 }
@@ -703,14 +710,18 @@ double PhysicsData::GetQDC(size_t idx) const {
 	return this->QDCSums.at(idx);
 }
 
-void PhysicsData::AdjustTimeStamp(float fraction) {
-	this->TimeStamp += fraction * NSPerSample;
-}
-
-size_t PhysicsData::GetNSPerSample() const {
+double PhysicsData::GetNSPerSample() const {
 	return this->NSPerSample;
 }
 
-void PhysicsData::SetNSPerSample(size_t ns) {
+void PhysicsData::SetNSPerSample(double ns) {
 	this->NSPerSample = ns;
+}
+
+double PhysicsData::GetTraceDelayNS() const {
+	return this->TraceDelayNS;
+}
+
+void PhysicsData::SetTraceDelayNS(double ns) {
+	this->TraceDelayNS = ns;
 }

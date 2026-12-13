@@ -1,77 +1,98 @@
 #include "TimingAnalyzer.hpp"
-#include <cmath>
-#include <utility>
+
+#include <algorithm>
 #include <stdexcept>
-#include <iterator>
+#include <utility>
 
 TimingAnalyzer::TimingAnalyzer(const std::string& log)
 	: Analyzer(log, "TimingAnalyzer", {}) {
-
-	// this->h2dsettings = {
-	// 	{1000, {1024, 0, 1024.0, 512, 0, 512.0}},
-	// 	{1001, {16384, 0, 16384.0, 512, 0, 512.0}},
-	// 	{1002, {1024, 0, 1024.0, 512, 0, 512.0}},
-	// 	{1010, {1024, 0, 1024.0, 512, 0, 512.0}},
-	// 	{1011, {16384, 0, 16384.0, 512, 0, 512.0}},
-	// 	{1012, {1024, 0, 1024.0, 512, 0, 512.0}},
-	// 	{1020, {1024, 0, 1024.0, 512, 0, 512.0}},
-	// 	{1021, {16384, 0, 16384.0, 512, 0, 512.0}},
-	// 	{1022, {16384, 0, 16384.0, 512, 0, 512.0}},
-	// 	{1030, {16384, 0.0, 16384.0, 512, 0, 512.0}},
-	// 	{1031, {16384, 0.0, 16384.0, 512, 0, 512.0}},
-	// 	{1032, {16384, 0.0, 16384.0, 512, 0, 512.0}},
-	// 	{1033, {16384, -16.0, 16.0, 512, 0, 512.0}},
-	// 	{1034, {16384, -16.0, 16.0, 512, 0, 512.0}},
-	// 	{1035, {16384, -16.0, 16.0, 512, 0, 512.0}},
-	// };
-	
-	this->BadFilter = 0;
+	this->h2dsettings = {
+		{1000, {2048, 0.0, 1024.0, 512, 0, 512.0}},
+		{1001, {4000, -200.0, 200.0, 512, 0, 512.0}},
+		{1002, {16384, 0.0, 16384.0, 512, 0, 512.0}},
+		{1003, {NUM_REJECT, 0.0, static_cast<double>(NUM_REJECT), 512, 0, 512.0}},
+	};
+	this->Rejected.assign(NUM_REJECT, 0);
+	this->NumTimed = 0;
 }
 
 TimingAnalyzer::~TimingAnalyzer() {
-	this->console->info("Events that failed simple check : {}",this->BadFilter);
+	this->console->info("Events timed : {}", this->NumTimed);
+	this->console->info("Events not timed : saturated {}, no trace {}, channel without TraceDelay {}, no crossing {}",
+			    this->Rejected[SATURATED], this->Rejected[NO_TRACE], this->Rejected[NO_TRACE_DELAY], this->Rejected[NO_CROSSING]);
+	for (const auto& gcid : this->BannedGCID) {
+		this->console->error("Global channel {} was not timed because it has no TraceDelay in the channel map", gcid);
+	}
+	// median crossing per channel, to check TraceDelay and set the per channel offsets
+	for (auto& [gcid, vals] : this->Crossings) {
+		if (vals.empty()) {
+			continue;
+		}
+		std::nth_element(vals.begin(), vals.begin() + vals.size() / 2, vals.end());
+		double median = vals[vals.size() / 2];
+		const auto& [nsps, delay] = this->ChannelSampling[gcid];
+		this->console->info("Global channel {} : median crossing {:.2f} samples, median timestamp change (crossing * {} ns - TraceDelay {} ns) {:.2f} ns, from {} events",
+				    gcid, median, nsps, delay, median * nsps - delay, vals.size());
+	}
 }
 
 [[maybe_unused]] bool TimingAnalyzer::PreProcess([[maybe_unused]] EventHistoryManager* eventhistory, [[maybe_unused]] PLOTS::PlotRegistry* hismanager, [[maybe_unused]] CUTS::CutRegistry* cutmanager) {
 	Analyzer::PreProcess();
 
+	auto TIME_1000 = hismanager->GetPlot<TH2*>("TIME_1000");
+	auto TIME_1001 = hismanager->GetPlot<TH2*>("TIME_1001");
+	auto TIME_1002 = hismanager->GetPlot<TH2*>("TIME_1002");
+	auto TIME_1003 = hismanager->GetPlot<TH2*>("TIME_1003");
+
 	for (const auto& key : this->Types) {
 		eventhistory->GetCurrentEventSummary()->GetDetectorSummary(this->AllDefaultRegex[key], this->SummaryData);
-		// this->console->info("ROOTDEV Size for type {} : {}",key,this->SummaryData.size());
 		for (auto& evt : this->SummaryData) {
+			auto gcid = evt->GetGlobalChannelID();
+			if (this->BannedGCID.find(gcid) != this->BannedGCID.end()) {
+				++(this->Rejected[NO_TRACE_DELAY]);
+				continue;
+			}
 			for (auto& s : this->Settings) {
 				boost::smatch cmapmatch;
-				if (boost::regex_match(evt->GetCMapID(), cmapmatch, std::get<0>(s), boost::regex_constants::match_continuous)) {
-					auto trace = evt->GetRawTrace();
-					auto ftrace = std::vector<float>(trace.begin(), trace.end());
-					auto filter = std::get<1>(s);
-					auto erg = filter.RunFilter(ftrace);
-					auto trap = filter.trap;
-					const auto [min_it, max_it] = std::minmax_element(trap.begin(),trap.end());
-					// this->console->info("{} {}",std::distance(trap.begin(),min_it),std::distance(trap.begin(),max_it));
-					auto left = std::get<2>(s);
-					auto right = std::get<3>(s);
-					auto min_idx = std::distance(trap.begin(),min_it);
-					auto max_idx = std::distance(trap.begin(),max_it);
-					if (max_idx > min_idx and (min_idx > left and min_idx < right) and (max_idx > left and max_idx < right)) {
-						auto mean_idx = 0.0;
-						auto weight = 0.0;
-						// calculate the average distance via weighting
-						// I think this is going to be symmetric across zer
-						for (auto it = min_it; it != max_it; ++it) {
-							mean_idx += std::abs(*it) * std::distance(trap.begin(), it);
-							weight += std::abs(*it);
-						}
-						mean_idx /= weight;
-						// let's find the difference between the mean_idx and rounding to the nearest idx 
-						// This should give us a variation between positive and negative timestamp shifts 
-						evt->AdjustTimeStamp(mean_idx - std::round(mean_idx));
-					} else {
-						++(this->BadFilter);
-					}
+				if (not boost::regex_match(evt->GetCMapID(), cmapmatch, s.re, boost::regex_constants::match_continuous)) {
+					continue;
 				}
+				// the first matching settings node is used
+				const auto& trace = evt->GetRawTrace();
+				int reason = -1;
+				if (evt->GetSaturation()) {
+					reason = SATURATED;
+				} else if (trace.empty()) {
+					reason = NO_TRACE;
+				} else if (evt->GetTraceDelayNS() < 0.0) {
+					this->console->error("Channel {} ({}) has no TraceDelay (Channel or Module attribute) in the channel map, it will not be timed", gcid, evt->GetCMapID());
+					this->BannedGCID.insert(gcid);
+					reason = NO_TRACE_DELAY;
+				} else if (not s.cfd.RunFilter(trace, s.lo, s.hi, s.threshold)) {
+					reason = NO_CROSSING;
+				}
+				if (reason >= 0) {
+					++(this->Rejected[reason]);
+					TIME_1003->Fill(reason, gcid);
+					break;
+				}
+				double nsps = evt->GetNSPerSample();
+				double delay = evt->GetTraceDelayNS();
+				double oldts = evt->GetTimeStamp();
+				double newts = CFDCorrectedTime(oldts, delay, nsps, s.cfd.crossing, s.offset);
+				evt->SetTimeStamp(newts);
+				++(this->NumTimed);
+
+				TIME_1000->Fill(s.cfd.crossing, gcid);
+				TIME_1001->Fill(newts - oldts, gcid);
+				TIME_1002->Fill(s.cfd.peak, gcid);
+				auto& stored = this->Crossings[gcid];
+				if (stored.size() < MaxStoredCrossings) {
+					stored.push_back(static_cast<float>(s.cfd.crossing));
+					this->ChannelSampling[gcid] = {nsps, delay};
+				}
+				break;
 			}
-			// this->console->info("{} {}",evt->GetType(),this->SummaryData.size());
 		}
 	}
 	Analyzer::EndProcess();
@@ -92,14 +113,15 @@ void TimingAnalyzer::Init(const pugi::xml_node& config) {
 	std::string additional_types = config.attribute("included_types").as_string("");
 	if (additional_types.empty()) {
 		this->console->error("Missing included_types tag in xml tag for TimingAnalyzer");
-		throw "Missing included_types tag in xml tag for TimingAnalyzer";
+		throw std::runtime_error("Missing included_types tag in xml tag for TimingAnalyzer");
 	} else {
 		this->InsertAdditionalTypes(additional_types);
 	}
 
-	auto check_node_attribute = [](const auto& settings, const auto& name) {
+	auto check_node_attribute = [this](const auto& settings, const char* name) {
 		if (settings.attribute(name).empty()) {
-			throw std::string("Missing ") + name + " Attribute in TimingAnalyzer Settings";
+			this->console->error("Missing {} attribute in TimingAnalyzer settings", name);
+			throw std::runtime_error(std::string("Missing ") + name + " attribute in TimingAnalyzer settings");
 		}
 	};
 
@@ -107,31 +129,48 @@ void TimingAnalyzer::Init(const pugi::xml_node& config) {
 		auto re = this->GenerateRegex(settings.attribute("Crate").as_string("[\\d]"), settings.attribute("Module").as_string("[\\d]"), settings.attribute("Channel").as_string("[\\d]"));
 		this->console->info("Found settings node regex:{}", re.str());
 
-		check_node_attribute(settings, "length");
-		check_node_attribute(settings, "gap");
+		for (const char* old : {"length", "gap", "tau"}) {
+			if (not settings.attribute(old).empty()) {
+				this->console->error("TimingAnalyzer settings attribute {} is no longer used, the trapezoid timing was replaced by a digital CFD (fraction, average, baseline)", old);
+				throw std::runtime_error(std::string("obsolete TimingAnalyzer settings attribute ") + old);
+			}
+		}
 		check_node_attribute(settings, "baseline");
-		check_node_attribute(settings, "tau");
-
 		check_node_attribute(settings, "min");
 		check_node_attribute(settings, "max");
 
-		auto ll = settings.attribute("length").as_uint();
-		auto gg = settings.attribute("gap").as_uint();
-		auto bb = settings.attribute("baseline").as_uint();
-		auto tt = settings.attribute("tau").as_float();
-		auto left = settings.attribute("min").as_uint();
-		auto right = settings.attribute("max").as_uint();
-		try {
-			this->Settings.push_back(std::make_tuple(re, TrapezoidFilter<float, float>(ll, gg, bb, tt), left, right));
-		} catch (std::runtime_error& e) {
-			this->console->error("error parsing waveform settings for r:{} {}", re.str(), e.what());
-			throw e;
+		double fraction = settings.attribute("fraction").as_double(0.5);
+		int average = settings.attribute("average").as_int(2);
+		int baseline = settings.attribute("baseline").as_int();
+		std::string polstr = settings.attribute("polarity").as_string("auto");
+		int polarity = 0;
+		if (polstr == "positive" or polstr == "+1" or polstr == "1") {
+			polarity = 1;
+		} else if (polstr == "negative" or polstr == "-1") {
+			polarity = -1;
+		} else if (polstr != "auto") {
+			throw std::runtime_error("TimingAnalyzer polarity must be auto, positive or negative, got " + polstr);
 		}
+		if (not(fraction > 0.0 and fraction < 1.0)) {
+			throw std::runtime_error("TimingAnalyzer fraction must be between 0 and 1, got " + std::to_string(fraction));
+		}
+		if (average < 1 or baseline < 1) {
+			throw std::runtime_error("TimingAnalyzer average and baseline must be at least 1 sample");
+		}
+		auto lo = settings.attribute("min").as_uint();
+		auto hi = settings.attribute("max").as_uint();
+		if (hi <= lo) {
+			throw std::runtime_error("TimingAnalyzer settings need min < max");
+		}
+		double threshold = settings.attribute("threshold").as_double(0.0);
+		double offset = settings.attribute("offset").as_double(0.0);
+		this->console->info("CFD fraction {} average {} baseline {} polarity {} window [{}, {}) threshold {} offset {} ns", fraction, average, baseline, polstr, lo, hi, threshold, offset);
+		this->Settings.push_back(TimingSettings{re, DigitalCFD<float>(fraction, average, baseline, polarity), lo, hi, threshold, offset});
 	}
 
 	if (this->Settings.empty()) {
 		this->console->error("Missing settings node");
-		throw "Missing settings node";
+		throw std::runtime_error("Missing settings node in TimingAnalyzer");
 	}
 
 	this->LoadHistogramSettings(config);
@@ -142,6 +181,10 @@ void TimingAnalyzer::Finalize() {
 }
 
 void TimingAnalyzer::DeclarePlots(PLOTS::PlotRegistry* hismanager) const {
+	hismanager->RegisterPlot<TH2F>("TIME_1000", "CFD crossing; Trace position (samples); Global Channel Number (arb.)", this->h2dsettings.at(1000));
+	hismanager->RegisterPlot<TH2F>("TIME_1001", "Timestamp change; New - old timestamp (ns); Global Channel Number (arb.)", this->h2dsettings.at(1001));
+	hismanager->RegisterPlot<TH2F>("TIME_1002", "CFD peak height; Peak above baseline (ADC); Global Channel Number (arb.)", this->h2dsettings.at(1002));
+	hismanager->RegisterPlot<TH2F>("TIME_1003", "Events not timed; Reason (0 saturated, 1 no trace, 2 no TraceDelay, 3 no crossing); Global Channel Number (arb.)", this->h2dsettings.at(1003));
 	console->info("Finished Declaring Plots");
 }
 
@@ -162,9 +205,9 @@ void TimingAnalyzer::InsertAdditionalTypes(const std::string& typestring) {
 boost::regex TimingAnalyzer::GenerateRegex(const std::string& cratestr, const std::string& modstr, const std::string& channelstr) {
 	auto re = Analyzer::GenerateRegex(cratestr, modstr, channelstr);
 	auto result = this->KnownSettings.insert(re);
-	if (result.first == this->KnownSettings.end()) {
+	if (not result.second) {
 		this->console->error("duplicate settings tag found for Crate=\"{}\" Module=\"{}\" Channel=\"{}\"", cratestr, modstr, channelstr);
-		throw "duplicate settings found in TimingAnalyzer settings tag";
+		throw std::runtime_error("duplicate settings found in TimingAnalyzer settings tag");
 	}
 	return re;
 }
