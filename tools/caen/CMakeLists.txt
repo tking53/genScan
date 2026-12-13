@@ -14,6 +14,10 @@ add_executable(GenCaenBinMerge src/caenbinmerge.cpp)
 target_link_libraries(GenCaenBinMerge PRIVATE pugixml GenScanUtility ${ROOT_LIBRARIES})
 list(APPEND EXE_LIST GenCaenBinMerge)
 
+add_executable(GenCaenSettings src/caensettingsmain.cpp)
+target_link_libraries(GenCaenSettings PRIVATE pugixml GenScanUtility)
+list(APPEND EXE_LIST GenCaenSettings)
+
 if( EXTERNAL_DEPS )
 	foreach(CURREXE ${EXE_LIST})
 		add_dependencies(${CURREXE} ${EXTERNAL_DEPS})	
