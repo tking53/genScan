@@ -31,8 +31,13 @@ target_link_libraries(GenMCHalfLifeFitter PRIVATE GenScanUtility ${ROOT_LIBRARIE
 list(APPEND EXE_LIST GenMCHalfLifeFitter)
 
 add_executable(GenPeakLocator src/locatepeaksmain.cpp)
-target_link_libraries(GenPeakLocator PRIVATE GenScanUtility ${ROOT_LIBRARIES} yaml-cpp::yaml-cpp)
+target_link_libraries(GenPeakLocator PRIVATE GenScanFitters GenScanUtility ${ROOT_LIBRARIES} yaml-cpp::yaml-cpp)
 list(APPEND EXE_LIST GenPeakLocator)
+
+# PeakLocator.hpp is header only and ROOT independent, so the test only needs its include path
+add_executable(GenPeakLocatorTest test/peaklocator_test.cpp)
+target_include_directories(GenPeakLocatorTest PRIVATE ${CMAKE_SOURCE_DIR}/fitters/include)
+add_test(NAME PeakLocator COMMAND GenPeakLocatorTest)
 
 if( EXTERNAL_DEPS )
 	foreach(CURREXE ${EXE_LIST})
