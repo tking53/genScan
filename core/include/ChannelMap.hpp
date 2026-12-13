@@ -106,6 +106,8 @@ public:
 		std::vector<double> InternalParams;
 		IntegrationFilter<uint16_t> Integral;
 		std::vector<double> IntegralParams;
+		/// trace delay (pre-trigger length) in ns : Channel TraceDelay attribute, else the Module one, else -1 (unknown)
+		double TraceDelay = -1.0;
 
 		template<typename OStream>
 		friend OStream& operator<<(OStream& os, const ChannelMap::ChannelInfo& c) {
@@ -160,6 +162,8 @@ public:
 	[[nodiscard]] bool SetParams(int, int, int, const std::string&, const std::string&, const std::string&, const std::string&, const std::set<std::string>&, const std::vector<double>&);
 	void SetInternalTrapParams(int, int, int, int, int, int, float, const std::vector<double>&);
 	void SetIntegralParams(int, int, int, int, int, int, int, const std::vector<double>&);
+	void SetChannelTraceDelay(int, int, int, double);
+	[[nodiscard]] double GetChannelTraceDelay(int, int, int) const;
 
 	[[nodiscard]] int GetBoardFrequency(int, int) const;
 	[[nodiscard]] ChannelMap::FirmwareVersion GetBoardFirmware(int, int) const;

@@ -26,6 +26,10 @@ add_executable(GenTrapFilter src/trapfiltermain.cpp)
 target_link_libraries(GenTrapFilter PRIVATE pugixml GenScanUtility ${ROOT_LIBRARIES})
 list(APPEND EXE_LIST GenTrapFilter)
 
+add_executable(GenDigitalCFD src/digitalcfdmain.cpp)
+target_link_libraries(GenDigitalCFD PRIVATE GenScanUtility)
+list(APPEND EXE_LIST GenDigitalCFD)
+
 add_executable(GenMCHalfLifeFitter src/mcmchalflifefitter.cpp)
 target_link_libraries(GenMCHalfLifeFitter PRIVATE GenScanUtility ${ROOT_LIBRARIES} yaml-cpp::yaml-cpp)
 list(APPEND EXE_LIST GenMCHalfLifeFitter)
@@ -67,6 +71,11 @@ if(CMAKE_BUILD_TYPE STREQUAL "Debug" OR CMAKE_BUILD_TYPE STREQUAL "RelWithDebInf
 		target_compile_definitions(${EXE} PRIVATE DEBUG_MODE)
 	endforeach()
 endif()
+
+# DigitalCFD.hpp is header only, so the test only needs its include path (not installed)
+add_executable(GenDigitalCFDTest test/digitalcfd_test.cpp)
+target_include_directories(GenDigitalCFDTest PRIVATE ${CMAKE_SOURCE_DIR}/utility/include)
+add_test(NAME DigitalCFD COMMAND GenDigitalCFDTest)
 
 install(TARGETS ${EXE_LIST} DESTINATION bin)
 install(DIRECTORY include DESTINATION ${CMAKE_INSTALL_PREFIX} PATTERN ".gitkeep" EXCLUDE)

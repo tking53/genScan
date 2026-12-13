@@ -3,6 +3,9 @@ cmake_minimum_required(VERSION 3.10)
 project(GENSCAN C CXX )
 include(CheckCXXCompilerFlag)
 
+#allow ctest to run the unit tests that exist
+enable_testing()
+
 #wanted to see if we can do an LTO build
 #include(CheckIPOSupported)
 #check_ipo_supported(RESULT ipo_supported OUTPUT ipo_error)

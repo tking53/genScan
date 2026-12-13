@@ -273,6 +273,8 @@ void ConfigParser::ParseMap(ChannelMap* cmap) {
 					   << bid << "\" is either missing Frequency attribute or is negative";
 					throw std::runtime_error(ss.str());
 				}
+				// trace delay in ns, a module wide default that a Channel TraceDelay attribute overrides
+				double moduletracedelay = board.attribute("TraceDelay").as_double(-1.0);
 				auto duplicate = cmap->SetBoardInfo(crid, bid, revision[0], firmware, frequency);
 				if (duplicate) {
 					std::stringstream ss;
@@ -374,6 +376,7 @@ void ConfigParser::ParseMap(ChannelMap* cmap) {
 							   << crid << "\" is duplicated";
 							throw std::runtime_error(ss.str());
 						}
+						cmap->SetChannelTraceDelay(crid, bid, cid, channel.attribute("TraceDelay").as_double(moduletracedelay));
 
 						pugi::xml_node trapfilter = channel.child("TrapFilter");
 						if (trapfilter) {

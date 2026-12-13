@@ -407,9 +407,12 @@ public:
 	double GetInternalIntegralEnergy() const;
 	double GetAliasValue() const;
 
-	void AdjustTimeStamp(float);
-	void SetNSPerSample(size_t);
-	size_t GetNSPerSample() const;
+	/// @brief sample spacing of the trace in ns (set from the board frequency)
+	void SetNSPerSample(double);
+	double GetNSPerSample() const;
+	/// @brief trace delay (pre-trigger length) in ns from the channel map, -1 when unknown
+	void SetTraceDelayNS(double);
+	double GetTraceDelayNS() const;
 
 private:
 	// this is info decoded from the data files
@@ -473,7 +476,8 @@ private:
 
 	double AliasValue;
 
-	size_t NSPerSample;
+	double NSPerSample;
+	double TraceDelayNS;
 
 	// Trace Helper, should probably hide this from end user though
 	// and only expose what it can determine

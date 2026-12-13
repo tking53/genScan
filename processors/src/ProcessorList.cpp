@@ -247,12 +247,11 @@ void ProcessorList::ThreshAndCal(boost::container::devector<PhysicsData>& RawEve
 		evt.SetAliasValue(alias);
 		auto raw = evt.GetRawEnergy();
 		auto erg = raw + alias;
-		// we're going to hack this into the data stream
-		// technically this is wrong for some boards in xia, but we shouldn't use this technique
-		// it is just for simplified trace sampling that's not easy to setup  
-		// currently only the TimingAnalyzer uses this feature to adjust the timestamp
+		// trace sampling (ns per sample from the board frequency) and the channel's trace delay,
+		// used by the TimingAnalyzer to turn a trace crossing into an absolute time
 		auto freq = cmap->GetBoardFrequency(evt.GetCrate(), evt.GetModule());
 		evt.SetNSPerSample(1000.0 / static_cast<double>(freq));
+		evt.SetTraceDelayNS(cmap->GetChannelTraceDelay(evt.GetCrate(), evt.GetModule(), evt.GetChannel()));
 		try {
 			const auto [cal, iraw, ical, iiraw, iical] = cmap->GetCalibratedEnergy(evt.GetCrate(), evt.GetModule(), evt.GetChannel(), erg, alias, evt.GetRawTrace());
 			evt.SetFilterEnergy(erg, cal);
