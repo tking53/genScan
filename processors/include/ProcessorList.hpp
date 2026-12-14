@@ -49,7 +49,9 @@ public:
 
 	void ThreshAndCal(boost::container::devector<PhysicsData>&, ChannelMap*);
 	void ProcessRaw(EventHistoryManager*, PLOTS::PlotRegistry*);
-	/// add the per event plot contents that are only known at the end of the scan, call before writing the plots
+	/// add the per event plot contents that are only known at the end of the scan, call before writing the plots.
+	/// Until then the zero bin of Channel_Hits is missing the events in which each channel had no hits, so the
+	/// live view (GenScanor -p) shows it low during the scan.
 	void FinalizeRawPlots(PLOTS::PlotRegistry*);
 
 	void Finalize();

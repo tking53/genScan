@@ -617,6 +617,7 @@ namespace PLOTS {
 		/// fills that repeat the same point event after event (e.g. 0 for a detector that did not fire) are counted
 		/// and applied in one go, see RepeatedFills.hpp. npoints is the number of different points filled per event,
 		/// the caller passes an index in [0, npoints) with each fill. The plot must already be registered.
+		/// These fills lag in the live view: they only show up in full after ApplyRepeatedFills, see RepeatedFills.hpp.
 		RepeatedFills* GetRepeated(const std::string& name, size_t npoints = 1) {
 			auto it = this->Repeated.find(name);
 			if (it == this->Repeated.end()) {

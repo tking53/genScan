@@ -18,6 +18,11 @@ namespace PLOTS {
 	///
 	/// The caller passes an index for each different point it fills per event (e.g. the crystal number), so that
 	/// points that stay the same from event to event keep their own counter.
+	///
+	/// NOTE for the live view (GenScanor -p): until Apply() runs the histogram is missing the fills that are still
+	/// being counted, i.e. the current run of a repeated point. For a point that repeats for the whole scan (a
+	/// detector that never fires) that is every fill, so the live plot can show an empty or low zero bin while the
+	/// written file has the full count. Only the plots written at the end of the scan are complete.
 	class RepeatedFills {
 	public:
 		RepeatedFills(TH1* h, size_t npoints)

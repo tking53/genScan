@@ -98,7 +98,9 @@ int main(int argc, char* argv[]) {
 		("outputfile,o", boost::program_options::value<std::string>(&outputfile)->default_value("out"),
 		 		"[filename] filename for output")
 		("port,p", boost::program_options::value<int>(&port)->default_value(9090),
-				"[portid] port to listen/send on for the live histogramming, -1 disables for batch scanning")
+				"[portid] port to listen/send on for the live histogramming, -1 disables for batch scanning. "
+				"In the live view, fills that repeat every event (the zero bin of Channel_Hits and the MTAS zero/no-hit "
+				"points) are added in bulk and only appear in full once the scan ends and the plots are written")
 		("searchpath,s", boost::program_options::value<std::string>(&searchpath)->default_value(""),
 				"path list used to search for things formatted as path_1:path2:path_3, with current_dir as final")
 		("enabletree,t", boost::program_options::value<bool>(&enabletree)->default_value(true),
