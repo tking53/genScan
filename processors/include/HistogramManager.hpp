@@ -33,6 +33,8 @@
 #include "TROOT.h"
 #include "TColor.h"
 
+#include "RepeatedFills.hpp"
+
 namespace PLOTS {
 	const int S0 = 1;
 	const int S1 = 2;
@@ -612,7 +614,50 @@ namespace PLOTS {
 			}
 		}
 
+		/// fills that repeat the same point event after event (e.g. 0 for a detector that did not fire) are counted
+		/// and applied in one go, see RepeatedFills.hpp. npoints is the number of different points filled per event,
+		/// the caller passes an index in [0, npoints) with each fill. The plot must already be registered.
+		RepeatedFills* GetRepeated(const std::string& name, size_t npoints = 1) {
+			auto it = this->Repeated.find(name);
+			if (it == this->Repeated.end()) {
+				TH1* his = nullptr;
+				if (Plot1DExist(name)) {
+					his = this->Plots_1D[name];
+				} else if (Plot2DExist(name)) {
+					his = this->Plots_2D[name];
+				} else {
+					std::string mess = "Plot : " + name + " does not exist as a 1D or 2D plot";
+					this->console->error("{}", mess);
+					throw mess;
+				}
+				it = this->Repeated.emplace(name, RepeatedFills(his, npoints)).first;
+			} else {
+				it->second.Resize(npoints);
+			}
+			return &(it->second);
+		}
+
+		/// same as Fill(name, x), counted when the same x repeats
+		void RepeatedFill(const std::string& name, double xval) {
+			++(this->FillCounter1D);
+			this->GetRepeated(name)->Fill(0, xval);
+		}
+
+		/// same as Fill(name, x, y), counted when the same (x, y) repeats
+		void RepeatedFill(const std::string& name, double xval, double yval) {
+			++(this->FillCounter2D);
+			this->GetRepeated(name)->Fill(0, xval, yval);
+		}
+
+		/// apply the counted repeated fills, done before writing
+		void ApplyRepeatedFills() {
+			for (auto& kv : this->Repeated) {
+				kv.second.Apply();
+			}
+		}
+
 		void WriteAllPlots() {
+			this->ApplyRepeatedFills();
 			boost::sort::spreadsort::string_sort(this->PlotIDs.begin(), this->PlotIDs.end());
 			// std::sort(this->PlotIDs.begin(),this->PlotIDs.end());
 			for (auto& name : this->PlotIDs) {
@@ -714,6 +759,7 @@ namespace PLOTS {
 		boost::unordered_node_map<std::string, TH1*> Plots_1D;
 		boost::unordered_node_map<std::string, TH2*> Plots_2D;
 		boost::unordered_node_map<std::string, TH2Poly*> Plots_2DPoly;
+		boost::unordered_node_map<std::string, RepeatedFills> Repeated;
 		std::string LogName;
 		std::string outputprefix;
 

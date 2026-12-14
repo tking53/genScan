@@ -692,22 +692,22 @@ MtasProcessor::MtasProcessor(const std::string& log)
 			hismanager->Fill("MTAS_42028", this->TotalEnergy[0], this->currevttime / (60.0 * 60.0));
 		}
 
-		hismanager->Fill("MTAS_3200", this->TotalEnergy[0]);
+		hismanager->RepeatedFill("MTAS_3200", this->TotalEnergy[0]);
 
-		hismanager->Fill("MTAS_3210", this->TotalEnergy[1]);
-		hismanager->Fill("MTAS_3220", this->TotalEnergy[2]);
-		hismanager->Fill("MTAS_3230", this->TotalEnergy[3]);
-		hismanager->Fill("MTAS_3240", this->TotalEnergy[4]);
+		hismanager->RepeatedFill("MTAS_3210", this->TotalEnergy[1]);
+		hismanager->RepeatedFill("MTAS_3220", this->TotalEnergy[2]);
+		hismanager->RepeatedFill("MTAS_3230", this->TotalEnergy[3]);
+		hismanager->RepeatedFill("MTAS_3240", this->TotalEnergy[4]);
 
-		hismanager->Fill("MTAS_3251", this->TotalEnergy[0], this->TotalEnergy[1]);
-		hismanager->Fill("MTAS_32518", this->TotalEnergy[0], this->TotalEnergy[1]);
+		hismanager->RepeatedFill("MTAS_3251", this->TotalEnergy[0], this->TotalEnergy[1]);
+		hismanager->RepeatedFill("MTAS_32518", this->TotalEnergy[0], this->TotalEnergy[1]);
 
 		if ((not this->MiddleFire) and (not this->OuterFire)) {
-			hismanager->Fill("MTAS_3257", this->TotalEnergy[0], this->TotalEnergy[1]);
-			hismanager->Fill("MTAS_32578", this->TotalEnergy[0], this->TotalEnergy[1]);
+			hismanager->RepeatedFill("MTAS_3257", this->TotalEnergy[0], this->TotalEnergy[1]);
+			hismanager->RepeatedFill("MTAS_32578", this->TotalEnergy[0], this->TotalEnergy[1]);
 			if (not this->InnerFire) {
-				hismanager->Fill("MTAS_3256", this->TotalEnergy[0], this->TotalEnergy[1]);
-				hismanager->Fill("MTAS_32568", this->TotalEnergy[0], this->TotalEnergy[1]);
+				hismanager->RepeatedFill("MTAS_3256", this->TotalEnergy[0], this->TotalEnergy[1]);
+				hismanager->RepeatedFill("MTAS_32568", this->TotalEnergy[0], this->TotalEnergy[1]);
 			}
 		}
 
@@ -750,89 +750,89 @@ MtasProcessor::MtasProcessor(const std::string& log)
 		}
 
 		// prefetch these histograms because grabbing them every single loop is expensive
-		auto MTAS_3201 = hismanager->GetPlot<TH2*>("MTAS_3201");
+		auto MTAS_3201 = hismanager->GetRepeated("MTAS_3201", 48);
 		auto MTAS_6200 = hismanager->GetPlot<TH2*>("MTAS_6200");
-		auto MTAS_6202 = hismanager->GetPlot<TH2*>("MTAS_6202");
+		auto MTAS_6202 = hismanager->GetRepeated("MTAS_6202", 48);
 		for (int ii = 0; ii < 24; ++ii) {
-			MTAS_3201->Fill(this->CrystalEnergy[ii], ii);
+			MTAS_3201->Fill(ii, this->CrystalEnergy[ii], ii);
 			MTAS_6200->Fill(2 * ii, this->SegmentDataVec[ii].fronttimestamp - this->FirstTime);
 			MTAS_6200->Fill(2 * ii + 1, this->SegmentDataVec[ii].backtimestamp - this->FirstTime);
-			MTAS_6202->Fill(ii, this->SegmentDataVec[ii].fronttimestamp - this->SegmentDataVec[ii].backtimestamp);
+			MTAS_6202->Fill(ii, ii, this->SegmentDataVec[ii].fronttimestamp - this->SegmentDataVec[ii].backtimestamp);
 		}
 
 		// prefetch these histograms because grabbing them every single loop is expensive
-		auto MTAS_3202 = hismanager->GetPlot<TH2*>("MTAS_3202");
-		auto MTAS_3203 = hismanager->GetPlot<TH2*>("MTAS_3203");
-		auto MTAS_6201 = hismanager->GetPlot<TH2*>("MTAS_6201");
+		auto MTAS_3202 = hismanager->GetRepeated("MTAS_3202", 48);
+		auto MTAS_3203 = hismanager->GetRepeated("MTAS_3203", 48);
+		auto MTAS_6201 = hismanager->GetRepeated("MTAS_6201", 48);
 		for (int ii = 0; ii < 12; ++ii) {
-			MTAS_3202->Fill(this->RawCenter[ii], ii);
-			MTAS_3202->Fill(this->RawInner[ii], ii + 12);
-			MTAS_3202->Fill(this->RawMiddle[ii], ii + 24);
-			MTAS_3202->Fill(this->RawOuter[ii], ii + 36);
+			MTAS_3202->Fill(ii, this->RawCenter[ii], ii);
+			MTAS_3202->Fill(ii + 12, this->RawInner[ii], ii + 12);
+			MTAS_3202->Fill(ii + 24, this->RawMiddle[ii], ii + 24);
+			MTAS_3202->Fill(ii + 36, this->RawOuter[ii], ii + 36);
 
-			MTAS_3203->Fill(this->Center[ii], ii);
-			MTAS_3203->Fill(this->Inner[ii], ii + 12);
-			MTAS_3203->Fill(this->Middle[ii], ii + 24);
-			MTAS_3203->Fill(this->Outer[ii], ii + 36);
+			MTAS_3203->Fill(ii, this->Center[ii], ii);
+			MTAS_3203->Fill(ii + 12, this->Inner[ii], ii + 12);
+			MTAS_3203->Fill(ii + 24, this->Middle[ii], ii + 24);
+			MTAS_3203->Fill(ii + 36, this->Outer[ii], ii + 36);
 
-			MTAS_6201->Fill(ii, this->CenterHits[ii]);
-			MTAS_6201->Fill(ii + 12, this->InnerHits[ii]);
-			MTAS_6201->Fill(ii + 24, this->MiddleHits[ii]);
-			MTAS_6201->Fill(ii + 36, this->OuterHits[ii]);
+			MTAS_6201->Fill(ii, ii, this->CenterHits[ii]);
+			MTAS_6201->Fill(ii + 12, ii + 12, this->InnerHits[ii]);
+			MTAS_6201->Fill(ii + 24, ii + 24, this->MiddleHits[ii]);
+			MTAS_6201->Fill(ii + 36, ii + 36, this->OuterHits[ii]);
 		}
 
 		// prefetch these histograms because grabbing them every single loop is expensive
-		auto MTAS_3250 = hismanager->GetPlot<TH2*>("MTAS_3250");
-		auto MTAS_32508 = hismanager->GetPlot<TH2*>("MTAS_32508");
-		auto MTAS_3215 = hismanager->GetPlot<TH1*>("MTAS_3215");
-		auto MTAS_3225 = hismanager->GetPlot<TH1*>("MTAS_3225");
-		auto MTAS_3235 = hismanager->GetPlot<TH1*>("MTAS_3235");
-		auto MTAS_3245 = hismanager->GetPlot<TH1*>("MTAS_3245");
-		auto MTAS_3252 = hismanager->GetPlot<TH2*>("MTAS_3252");
-		auto MTAS_32528 = hismanager->GetPlot<TH2*>("MTAS_32528");
-		auto MTAS_3253 = hismanager->GetPlot<TH2*>("MTAS_3253");
-		auto MTAS_32538 = hismanager->GetPlot<TH2*>("MTAS_32538");
-		auto MTAS_3254 = hismanager->GetPlot<TH2*>("MTAS_3254");
-		auto MTAS_32548 = hismanager->GetPlot<TH2*>("MTAS_32548");
-		auto MTAS_3255 = hismanager->GetPlot<TH2*>("MTAS_3255");
-		auto MTAS_32558 = hismanager->GetPlot<TH2*>("MTAS_32558");
+		auto MTAS_3250 = hismanager->GetRepeated("MTAS_3250", 1);
+		auto MTAS_32508 = hismanager->GetRepeated("MTAS_32508", 1);
+		auto MTAS_3215 = hismanager->GetRepeated("MTAS_3215", 6);
+		auto MTAS_3225 = hismanager->GetRepeated("MTAS_3225", 6);
+		auto MTAS_3235 = hismanager->GetRepeated("MTAS_3235", 6);
+		auto MTAS_3245 = hismanager->GetRepeated("MTAS_3245", 6);
+		auto MTAS_3252 = hismanager->GetRepeated("MTAS_3252", 1);
+		auto MTAS_32528 = hismanager->GetRepeated("MTAS_32528", 1);
+		auto MTAS_3253 = hismanager->GetRepeated("MTAS_3253", 1);
+		auto MTAS_32538 = hismanager->GetRepeated("MTAS_32538", 1);
+		auto MTAS_3254 = hismanager->GetRepeated("MTAS_3254", 1);
+		auto MTAS_32548 = hismanager->GetRepeated("MTAS_32548", 1);
+		auto MTAS_3255 = hismanager->GetRepeated("MTAS_3255", 1);
+		auto MTAS_32558 = hismanager->GetRepeated("MTAS_32558", 1);
 		for (int ii = 0; ii < 6; ++ii) {
 			std::string id = std::to_string(ii);
 
 			std::string name = "MTAS_326" + id + "_F";
-			hismanager->Fill(name, this->Position[ii], this->RawCenter[2 * ii]);
+			hismanager->RepeatedFill(name, this->Position[ii], this->RawCenter[2 * ii]);
 
 			name = "MTAS_326" + id + "_B";
-			hismanager->Fill(name, this->Position[ii], this->RawCenter[2 * ii + 1]);
+			hismanager->RepeatedFill(name, this->Position[ii], this->RawCenter[2 * ii + 1]);
 
 			name = "MTAS_326" + id;
-			hismanager->Fill(name, this->Position[ii], (this->RawCenter[2 * ii] + this->RawCenter[2 * ii + 1]) / 2.0);
+			hismanager->RepeatedFill(name, this->Position[ii], (this->RawCenter[2 * ii] + this->RawCenter[2 * ii + 1]) / 2.0);
 
-			MTAS_3215->Fill(this->CrystalEnergy[ii]);
-			MTAS_3225->Fill(this->CrystalEnergy[ii + 6]);
-			MTAS_3235->Fill(this->CrystalEnergy[ii + 12]);
-			MTAS_3245->Fill(this->CrystalEnergy[ii + 18]);
+			MTAS_3215->Fill(ii, this->CrystalEnergy[ii]);
+			MTAS_3225->Fill(ii, this->CrystalEnergy[ii + 6]);
+			MTAS_3235->Fill(ii, this->CrystalEnergy[ii + 12]);
+			MTAS_3245->Fill(ii, this->CrystalEnergy[ii + 18]);
 
-			MTAS_3250->Fill(this->TotalEnergy[0], this->CrystalEnergy[ii + 6]);
-			MTAS_3250->Fill(this->TotalEnergy[0], this->CrystalEnergy[ii + 12]);
-			MTAS_3250->Fill(this->TotalEnergy[0], this->CrystalEnergy[ii + 18]);
+			MTAS_3250->Fill(0, this->TotalEnergy[0], this->CrystalEnergy[ii + 6]);
+			MTAS_3250->Fill(0, this->TotalEnergy[0], this->CrystalEnergy[ii + 12]);
+			MTAS_3250->Fill(0, this->TotalEnergy[0], this->CrystalEnergy[ii + 18]);
 
-			MTAS_3252->Fill(this->TotalEnergy[0], this->CrystalEnergy[ii]);
-			MTAS_3253->Fill(this->TotalEnergy[1], this->CrystalEnergy[ii]);
+			MTAS_3252->Fill(0, this->TotalEnergy[0], this->CrystalEnergy[ii]);
+			MTAS_3253->Fill(0, this->TotalEnergy[1], this->CrystalEnergy[ii]);
 
-			MTAS_32508->Fill(this->TotalEnergy[0], this->CrystalEnergy[ii + 6]);
-			MTAS_32508->Fill(this->TotalEnergy[0], this->CrystalEnergy[ii + 12]);
-			MTAS_32508->Fill(this->TotalEnergy[0], this->CrystalEnergy[ii + 18]);
+			MTAS_32508->Fill(0, this->TotalEnergy[0], this->CrystalEnergy[ii + 6]);
+			MTAS_32508->Fill(0, this->TotalEnergy[0], this->CrystalEnergy[ii + 12]);
+			MTAS_32508->Fill(0, this->TotalEnergy[0], this->CrystalEnergy[ii + 18]);
 
-			MTAS_32528->Fill(this->TotalEnergy[0], this->CrystalEnergy[ii]);
-			MTAS_32538->Fill(this->TotalEnergy[1], this->CrystalEnergy[ii]);
+			MTAS_32528->Fill(0, this->TotalEnergy[0], this->CrystalEnergy[ii]);
+			MTAS_32538->Fill(0, this->TotalEnergy[1], this->CrystalEnergy[ii]);
 
 			if ((not this->MiddleFire) and (not this->OuterFire)) {
-				MTAS_3255->Fill(this->TotalEnergy[0], this->CrystalEnergy[ii]);
-				MTAS_32558->Fill(this->TotalEnergy[0], this->CrystalEnergy[ii]);
+				MTAS_3255->Fill(0, this->TotalEnergy[0], this->CrystalEnergy[ii]);
+				MTAS_32558->Fill(0, this->TotalEnergy[0], this->CrystalEnergy[ii]);
 				if (not this->InnerFire) {
-					MTAS_3254->Fill(this->TotalEnergy[0], this->CrystalEnergy[ii]);
-					MTAS_32548->Fill(this->TotalEnergy[0], this->CrystalEnergy[ii]);
+					MTAS_3254->Fill(0, this->TotalEnergy[0], this->CrystalEnergy[ii]);
+					MTAS_32548->Fill(0, this->TotalEnergy[0], this->CrystalEnergy[ii]);
 				}
 			}
 		}
@@ -946,7 +946,7 @@ void MtasProcessor::OldCenterCalculation(PLOTS::PlotRegistry* hismanager) {
 	this->TotalEnergy[5] /= this->NumFire[5];
 
 	// likely need to change the constraint below based on this plot
-	hismanager->Fill("MTAS_5520", this->TotalEnergy[5], this->NumFire[5]);
+	hismanager->RepeatedFill("MTAS_5520", this->TotalEnergy[5], this->NumFire[5]);
 	if (this->NumFire[5] != 12) {
 		this->TotalEnergy[1] = 0.0;
 	} else {
@@ -1716,7 +1716,7 @@ void MtasProcessor::GenerateHexagonShapes() {
 void MtasProcessor::FillBetaPlots(PLOTS::PlotRegistry* hismanager) {
 	if ((not this->AnySaturate) and (not this->AnyPileup)) {
 		if (this->UseOldCenter) {
-			hismanager->Fill("MTAS_5530", this->TotalEnergy[5], this->NumFire[5]);
+			hismanager->RepeatedFill("MTAS_5530", this->TotalEnergy[5], this->NumFire[5]);
 		}
 		hismanager->Fill("MTAS_3370", this->currevttime);
 		hismanager->Fill("MTAS_3371", this->currevttime / 60.0);
@@ -1791,22 +1791,22 @@ void MtasProcessor::FillBetaPlots(PLOTS::PlotRegistry* hismanager) {
 			}
 		}
 
-		hismanager->Fill("MTAS_3300", this->TotalEnergy[0]);
+		hismanager->RepeatedFill("MTAS_3300", this->TotalEnergy[0]);
 
-		hismanager->Fill("MTAS_3310", this->TotalEnergy[1]);
-		hismanager->Fill("MTAS_3320", this->TotalEnergy[2]);
-		hismanager->Fill("MTAS_3330", this->TotalEnergy[3]);
-		hismanager->Fill("MTAS_3340", this->TotalEnergy[4]);
+		hismanager->RepeatedFill("MTAS_3310", this->TotalEnergy[1]);
+		hismanager->RepeatedFill("MTAS_3320", this->TotalEnergy[2]);
+		hismanager->RepeatedFill("MTAS_3330", this->TotalEnergy[3]);
+		hismanager->RepeatedFill("MTAS_3340", this->TotalEnergy[4]);
 
-		hismanager->Fill("MTAS_3351", this->TotalEnergy[0], this->TotalEnergy[1]);
-		hismanager->Fill("MTAS_33518", this->TotalEnergy[0], this->TotalEnergy[1]);
+		hismanager->RepeatedFill("MTAS_3351", this->TotalEnergy[0], this->TotalEnergy[1]);
+		hismanager->RepeatedFill("MTAS_33518", this->TotalEnergy[0], this->TotalEnergy[1]);
 
 		if ((not this->MiddleFire) and (not this->OuterFire)) {
-			hismanager->Fill("MTAS_3357", this->TotalEnergy[0], this->TotalEnergy[1]);
-			hismanager->Fill("MTAS_33578", this->TotalEnergy[0], this->TotalEnergy[1]);
+			hismanager->RepeatedFill("MTAS_3357", this->TotalEnergy[0], this->TotalEnergy[1]);
+			hismanager->RepeatedFill("MTAS_33578", this->TotalEnergy[0], this->TotalEnergy[1]);
 			if (not this->InnerFire) {
-				hismanager->Fill("MTAS_3356", this->TotalEnergy[0], this->TotalEnergy[1]);
-				hismanager->Fill("MTAS_33568", this->TotalEnergy[0], this->TotalEnergy[1]);
+				hismanager->RepeatedFill("MTAS_3356", this->TotalEnergy[0], this->TotalEnergy[1]);
+				hismanager->RepeatedFill("MTAS_33568", this->TotalEnergy[0], this->TotalEnergy[1]);
 			}
 		}
 
@@ -1844,85 +1844,85 @@ void MtasProcessor::FillBetaPlots(PLOTS::PlotRegistry* hismanager) {
 			}
 		}
 
-		auto MTAS_3301 = hismanager->GetPlot<TH2*>("MTAS_3301");
+		auto MTAS_3301 = hismanager->GetRepeated("MTAS_3301", 48);
 		auto MTAS_6300 = hismanager->GetPlot<TH2*>("MTAS_6300");
-		auto MTAS_6302 = hismanager->GetPlot<TH2*>("MTAS_6302");
+		auto MTAS_6302 = hismanager->GetRepeated("MTAS_6302", 48);
 		for (int ii = 0; ii < 24; ++ii) {
-			MTAS_3301->Fill(this->CrystalEnergy[ii], ii);
+			MTAS_3301->Fill(ii, this->CrystalEnergy[ii], ii);
 			MTAS_6300->Fill(2 * ii, this->SegmentDataVec[ii].fronttimestamp - this->FirstTime);
 			MTAS_6300->Fill(2 * ii + 1, this->SegmentDataVec[ii].backtimestamp - this->FirstTime);
-			MTAS_6302->Fill(ii, this->SegmentDataVec[ii].fronttimestamp - this->SegmentDataVec[ii].backtimestamp);
+			MTAS_6302->Fill(ii, ii, this->SegmentDataVec[ii].fronttimestamp - this->SegmentDataVec[ii].backtimestamp);
 		}
-		auto MTAS_3302 = hismanager->GetPlot<TH2*>("MTAS_3302");
-		auto MTAS_3303 = hismanager->GetPlot<TH2*>("MTAS_3303");
-		auto MTAS_6301 = hismanager->GetPlot<TH2*>("MTAS_6301");
+		auto MTAS_3302 = hismanager->GetRepeated("MTAS_3302", 48);
+		auto MTAS_3303 = hismanager->GetRepeated("MTAS_3303", 48);
+		auto MTAS_6301 = hismanager->GetRepeated("MTAS_6301", 48);
 		for (int ii = 0; ii < 12; ++ii) {
-			MTAS_3302->Fill(this->RawCenter[ii], ii);
-			MTAS_3302->Fill(this->RawInner[ii], ii + 12);
-			MTAS_3302->Fill(this->RawMiddle[ii], ii + 24);
-			MTAS_3302->Fill(this->RawOuter[ii], ii + 36);
-			MTAS_3303->Fill(this->Center[ii], ii);
-			MTAS_3303->Fill(this->Inner[ii], ii + 12);
-			MTAS_3303->Fill(this->Middle[ii], ii + 24);
-			MTAS_3303->Fill(this->Outer[ii], ii + 36);
-			MTAS_6301->Fill(ii, this->CenterHits[ii]);
-			MTAS_6301->Fill(ii + 12, this->InnerHits[ii]);
-			MTAS_6301->Fill(ii + 24, this->MiddleHits[ii]);
-			MTAS_6301->Fill(ii + 36, this->OuterHits[ii]);
+			MTAS_3302->Fill(ii, this->RawCenter[ii], ii);
+			MTAS_3302->Fill(ii + 12, this->RawInner[ii], ii + 12);
+			MTAS_3302->Fill(ii + 24, this->RawMiddle[ii], ii + 24);
+			MTAS_3302->Fill(ii + 36, this->RawOuter[ii], ii + 36);
+			MTAS_3303->Fill(ii, this->Center[ii], ii);
+			MTAS_3303->Fill(ii + 12, this->Inner[ii], ii + 12);
+			MTAS_3303->Fill(ii + 24, this->Middle[ii], ii + 24);
+			MTAS_3303->Fill(ii + 36, this->Outer[ii], ii + 36);
+			MTAS_6301->Fill(ii, ii, this->CenterHits[ii]);
+			MTAS_6301->Fill(ii + 12, ii + 12, this->InnerHits[ii]);
+			MTAS_6301->Fill(ii + 24, ii + 24, this->MiddleHits[ii]);
+			MTAS_6301->Fill(ii + 36, ii + 36, this->OuterHits[ii]);
 		}
-		auto MTAS_3350 = hismanager->GetPlot<TH2*>("MTAS_3350");
-		auto MTAS_33508 = hismanager->GetPlot<TH2*>("MTAS_33508");
-		auto MTAS_3315 = hismanager->GetPlot<TH1*>("MTAS_3315");
-		auto MTAS_3325 = hismanager->GetPlot<TH1*>("MTAS_3325");
-		auto MTAS_3335 = hismanager->GetPlot<TH1*>("MTAS_3335");
-		auto MTAS_3345 = hismanager->GetPlot<TH1*>("MTAS_3345");
-		auto MTAS_3352 = hismanager->GetPlot<TH2*>("MTAS_3352");
-		auto MTAS_33528 = hismanager->GetPlot<TH2*>("MTAS_33528");
-		auto MTAS_3353 = hismanager->GetPlot<TH2*>("MTAS_3353");
-		auto MTAS_33538 = hismanager->GetPlot<TH2*>("MTAS_33538");
-		auto MTAS_3354 = hismanager->GetPlot<TH2*>("MTAS_3354");
-		auto MTAS_33548 = hismanager->GetPlot<TH2*>("MTAS_33548");
-		auto MTAS_3355 = hismanager->GetPlot<TH2*>("MTAS_3355");
-		auto MTAS_33558 = hismanager->GetPlot<TH2*>("MTAS_33558");
+		auto MTAS_3350 = hismanager->GetRepeated("MTAS_3350", 1);
+		auto MTAS_33508 = hismanager->GetRepeated("MTAS_33508", 1);
+		auto MTAS_3315 = hismanager->GetRepeated("MTAS_3315", 6);
+		auto MTAS_3325 = hismanager->GetRepeated("MTAS_3325", 6);
+		auto MTAS_3335 = hismanager->GetRepeated("MTAS_3335", 6);
+		auto MTAS_3345 = hismanager->GetRepeated("MTAS_3345", 6);
+		auto MTAS_3352 = hismanager->GetRepeated("MTAS_3352", 1);
+		auto MTAS_33528 = hismanager->GetRepeated("MTAS_33528", 1);
+		auto MTAS_3353 = hismanager->GetRepeated("MTAS_3353", 1);
+		auto MTAS_33538 = hismanager->GetRepeated("MTAS_33538", 1);
+		auto MTAS_3354 = hismanager->GetRepeated("MTAS_3354", 1);
+		auto MTAS_33548 = hismanager->GetRepeated("MTAS_33548", 1);
+		auto MTAS_3355 = hismanager->GetRepeated("MTAS_3355", 1);
+		auto MTAS_33558 = hismanager->GetRepeated("MTAS_33558", 1);
 		for (int ii = 0; ii < 6; ++ii) {
 			std::string id = std::to_string(ii);
 
 			std::string name = "MTAS_336" + id + "_F";
-			hismanager->Fill(name, this->Position[ii], this->RawCenter[2 * ii]);
+			hismanager->RepeatedFill(name, this->Position[ii], this->RawCenter[2 * ii]);
 
 			name = "MTAS_336" + id + "_B";
-			hismanager->Fill(name, this->Position[ii], this->RawCenter[2 * ii + 1]);
+			hismanager->RepeatedFill(name, this->Position[ii], this->RawCenter[2 * ii + 1]);
 
 			name = "MTAS_336" + id;
-			hismanager->Fill(name, this->Position[ii], (this->RawCenter[2 * ii] + this->RawCenter[2 * ii + 1]) / 2.0);
+			hismanager->RepeatedFill(name, this->Position[ii], (this->RawCenter[2 * ii] + this->RawCenter[2 * ii + 1]) / 2.0);
 
-			MTAS_3315->Fill(this->CrystalEnergy[ii]);
-			MTAS_3325->Fill(this->CrystalEnergy[ii + 6]);
-			MTAS_3335->Fill(this->CrystalEnergy[ii + 12]);
-			MTAS_3345->Fill(this->CrystalEnergy[ii + 18]);
+			MTAS_3315->Fill(ii, this->CrystalEnergy[ii]);
+			MTAS_3325->Fill(ii, this->CrystalEnergy[ii + 6]);
+			MTAS_3335->Fill(ii, this->CrystalEnergy[ii + 12]);
+			MTAS_3345->Fill(ii, this->CrystalEnergy[ii + 18]);
 
-			MTAS_3350->Fill(this->TotalEnergy[0], this->CrystalEnergy[ii + 6]);
-			MTAS_3350->Fill(this->TotalEnergy[0], this->CrystalEnergy[ii + 12]);
-			MTAS_3350->Fill(this->TotalEnergy[0], this->CrystalEnergy[ii + 18]);
+			MTAS_3350->Fill(0, this->TotalEnergy[0], this->CrystalEnergy[ii + 6]);
+			MTAS_3350->Fill(0, this->TotalEnergy[0], this->CrystalEnergy[ii + 12]);
+			MTAS_3350->Fill(0, this->TotalEnergy[0], this->CrystalEnergy[ii + 18]);
 
-			MTAS_3352->Fill(this->TotalEnergy[0], this->CrystalEnergy[ii]);
+			MTAS_3352->Fill(0, this->TotalEnergy[0], this->CrystalEnergy[ii]);
 
-			MTAS_3353->Fill(this->TotalEnergy[1], this->CrystalEnergy[ii]);
+			MTAS_3353->Fill(0, this->TotalEnergy[1], this->CrystalEnergy[ii]);
 
-			MTAS_33508->Fill(this->TotalEnergy[0], this->CrystalEnergy[ii + 6]);
-			MTAS_33508->Fill(this->TotalEnergy[0], this->CrystalEnergy[ii + 12]);
-			MTAS_33508->Fill(this->TotalEnergy[0], this->CrystalEnergy[ii + 18]);
+			MTAS_33508->Fill(0, this->TotalEnergy[0], this->CrystalEnergy[ii + 6]);
+			MTAS_33508->Fill(0, this->TotalEnergy[0], this->CrystalEnergy[ii + 12]);
+			MTAS_33508->Fill(0, this->TotalEnergy[0], this->CrystalEnergy[ii + 18]);
 
-			MTAS_33528->Fill(this->TotalEnergy[0], this->CrystalEnergy[ii]);
+			MTAS_33528->Fill(0, this->TotalEnergy[0], this->CrystalEnergy[ii]);
 
-			MTAS_33538->Fill(this->TotalEnergy[1], this->CrystalEnergy[ii]);
+			MTAS_33538->Fill(0, this->TotalEnergy[1], this->CrystalEnergy[ii]);
 
 			if ((not this->MiddleFire) and (not this->OuterFire)) {
-				MTAS_3355->Fill(this->TotalEnergy[0], this->CrystalEnergy[ii]);
-				MTAS_33558->Fill(this->TotalEnergy[0], this->CrystalEnergy[ii]);
+				MTAS_3355->Fill(0, this->TotalEnergy[0], this->CrystalEnergy[ii]);
+				MTAS_33558->Fill(0, this->TotalEnergy[0], this->CrystalEnergy[ii]);
 				if (not this->InnerFire) {
-					MTAS_3354->Fill(this->TotalEnergy[0], this->CrystalEnergy[ii]);
-					MTAS_33548->Fill(this->TotalEnergy[0], this->CrystalEnergy[ii]);
+					MTAS_3354->Fill(0, this->TotalEnergy[0], this->CrystalEnergy[ii]);
+					MTAS_33548->Fill(0, this->TotalEnergy[0], this->CrystalEnergy[ii]);
 				}
 			}
 		}
@@ -1965,38 +1965,38 @@ void MtasProcessor::FillNoLogicBetaPlots(PLOTS::PlotRegistry* hismanager) {
 		hismanager->Fill("MTAS_43028", this->TotalEnergy[0], this->currevttime / (60.0 * 60.0));
 
 		if (this->diagnosticplots) {
-			auto MTAS_3431 = hismanager->GetPlot<TH2*>("MTAS_3431");
-			auto MTAS_3432 = hismanager->GetPlot<TH2*>("MTAS_3432");
-			auto MTAS_3433 = hismanager->GetPlot<TH2*>("MTAS_3433");
-			auto MTAS_3434 = hismanager->GetPlot<TH2*>("MTAS_3434");
-			auto MTAS_3531 = hismanager->GetPlot<TH2*>("MTAS_3531");
-			auto MTAS_3532 = hismanager->GetPlot<TH2*>("MTAS_3532");
-			auto MTAS_3533 = hismanager->GetPlot<TH2*>("MTAS_3533");
-			auto MTAS_3534 = hismanager->GetPlot<TH2*>("MTAS_3534");
+			auto MTAS_3431 = hismanager->GetRepeated("MTAS_3431", 48);
+			auto MTAS_3432 = hismanager->GetRepeated("MTAS_3432", 48);
+			auto MTAS_3433 = hismanager->GetRepeated("MTAS_3433", 48);
+			auto MTAS_3434 = hismanager->GetRepeated("MTAS_3434", 48);
+			auto MTAS_3531 = hismanager->GetRepeated("MTAS_3531", 48);
+			auto MTAS_3532 = hismanager->GetRepeated("MTAS_3532", 48);
+			auto MTAS_3533 = hismanager->GetRepeated("MTAS_3533", 48);
+			auto MTAS_3534 = hismanager->GetRepeated("MTAS_3534", 48);
 			for (int ii = 0; ii < 6; ++ii) {
-				MTAS_3431->Fill(this->RawCenter[2 * ii], 2 * ii);
-				MTAS_3431->Fill(this->RawCenter[2 * ii + 1], 2 * ii + 1);
+				MTAS_3431->Fill(2 * ii, this->RawCenter[2 * ii], 2 * ii);
+				MTAS_3431->Fill(2 * ii + 1, this->RawCenter[2 * ii + 1], 2 * ii + 1);
 
-				MTAS_3432->Fill(this->RawInner[2 * ii], 2 * ii);
-				MTAS_3432->Fill(this->RawInner[2 * ii + 1], 2 * ii + 1);
+				MTAS_3432->Fill(2 * ii, this->RawInner[2 * ii], 2 * ii);
+				MTAS_3432->Fill(2 * ii + 1, this->RawInner[2 * ii + 1], 2 * ii + 1);
 
-				MTAS_3433->Fill(this->RawMiddle[2 * ii], 2 * ii);
-				MTAS_3433->Fill(this->RawMiddle[2 * ii + 1], 2 * ii + 1);
+				MTAS_3433->Fill(2 * ii, this->RawMiddle[2 * ii], 2 * ii);
+				MTAS_3433->Fill(2 * ii + 1, this->RawMiddle[2 * ii + 1], 2 * ii + 1);
 
-				MTAS_3434->Fill(this->RawOuter[2 * ii], 2 * ii);
-				MTAS_3434->Fill(this->RawOuter[2 * ii + 1], 2 * ii + 1);
+				MTAS_3434->Fill(2 * ii, this->RawOuter[2 * ii], 2 * ii);
+				MTAS_3434->Fill(2 * ii + 1, this->RawOuter[2 * ii + 1], 2 * ii + 1);
 
-				MTAS_3531->Fill(this->CalCenter[2 * ii], 2 * ii);
-				MTAS_3531->Fill(this->CalCenter[2 * ii + 1], 2 * ii + 1);
+				MTAS_3531->Fill(2 * ii, this->CalCenter[2 * ii], 2 * ii);
+				MTAS_3531->Fill(2 * ii + 1, this->CalCenter[2 * ii + 1], 2 * ii + 1);
 
-				MTAS_3532->Fill(this->CalInner[2 * ii], 2 * ii);
-				MTAS_3532->Fill(this->CalInner[2 * ii + 1], 2 * ii + 1);
+				MTAS_3532->Fill(2 * ii, this->CalInner[2 * ii], 2 * ii);
+				MTAS_3532->Fill(2 * ii + 1, this->CalInner[2 * ii + 1], 2 * ii + 1);
 
-				MTAS_3533->Fill(this->CalMiddle[2 * ii], 2 * ii);
-				MTAS_3533->Fill(this->CalMiddle[2 * ii + 1], 2 * ii + 1);
+				MTAS_3533->Fill(2 * ii, this->CalMiddle[2 * ii], 2 * ii);
+				MTAS_3533->Fill(2 * ii + 1, this->CalMiddle[2 * ii + 1], 2 * ii + 1);
 
-				MTAS_3534->Fill(this->CalOuter[2 * ii], 2 * ii);
-				MTAS_3534->Fill(this->CalOuter[2 * ii + 1], 2 * ii + 1);
+				MTAS_3534->Fill(2 * ii, this->CalOuter[2 * ii], 2 * ii);
+				MTAS_3534->Fill(2 * ii + 1, this->CalOuter[2 * ii + 1], 2 * ii + 1);
 			}
 		}
 	}
@@ -2005,7 +2005,7 @@ void MtasProcessor::FillNoLogicBetaPlots(PLOTS::PlotRegistry* hismanager) {
 void MtasProcessor::FillNonBetaPlots(PLOTS::PlotRegistry* hismanager) {
 	if ((not this->AnySaturate) and (not this->AnyPileup)) {
 		if (this->UseOldCenter) {
-			hismanager->Fill("MTAS_5510", this->TotalEnergy[5], this->NumFire[5]);
+			hismanager->RepeatedFill("MTAS_5510", this->TotalEnergy[5], this->NumFire[5]);
 		}
 		hismanager->Fill("MTAS_3170", this->currevttime);
 		hismanager->Fill("MTAS_3171", this->currevttime / 60.0);
@@ -2080,22 +2080,22 @@ void MtasProcessor::FillNonBetaPlots(PLOTS::PlotRegistry* hismanager) {
 			}
 		}
 
-		hismanager->Fill("MTAS_3100", this->TotalEnergy[0]);
+		hismanager->RepeatedFill("MTAS_3100", this->TotalEnergy[0]);
 
-		hismanager->Fill("MTAS_3110", this->TotalEnergy[1]);
-		hismanager->Fill("MTAS_3120", this->TotalEnergy[2]);
-		hismanager->Fill("MTAS_3130", this->TotalEnergy[3]);
-		hismanager->Fill("MTAS_3140", this->TotalEnergy[4]);
+		hismanager->RepeatedFill("MTAS_3110", this->TotalEnergy[1]);
+		hismanager->RepeatedFill("MTAS_3120", this->TotalEnergy[2]);
+		hismanager->RepeatedFill("MTAS_3130", this->TotalEnergy[3]);
+		hismanager->RepeatedFill("MTAS_3140", this->TotalEnergy[4]);
 
-		hismanager->Fill("MTAS_3151", this->TotalEnergy[0], this->TotalEnergy[1]);
-		hismanager->Fill("MTAS_31518", this->TotalEnergy[0], this->TotalEnergy[1]);
+		hismanager->RepeatedFill("MTAS_3151", this->TotalEnergy[0], this->TotalEnergy[1]);
+		hismanager->RepeatedFill("MTAS_31518", this->TotalEnergy[0], this->TotalEnergy[1]);
 
 		if ((not this->MiddleFire) and (not this->OuterFire)) {
-			hismanager->Fill("MTAS_3157", this->TotalEnergy[0], this->TotalEnergy[1]);
-			hismanager->Fill("MTAS_31578", this->TotalEnergy[0], this->TotalEnergy[1]);
+			hismanager->RepeatedFill("MTAS_3157", this->TotalEnergy[0], this->TotalEnergy[1]);
+			hismanager->RepeatedFill("MTAS_31578", this->TotalEnergy[0], this->TotalEnergy[1]);
 			if (not this->InnerFire) {
-				hismanager->Fill("MTAS_3156", this->TotalEnergy[0], this->TotalEnergy[1]);
-				hismanager->Fill("MTAS_31568", this->TotalEnergy[0], this->TotalEnergy[1]);
+				hismanager->RepeatedFill("MTAS_3156", this->TotalEnergy[0], this->TotalEnergy[1]);
+				hismanager->RepeatedFill("MTAS_31568", this->TotalEnergy[0], this->TotalEnergy[1]);
 			}
 		}
 
@@ -2133,85 +2133,85 @@ void MtasProcessor::FillNonBetaPlots(PLOTS::PlotRegistry* hismanager) {
 			}
 		}
 
-		auto MTAS_3101 = hismanager->GetPlot<TH2*>("MTAS_3101");
+		auto MTAS_3101 = hismanager->GetRepeated("MTAS_3101", 48);
 		auto MTAS_6100 = hismanager->GetPlot<TH2*>("MTAS_6100");
-		auto MTAS_6102 = hismanager->GetPlot<TH2*>("MTAS_6102");
+		auto MTAS_6102 = hismanager->GetRepeated("MTAS_6102", 48);
 		for (int ii = 0; ii < 24; ++ii) {
-			MTAS_3101->Fill(this->CrystalEnergy[ii], ii);
+			MTAS_3101->Fill(ii, this->CrystalEnergy[ii], ii);
 			MTAS_6100->Fill(2 * ii, this->SegmentDataVec[ii].fronttimestamp - this->FirstTime);
 			MTAS_6100->Fill(2 * ii + 1, this->SegmentDataVec[ii].backtimestamp - this->FirstTime);
-			MTAS_6102->Fill(ii, this->SegmentDataVec[ii].fronttimestamp - this->SegmentDataVec[ii].backtimestamp);
+			MTAS_6102->Fill(ii, ii, this->SegmentDataVec[ii].fronttimestamp - this->SegmentDataVec[ii].backtimestamp);
 		}
-		auto MTAS_3102 = hismanager->GetPlot<TH2*>("MTAS_3102");
-		auto MTAS_3103 = hismanager->GetPlot<TH2*>("MTAS_3103");
-		auto MTAS_6101 = hismanager->GetPlot<TH2*>("MTAS_6101");
+		auto MTAS_3102 = hismanager->GetRepeated("MTAS_3102", 48);
+		auto MTAS_3103 = hismanager->GetRepeated("MTAS_3103", 48);
+		auto MTAS_6101 = hismanager->GetRepeated("MTAS_6101", 48);
 		for (int ii = 0; ii < 12; ++ii) {
-			MTAS_3102->Fill(this->RawCenter[ii], ii);
-			MTAS_3102->Fill(this->RawInner[ii], ii + 12);
-			MTAS_3102->Fill(this->RawMiddle[ii], ii + 24);
-			MTAS_3102->Fill(this->RawOuter[ii], ii + 36);
-			MTAS_3103->Fill(this->Center[ii], ii);
-			MTAS_3103->Fill(this->Inner[ii], ii + 12);
-			MTAS_3103->Fill(this->Middle[ii], ii + 24);
-			MTAS_3103->Fill(this->Outer[ii], ii + 36);
-			MTAS_6101->Fill(ii, this->CenterHits[ii]);
-			MTAS_6101->Fill(ii + 12, this->InnerHits[ii]);
-			MTAS_6101->Fill(ii + 24, this->MiddleHits[ii]);
-			MTAS_6101->Fill(ii + 36, this->OuterHits[ii]);
+			MTAS_3102->Fill(ii, this->RawCenter[ii], ii);
+			MTAS_3102->Fill(ii + 12, this->RawInner[ii], ii + 12);
+			MTAS_3102->Fill(ii + 24, this->RawMiddle[ii], ii + 24);
+			MTAS_3102->Fill(ii + 36, this->RawOuter[ii], ii + 36);
+			MTAS_3103->Fill(ii, this->Center[ii], ii);
+			MTAS_3103->Fill(ii + 12, this->Inner[ii], ii + 12);
+			MTAS_3103->Fill(ii + 24, this->Middle[ii], ii + 24);
+			MTAS_3103->Fill(ii + 36, this->Outer[ii], ii + 36);
+			MTAS_6101->Fill(ii, ii, this->CenterHits[ii]);
+			MTAS_6101->Fill(ii + 12, ii + 12, this->InnerHits[ii]);
+			MTAS_6101->Fill(ii + 24, ii + 24, this->MiddleHits[ii]);
+			MTAS_6101->Fill(ii + 36, ii + 36, this->OuterHits[ii]);
 		}
-		auto MTAS_3150 = hismanager->GetPlot<TH2*>("MTAS_3150");
-		auto MTAS_31508 = hismanager->GetPlot<TH2*>("MTAS_31508");
-		auto MTAS_3115 = hismanager->GetPlot<TH1*>("MTAS_3115");
-		auto MTAS_3125 = hismanager->GetPlot<TH1*>("MTAS_3125");
-		auto MTAS_3135 = hismanager->GetPlot<TH1*>("MTAS_3135");
-		auto MTAS_3145 = hismanager->GetPlot<TH1*>("MTAS_3145");
-		auto MTAS_3152 = hismanager->GetPlot<TH2*>("MTAS_3152");
-		auto MTAS_31528 = hismanager->GetPlot<TH2*>("MTAS_31528");
-		auto MTAS_3153 = hismanager->GetPlot<TH2*>("MTAS_3153");
-		auto MTAS_31538 = hismanager->GetPlot<TH2*>("MTAS_31538");
-		auto MTAS_3154 = hismanager->GetPlot<TH2*>("MTAS_3154");
-		auto MTAS_31548 = hismanager->GetPlot<TH2*>("MTAS_31548");
-		auto MTAS_3155 = hismanager->GetPlot<TH2*>("MTAS_3155");
-		auto MTAS_31558 = hismanager->GetPlot<TH2*>("MTAS_31558");
+		auto MTAS_3150 = hismanager->GetRepeated("MTAS_3150", 1);
+		auto MTAS_31508 = hismanager->GetRepeated("MTAS_31508", 1);
+		auto MTAS_3115 = hismanager->GetRepeated("MTAS_3115", 6);
+		auto MTAS_3125 = hismanager->GetRepeated("MTAS_3125", 6);
+		auto MTAS_3135 = hismanager->GetRepeated("MTAS_3135", 6);
+		auto MTAS_3145 = hismanager->GetRepeated("MTAS_3145", 6);
+		auto MTAS_3152 = hismanager->GetRepeated("MTAS_3152", 1);
+		auto MTAS_31528 = hismanager->GetRepeated("MTAS_31528", 1);
+		auto MTAS_3153 = hismanager->GetRepeated("MTAS_3153", 1);
+		auto MTAS_31538 = hismanager->GetRepeated("MTAS_31538", 1);
+		auto MTAS_3154 = hismanager->GetRepeated("MTAS_3154", 1);
+		auto MTAS_31548 = hismanager->GetRepeated("MTAS_31548", 1);
+		auto MTAS_3155 = hismanager->GetRepeated("MTAS_3155", 1);
+		auto MTAS_31558 = hismanager->GetRepeated("MTAS_31558", 1);
 		for (int ii = 0; ii < 6; ++ii) {
 			std::string id = std::to_string(ii);
 
 			std::string name = "MTAS_316" + id + "_F";
-			hismanager->Fill(name, this->Position[ii], this->RawCenter[2 * ii]);
+			hismanager->RepeatedFill(name, this->Position[ii], this->RawCenter[2 * ii]);
 
 			name = "MTAS_316" + id + "_B";
-			hismanager->Fill(name, this->Position[ii], this->RawCenter[2 * ii + 1]);
+			hismanager->RepeatedFill(name, this->Position[ii], this->RawCenter[2 * ii + 1]);
 
 			name = "MTAS_316" + id;
-			hismanager->Fill(name, this->Position[ii], (this->RawCenter[2 * ii] + this->RawCenter[2 * ii + 1]) / 2.0);
+			hismanager->RepeatedFill(name, this->Position[ii], (this->RawCenter[2 * ii] + this->RawCenter[2 * ii + 1]) / 2.0);
 
-			MTAS_3115->Fill(this->CrystalEnergy[ii]);
-			MTAS_3125->Fill(this->CrystalEnergy[ii + 6]);
-			MTAS_3135->Fill(this->CrystalEnergy[ii + 12]);
-			MTAS_3145->Fill(this->CrystalEnergy[ii + 18]);
+			MTAS_3115->Fill(ii, this->CrystalEnergy[ii]);
+			MTAS_3125->Fill(ii, this->CrystalEnergy[ii + 6]);
+			MTAS_3135->Fill(ii, this->CrystalEnergy[ii + 12]);
+			MTAS_3145->Fill(ii, this->CrystalEnergy[ii + 18]);
 
-			MTAS_3150->Fill(this->TotalEnergy[0], this->CrystalEnergy[ii + 6]);
-			MTAS_3150->Fill(this->TotalEnergy[0], this->CrystalEnergy[ii + 12]);
-			MTAS_3150->Fill(this->TotalEnergy[0], this->CrystalEnergy[ii + 18]);
+			MTAS_3150->Fill(0, this->TotalEnergy[0], this->CrystalEnergy[ii + 6]);
+			MTAS_3150->Fill(0, this->TotalEnergy[0], this->CrystalEnergy[ii + 12]);
+			MTAS_3150->Fill(0, this->TotalEnergy[0], this->CrystalEnergy[ii + 18]);
 
-			MTAS_3152->Fill(this->TotalEnergy[0], this->CrystalEnergy[ii]);
+			MTAS_3152->Fill(0, this->TotalEnergy[0], this->CrystalEnergy[ii]);
 
-			MTAS_3153->Fill(this->TotalEnergy[1], this->CrystalEnergy[ii]);
+			MTAS_3153->Fill(0, this->TotalEnergy[1], this->CrystalEnergy[ii]);
 
-			MTAS_31508->Fill(this->TotalEnergy[0], this->CrystalEnergy[ii + 6]);
-			MTAS_31508->Fill(this->TotalEnergy[0], this->CrystalEnergy[ii + 12]);
-			MTAS_31508->Fill(this->TotalEnergy[0], this->CrystalEnergy[ii + 18]);
+			MTAS_31508->Fill(0, this->TotalEnergy[0], this->CrystalEnergy[ii + 6]);
+			MTAS_31508->Fill(0, this->TotalEnergy[0], this->CrystalEnergy[ii + 12]);
+			MTAS_31508->Fill(0, this->TotalEnergy[0], this->CrystalEnergy[ii + 18]);
 
-			MTAS_31528->Fill(this->TotalEnergy[0], this->CrystalEnergy[ii]);
+			MTAS_31528->Fill(0, this->TotalEnergy[0], this->CrystalEnergy[ii]);
 
-			MTAS_31538->Fill(this->TotalEnergy[1], this->CrystalEnergy[ii]);
+			MTAS_31538->Fill(0, this->TotalEnergy[1], this->CrystalEnergy[ii]);
 
 			if ((not this->MiddleFire) and (not this->OuterFire)) {
-				MTAS_3155->Fill(this->TotalEnergy[0], this->CrystalEnergy[ii]);
-				MTAS_31558->Fill(this->TotalEnergy[0], this->CrystalEnergy[ii]);
+				MTAS_3155->Fill(0, this->TotalEnergy[0], this->CrystalEnergy[ii]);
+				MTAS_31558->Fill(0, this->TotalEnergy[0], this->CrystalEnergy[ii]);
 				if (not this->InnerFire) {
-					MTAS_3154->Fill(this->TotalEnergy[0], this->CrystalEnergy[ii]);
-					MTAS_31548->Fill(this->TotalEnergy[0], this->CrystalEnergy[ii]);
+					MTAS_3154->Fill(0, this->TotalEnergy[0], this->CrystalEnergy[ii]);
+					MTAS_31548->Fill(0, this->TotalEnergy[0], this->CrystalEnergy[ii]);
 				}
 			}
 		}
@@ -2254,38 +2254,38 @@ void MtasProcessor::FillNoLogicNonBetaPlots(PLOTS::PlotRegistry* hismanager) {
 		hismanager->Fill("MTAS_41028", this->TotalEnergy[0], this->currevttime / (60.0 * 60.0));
 
 		if (this->diagnosticplots) {
-			auto MTAS_3411 = hismanager->GetPlot<TH2*>("MTAS_3411");
-			auto MTAS_3412 = hismanager->GetPlot<TH2*>("MTAS_3412");
-			auto MTAS_3413 = hismanager->GetPlot<TH2*>("MTAS_3413");
-			auto MTAS_3414 = hismanager->GetPlot<TH2*>("MTAS_3414");
-			auto MTAS_3511 = hismanager->GetPlot<TH2*>("MTAS_3511");
-			auto MTAS_3512 = hismanager->GetPlot<TH2*>("MTAS_3512");
-			auto MTAS_3513 = hismanager->GetPlot<TH2*>("MTAS_3513");
-			auto MTAS_3514 = hismanager->GetPlot<TH2*>("MTAS_3514");
+			auto MTAS_3411 = hismanager->GetRepeated("MTAS_3411", 48);
+			auto MTAS_3412 = hismanager->GetRepeated("MTAS_3412", 48);
+			auto MTAS_3413 = hismanager->GetRepeated("MTAS_3413", 48);
+			auto MTAS_3414 = hismanager->GetRepeated("MTAS_3414", 48);
+			auto MTAS_3511 = hismanager->GetRepeated("MTAS_3511", 48);
+			auto MTAS_3512 = hismanager->GetRepeated("MTAS_3512", 48);
+			auto MTAS_3513 = hismanager->GetRepeated("MTAS_3513", 48);
+			auto MTAS_3514 = hismanager->GetRepeated("MTAS_3514", 48);
 			for (int ii = 0; ii < 6; ++ii) {
-				MTAS_3411->Fill(this->RawCenter[2 * ii], 2 * ii);
-				MTAS_3411->Fill(this->RawCenter[2 * ii + 1], 2 * ii + 1);
+				MTAS_3411->Fill(2 * ii, this->RawCenter[2 * ii], 2 * ii);
+				MTAS_3411->Fill(2 * ii + 1, this->RawCenter[2 * ii + 1], 2 * ii + 1);
 
-				MTAS_3412->Fill(this->RawInner[2 * ii], 2 * ii);
-				MTAS_3412->Fill(this->RawInner[2 * ii + 1], 2 * ii + 1);
+				MTAS_3412->Fill(2 * ii, this->RawInner[2 * ii], 2 * ii);
+				MTAS_3412->Fill(2 * ii + 1, this->RawInner[2 * ii + 1], 2 * ii + 1);
 
-				MTAS_3413->Fill(this->RawMiddle[2 * ii], 2 * ii);
-				MTAS_3413->Fill(this->RawMiddle[2 * ii + 1], 2 * ii + 1);
+				MTAS_3413->Fill(2 * ii, this->RawMiddle[2 * ii], 2 * ii);
+				MTAS_3413->Fill(2 * ii + 1, this->RawMiddle[2 * ii + 1], 2 * ii + 1);
 
-				MTAS_3414->Fill(this->RawOuter[2 * ii], 2 * ii);
-				MTAS_3414->Fill(this->RawOuter[2 * ii + 1], 2 * ii + 1);
+				MTAS_3414->Fill(2 * ii, this->RawOuter[2 * ii], 2 * ii);
+				MTAS_3414->Fill(2 * ii + 1, this->RawOuter[2 * ii + 1], 2 * ii + 1);
 
-				MTAS_3511->Fill(this->CalCenter[2 * ii], 2 * ii);
-				MTAS_3511->Fill(this->CalCenter[2 * ii + 1], 2 * ii + 1);
+				MTAS_3511->Fill(2 * ii, this->CalCenter[2 * ii], 2 * ii);
+				MTAS_3511->Fill(2 * ii + 1, this->CalCenter[2 * ii + 1], 2 * ii + 1);
 
-				MTAS_3512->Fill(this->CalInner[2 * ii], 2 * ii);
-				MTAS_3512->Fill(this->CalInner[2 * ii + 1], 2 * ii + 1);
+				MTAS_3512->Fill(2 * ii, this->CalInner[2 * ii], 2 * ii);
+				MTAS_3512->Fill(2 * ii + 1, this->CalInner[2 * ii + 1], 2 * ii + 1);
 
-				MTAS_3513->Fill(this->CalMiddle[2 * ii], 2 * ii);
-				MTAS_3513->Fill(this->CalMiddle[2 * ii + 1], 2 * ii + 1);
+				MTAS_3513->Fill(2 * ii, this->CalMiddle[2 * ii], 2 * ii);
+				MTAS_3513->Fill(2 * ii + 1, this->CalMiddle[2 * ii + 1], 2 * ii + 1);
 
-				MTAS_3514->Fill(this->CalOuter[2 * ii], 2 * ii);
-				MTAS_3514->Fill(this->CalOuter[2 * ii + 1], 2 * ii + 1);
+				MTAS_3514->Fill(2 * ii, this->CalOuter[2 * ii], 2 * ii);
+				MTAS_3514->Fill(2 * ii + 1, this->CalOuter[2 * ii + 1], 2 * ii + 1);
 			}
 		}
 	}
