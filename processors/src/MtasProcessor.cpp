@@ -2019,7 +2019,7 @@ void MtasProcessor::FillNonBetaPlots(PLOTS::PlotRegistry* hismanager) {
 				}
 			}
 			if (this->CenterHits[2 * ii + 1]) {
-				for (size_t jj = 0; jj < this->CenterHits[2 * ii]; ++jj) {
+				for (size_t jj = 0; jj < this->CenterHits[2 * ii + 1]; ++jj) {
 					this->MTAS_2402->Fill(currhx.first, currhx.second, 1.0);
 					this->MTAS_2403->Fill(currhx.first, currhx.second, -1.0);
 				}
@@ -2036,7 +2036,7 @@ void MtasProcessor::FillNonBetaPlots(PLOTS::PlotRegistry* hismanager) {
 				}
 			}
 			if (this->InnerHits[2 * ii + 1]) {
-				for (size_t jj = 0; jj < this->InnerHits[2 * ii]; ++jj) {
+				for (size_t jj = 0; jj < this->InnerHits[2 * ii + 1]; ++jj) {
 					this->MTAS_2402->Fill(currhx.first, currhx.second, 1.0);
 					this->MTAS_2403->Fill(currhx.first, currhx.second, -1.0);
 				}
@@ -2053,7 +2053,7 @@ void MtasProcessor::FillNonBetaPlots(PLOTS::PlotRegistry* hismanager) {
 				}
 			}
 			if (this->MiddleHits[2 * ii + 1]) {
-				for (size_t jj = 0; jj < this->MiddleHits[2 * ii]; ++jj) {
+				for (size_t jj = 0; jj < this->MiddleHits[2 * ii + 1]; ++jj) {
 					this->MTAS_2402->Fill(currhx.first, currhx.second, 1.0);
 					this->MTAS_2403->Fill(currhx.first, currhx.second, -1.0);
 				}
@@ -2070,7 +2070,7 @@ void MtasProcessor::FillNonBetaPlots(PLOTS::PlotRegistry* hismanager) {
 				}
 			}
 			if (this->OuterHits[2 * ii + 1]) {
-				for (size_t jj = 0; jj < this->OuterHits[2 * ii]; ++jj) {
+				for (size_t jj = 0; jj < this->OuterHits[2 * ii + 1]; ++jj) {
 					this->MTAS_2402->Fill(currhx.first, currhx.second, 1.0);
 					this->MTAS_2403->Fill(currhx.first, currhx.second, -1.0);
 				}
