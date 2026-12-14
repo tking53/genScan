@@ -80,6 +80,38 @@ private:
 	std::vector<int> HitChannels; ///< global channels with hits in the current event
 	std::vector<unsigned long long> EventsWithHits; ///< per global channel, number of events in which it had hits
 	unsigned long long RawEventCount; ///< number of events seen by ProcessRaw
+	/// raw plots filled every event by ProcessRaw, looked up by name once (CacheRawPlots)
+	struct RawPlotPointers {
+		TH1* Event_Size = nullptr;
+		TH1* Event_Width = nullptr;
+		TH1* Event_Delta = nullptr;
+		TH1* Event_Spacing = nullptr;
+		TH1* History_Width = nullptr;
+		TH2* Event_Scale = nullptr;
+		TH2* Raw = nullptr;
+		TH2* InternalRaw = nullptr;
+		TH2* IntegralRaw = nullptr;
+		TH2* Scalar = nullptr;
+		TH2* Scalar_M = nullptr;
+		TH2* Scalar_5M = nullptr;
+		TH2* Cal = nullptr;
+		TH2* InternalCal = nullptr;
+		TH2* IntegralCal = nullptr;
+		TH2* Event_Mult = nullptr;
+		TH2* Event_TDiff = nullptr;
+		TH2* Trace_Size = nullptr;
+		TH2* Total_Rate = nullptr;
+		TH2* Total_Rate_M = nullptr;
+		TH2* Total_Rate_5M = nullptr;
+		TH2* Total_Pileup = nullptr;
+		TH2* Total_Saturate = nullptr;
+		TH2* Total_Hits = nullptr;
+		TH2* Channel_Hits = nullptr;
+		std::vector<TH2*> QDCs;
+	};
+	RawPlotPointers RawPlots;
+	bool RawPlotsCached = false;
+	void CacheRawPlots(PLOTS::PlotRegistry*);
 };
 
 #endif
