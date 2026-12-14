@@ -692,19 +692,19 @@ MtasProcessor::MtasProcessor(const std::string& log)
 			hismanager->Fill("MTAS_42028", this->TotalEnergy[0], this->currevttime / (60.0 * 60.0));
 		}
 
-		hismanager->RepeatedFill("MTAS_3200", this->TotalEnergy[0]);
+		hismanager->Fill("MTAS_3200", this->TotalEnergy[0]);
 
 		hismanager->RepeatedFill("MTAS_3210", this->TotalEnergy[1]);
 		hismanager->RepeatedFill("MTAS_3220", this->TotalEnergy[2]);
 		hismanager->RepeatedFill("MTAS_3230", this->TotalEnergy[3]);
 		hismanager->RepeatedFill("MTAS_3240", this->TotalEnergy[4]);
 
-		hismanager->RepeatedFill("MTAS_3251", this->TotalEnergy[0], this->TotalEnergy[1]);
-		hismanager->RepeatedFill("MTAS_32518", this->TotalEnergy[0], this->TotalEnergy[1]);
+		hismanager->Fill("MTAS_3251", this->TotalEnergy[0], this->TotalEnergy[1]);
+		hismanager->Fill("MTAS_32518", this->TotalEnergy[0], this->TotalEnergy[1]);
 
 		if ((not this->MiddleFire) and (not this->OuterFire)) {
-			hismanager->RepeatedFill("MTAS_3257", this->TotalEnergy[0], this->TotalEnergy[1]);
-			hismanager->RepeatedFill("MTAS_32578", this->TotalEnergy[0], this->TotalEnergy[1]);
+			hismanager->Fill("MTAS_3257", this->TotalEnergy[0], this->TotalEnergy[1]);
+			hismanager->Fill("MTAS_32578", this->TotalEnergy[0], this->TotalEnergy[1]);
 			if (not this->InnerFire) {
 				hismanager->RepeatedFill("MTAS_3256", this->TotalEnergy[0], this->TotalEnergy[1]);
 				hismanager->RepeatedFill("MTAS_32568", this->TotalEnergy[0], this->TotalEnergy[1]);
@@ -946,7 +946,7 @@ void MtasProcessor::OldCenterCalculation(PLOTS::PlotRegistry* hismanager) {
 	this->TotalEnergy[5] /= this->NumFire[5];
 
 	// likely need to change the constraint below based on this plot
-	hismanager->RepeatedFill("MTAS_5520", this->TotalEnergy[5], this->NumFire[5]);
+	hismanager->Fill("MTAS_5520", this->TotalEnergy[5], this->NumFire[5]);
 	if (this->NumFire[5] != 12) {
 		this->TotalEnergy[1] = 0.0;
 	} else {
@@ -2005,7 +2005,7 @@ void MtasProcessor::FillNoLogicBetaPlots(PLOTS::PlotRegistry* hismanager) {
 void MtasProcessor::FillNonBetaPlots(PLOTS::PlotRegistry* hismanager) {
 	if ((not this->AnySaturate) and (not this->AnyPileup)) {
 		if (this->UseOldCenter) {
-			hismanager->RepeatedFill("MTAS_5510", this->TotalEnergy[5], this->NumFire[5]);
+			hismanager->Fill("MTAS_5510", this->TotalEnergy[5], this->NumFire[5]);
 		}
 		hismanager->Fill("MTAS_3170", this->currevttime);
 		hismanager->Fill("MTAS_3171", this->currevttime / 60.0);
@@ -2080,15 +2080,15 @@ void MtasProcessor::FillNonBetaPlots(PLOTS::PlotRegistry* hismanager) {
 			}
 		}
 
-		hismanager->RepeatedFill("MTAS_3100", this->TotalEnergy[0]);
+		hismanager->Fill("MTAS_3100", this->TotalEnergy[0]);
 
 		hismanager->RepeatedFill("MTAS_3110", this->TotalEnergy[1]);
 		hismanager->RepeatedFill("MTAS_3120", this->TotalEnergy[2]);
 		hismanager->RepeatedFill("MTAS_3130", this->TotalEnergy[3]);
 		hismanager->RepeatedFill("MTAS_3140", this->TotalEnergy[4]);
 
-		hismanager->RepeatedFill("MTAS_3151", this->TotalEnergy[0], this->TotalEnergy[1]);
-		hismanager->RepeatedFill("MTAS_31518", this->TotalEnergy[0], this->TotalEnergy[1]);
+		hismanager->Fill("MTAS_3151", this->TotalEnergy[0], this->TotalEnergy[1]);
+		hismanager->Fill("MTAS_31518", this->TotalEnergy[0], this->TotalEnergy[1]);
 
 		if ((not this->MiddleFire) and (not this->OuterFire)) {
 			hismanager->RepeatedFill("MTAS_3157", this->TotalEnergy[0], this->TotalEnergy[1]);

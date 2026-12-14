@@ -22,13 +22,17 @@ namespace PLOTS {
 	/// NOTE for the live view (GenScanor -p): until Apply() runs the histogram is missing the fills that are still
 	/// being counted, i.e. the current run of a repeated point. For a point that repeats for the whole scan (a
 	/// detector that never fires) that is every fill, so the live plot can show an empty or low zero bin while the
-	/// written file has the full count. Only the plots written at the end of the scan are complete.
+	/// written file has the full count. The entries and statistics (mean, RMS) of the counted fills are also only
+	/// added at the end. Only the plots written at the end of the scan are complete.
 	class RepeatedFills {
 	public:
 		RepeatedFills(TH1* h, size_t npoints)
 			: his(h)
 			, is2d(h->GetDimension() == 2)
 			, points(npoints) {
+			// a histogram with a fill buffer or axes that grow is always filled one by one
+			this->bulk = (h->GetBuffer() == nullptr) and not h->GetXaxis()->CanExtend()
+			             and not(this->is2d and h->GetYaxis()->CanExtend());
 		}
 
 		/// make room for at least npoints different points
@@ -45,11 +49,11 @@ namespace PLOTS {
 
 		/// 2D histogram : same as his->Fill(x, y)
 		void Fill(size_t idx, double x, double y) {
-			if (idx >= this->points.size()) {
-				throw std::runtime_error(std::string("RepeatedFills index out of range for ") + this->his->GetName());
+			if (idx >= this->points.size()) [[unlikely]] {
+				this->BadIndex();
 			}
 			auto& p = this->points[idx];
-			if (p.count > 0 and p.x == x and p.y == y) {
+			if (p.count > 0 and p.x == x and p.y == y) [[likely]] {
 				++(p.count);
 				return;
 			}
@@ -59,11 +63,26 @@ namespace PLOTS {
 			p.count = 1;
 		}
 
-		/// apply all the fills that are still counted
+		/// apply all the fills that are still counted, and the statistics and entries of the bulk fills
 		void Apply() {
 			for (auto& p : this->points) {
 				this->Flush(p);
 			}
+			if (this->pendingentries == 0.0) {
+				return;
+			}
+			// with the entries at 0 GetStats returns the sums ROOT keeps instead of recomputing them from the bins
+			double entries = this->his->GetEntries();
+			double stats[TH1::kNstat] = {0.0};
+			this->his->SetEntries(0.0);
+			this->his->GetStats(stats);
+			for (int ii = 0; ii < NSTAT; ++ii) {
+				stats[ii] += this->pendingstats[ii];
+				this->pendingstats[ii] = 0.0;
+			}
+			this->his->PutStats(stats);
+			this->his->SetEntries(entries + this->pendingentries);
+			this->pendingentries = 0.0;
 		}
 
 		TH1* GetHistogram() const {
@@ -71,19 +90,24 @@ namespace PLOTS {
 		}
 
 	private:
+		static constexpr int NSTAT = 7;
+
 		struct Point {
 			double x = 0.0;
 			double y = 0.0;
 			unsigned long long count = 0;
 		};
 
+		[[noreturn]] void BadIndex() const {
+			throw std::runtime_error(std::string("RepeatedFills index out of range for ") + this->his->GetName());
+		}
+
+		/// apply the counted fills of one point
 		void Flush(Point& p) {
 			if (p.count == 0) {
 				return;
 			}
-			bool extendable = this->his->GetXaxis()->CanExtend() or (this->is2d and this->his->GetYaxis()->CanExtend());
-			if (p.count == 1 or extendable or this->his->GetBuffer() != nullptr) {
-				// plain fills, ROOT does the bookkeeping
+			if (p.count == 1 or not this->bulk or not this->FillN(p.x, p.y, static_cast<double>(p.count))) {
 				for (unsigned long long ii = 0; ii < p.count; ++ii) {
 					if (this->is2d) {
 						this->his->Fill(p.x, p.y);
@@ -91,57 +115,49 @@ namespace PLOTS {
 						this->his->Fill(p.x);
 					}
 				}
-			} else {
-				this->FillN(p.x, p.y, static_cast<double>(p.count));
 			}
 			p.count = 0;
 		}
 
-		/// the same as n calls of TH1::Fill(x) or TH2::Fill(x, y) with unit weight
-		void FillN(double x, double y, double n) {
-			// let ROOT do the first fill, comparing the statistics before and after tells whether this point
-			// enters them (under/overflow points do not, unless the histogram is set to count them)
-			double before[TH1::kNstat] = {0.0};
-			double stats[TH1::kNstat] = {0.0};
-			this->his->GetStats(before);
-			if (this->is2d) {
-				this->his->Fill(x, y);
-			} else {
-				this->his->Fill(x);
-			}
-			this->his->GetStats(stats);
-			bool instats = (stats[0] != before[0]);
-			double rest = n - 1.0;
-
-			this->his->SetEntries(this->his->GetEntries() + rest);
+		/// the same as n calls of TH1::Fill(x) or TH2::Fill(x, y) with unit weight, the bin content now and the
+		/// entries and statistics in Apply(). Returns false, doing nothing, for under/overflow points (whether those
+		/// enter the statistics is up to ROOT's settings, so they are filled one by one).
+		bool FillN(double x, double y, double n) {
 			int binx = this->his->GetXaxis()->FindBin(x);
-			int biny = this->is2d ? this->his->GetYaxis()->FindBin(y) : 0;
-			if (binx < 0 or biny < 0) {
-				return;
+			if (binx < 1 or binx > this->his->GetNbinsX()) {
+				return false;
 			}
-			int bin = this->is2d ? this->his->GetBin(binx, biny) : binx;
-			this->his->AddBinContent(bin, rest);
-			if (this->his->GetSumw2N() > 0) {
-				this->his->GetSumw2()->fArray[bin] += rest;
-			}
-			if (not instats) {
-				return;
-			}
-			stats[0] += rest;         // sum of weights
-			stats[1] += rest;         // sum of weights squared
-			stats[2] += rest * x;     // sum of w*x
-			stats[3] += rest * x * x; // sum of w*x*x
+			int bin = binx;
 			if (this->is2d) {
-				stats[4] += rest * y;     // sum of w*y
-				stats[5] += rest * y * y; // sum of w*y*y
-				stats[6] += rest * x * y; // sum of w*x*y
+				int biny = this->his->GetYaxis()->FindBin(y);
+				if (biny < 1 or biny > this->his->GetNbinsY()) {
+					return false;
+				}
+				bin = this->his->GetBin(binx, biny);
 			}
-			this->his->PutStats(stats);
+			this->his->AddBinContent(bin, n);
+			if (this->his->GetSumw2N() > 0) {
+				this->his->GetSumw2()->fArray[bin] += n;
+			}
+			this->pendingentries += n;
+			this->pendingstats[0] += n;         // sum of weights
+			this->pendingstats[1] += n;         // sum of weights squared
+			this->pendingstats[2] += n * x;     // sum of w*x
+			this->pendingstats[3] += n * x * x; // sum of w*x*x
+			if (this->is2d) {
+				this->pendingstats[4] += n * y;     // sum of w*y
+				this->pendingstats[5] += n * y * y; // sum of w*y*y
+				this->pendingstats[6] += n * x * y; // sum of w*x*y
+			}
+			return true;
 		}
 
 		TH1* his;
 		bool is2d;
+		bool bulk;
 		std::vector<Point> points;
+		double pendingentries = 0.0;
+		double pendingstats[NSTAT] = {0.0};
 	};
 }
 
