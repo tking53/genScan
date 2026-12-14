@@ -135,24 +135,17 @@ Translator::TRANSLATORSTATE LDFPixieTranslator::Parse(boost::container::devector
 			size_t rollidx = curridx % this->CustomLeftovers.size();
 			// this->console->critical("{} {} {}",curridx,rollidx,this->CustomLeftovers.size());
 			if (not this->CustomLeftovers[rollidx].empty()) {
-				for (auto evt = this->CustomLeftovers[rollidx].front();;) {
-					auto ts = evt.GetTimeStamp();
-					auto mod = evt.GetModule();
+				auto& leftovers = this->CustomLeftovers[rollidx];
+				while (not leftovers.empty()) {
+					// look at the earliest hit in place, it is only moved out once it belongs to this event
+					auto& evt = leftovers.front();
 					this->LastReadEvtWithin = this->correlator->IsWithinCorrelationWindow(evt.GetTimeStamp(), evt.GetCrate(), evt.GetModule(), evt.GetChannel());
-					// this->console->info("{} {} {}",mod,ts,this->LastReadEvtWithin);
 					if (not this->LastReadEvtWithin) {
-						// this->correlator->Pop();
 						break;
-					} else {
-						this->EvtSpillCounter[evt.GetSpillID() % this->NUMCONCURRENTSPILLS] -= 1;
-						RawEvents.push_back(boost::move(evt));
-						this->CustomLeftovers[rollidx].pop_front();
-						if (this->CustomLeftovers[rollidx].empty()) {
-							break;
-						} else {
-							evt = this->CustomLeftovers[rollidx].front();
-						}
 					}
+					this->EvtSpillCounter[evt.GetSpillID() % this->NUMCONCURRENTSPILLS] -= 1;
+					RawEvents.push_back(boost::move(evt));
+					leftovers.pop_front();
 				}
 			}
 			++curridx;

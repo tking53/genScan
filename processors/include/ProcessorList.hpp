@@ -76,6 +76,7 @@ private:
 	double FirstTimeStamp;
 	unsigned long long EventStamp;
 	std::vector<std::string> QDCHisNames;
+	std::vector<double> QDCAlias; ///< random aliases for the QDC sums of one hit, reused between hits
 	std::vector<int> Hits; ///< hits per global channel in the current event
 	std::vector<int> HitChannels; ///< global channels with hits in the current event
 	std::vector<unsigned long long> EventsWithHits; ///< per global channel, number of events in which it had hits

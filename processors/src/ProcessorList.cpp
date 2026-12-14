@@ -65,7 +65,7 @@ void ProcessorList::SetRandomSeed(unsigned long long seed) {
 }
 
 void ProcessorList::PreAnalyze(EventHistoryManager* History, PLOTS::PlotRegistry* HistogramManager, CUTS::CutRegistry* CutManager) {
-	auto knowntypes = History->GetCurrentEventSummary()->GetKnownTypes();
+	const auto& knowntypes = History->GetCurrentEventSummary()->GetKnownTypes();
 	for (auto& anal : this->known_analyzers) {
 		if (anal->ContainsAnyType(knowntypes)) {
 			anal->PreProcess(History, HistogramManager, CutManager);
@@ -74,7 +74,7 @@ void ProcessorList::PreAnalyze(EventHistoryManager* History, PLOTS::PlotRegistry
 }
 
 void ProcessorList::Analyze(EventHistoryManager* History, PLOTS::PlotRegistry* HistogramManager, CUTS::CutRegistry* CutManager) {
-	auto knowntypes = History->GetCurrentEventSummary()->GetKnownTypes();
+	const auto& knowntypes = History->GetCurrentEventSummary()->GetKnownTypes();
 	for (auto& anal : this->known_analyzers) {
 		if (anal->ContainsAnyType(knowntypes)) {
 			anal->Process(History, HistogramManager, CutManager);
@@ -83,7 +83,7 @@ void ProcessorList::Analyze(EventHistoryManager* History, PLOTS::PlotRegistry* H
 }
 
 void ProcessorList::PostAnalyze(EventHistoryManager* History, PLOTS::PlotRegistry* HistogramManager, CUTS::CutRegistry* CutManager) {
-	auto knowntypes = History->GetCurrentEventSummary()->GetKnownTypes();
+	const auto& knowntypes = History->GetCurrentEventSummary()->GetKnownTypes();
 	for (auto& anal : this->known_analyzers) {
 		if (anal->ContainsAnyType(knowntypes)) {
 			anal->PostProcess(History, HistogramManager, CutManager);
@@ -92,7 +92,7 @@ void ProcessorList::PostAnalyze(EventHistoryManager* History, PLOTS::PlotRegistr
 }
 
 void ProcessorList::PreProcess(EventHistoryManager* History, PLOTS::PlotRegistry* HistogramManager, CUTS::CutRegistry* CutManager) {
-	auto knowntypes = History->GetCurrentEventSummary()->GetKnownTypes();
+	const auto& knowntypes = History->GetCurrentEventSummary()->GetKnownTypes();
 	for (auto& proc : this->known_processors) {
 		if (proc->ContainsAnyType(knowntypes)) {
 			proc->PreProcess(History, HistogramManager, CutManager);
@@ -101,7 +101,7 @@ void ProcessorList::PreProcess(EventHistoryManager* History, PLOTS::PlotRegistry
 }
 
 void ProcessorList::Process(EventHistoryManager* History, PLOTS::PlotRegistry* HistogramManager, CUTS::CutRegistry* CutManager) {
-	auto knowntypes = History->GetCurrentEventSummary()->GetKnownTypes();
+	const auto& knowntypes = History->GetCurrentEventSummary()->GetKnownTypes();
 	for (auto& proc : this->known_processors) {
 		if (proc->ContainsAnyType(knowntypes)) {
 			proc->Process(History, HistogramManager, CutManager);
@@ -110,7 +110,7 @@ void ProcessorList::Process(EventHistoryManager* History, PLOTS::PlotRegistry* H
 }
 
 void ProcessorList::PostProcess(EventHistoryManager* History, PLOTS::PlotRegistry* HistogramManager, CUTS::CutRegistry* CutManager) {
-	auto knowntypes = History->GetCurrentEventSummary()->GetKnownTypes();
+	const auto& knowntypes = History->GetCurrentEventSummary()->GetKnownTypes();
 	for (auto& proc : this->known_processors) {
 		if (proc->ContainsAnyType(knowntypes)) {
 			proc->PostProcess(History, HistogramManager, CutManager);
@@ -272,13 +272,16 @@ void ProcessorList::ThreshAndCal(boost::container::devector<PhysicsData>& RawEve
 
 		// calibrating the QDCS can throw two different errors
 		try {
-			auto qdcs = evt.GetQDCSums();
-			std::vector<double> qalias;
-			for (const auto& e : qdcs) {
-				qalias.push_back(this->randNum(this->randGen));
+			// most hits have no QDC sums, skip the copies then (same random draws : one per QDC sum)
+			if (not evt.GetQDCSums().empty() or not evt.GetRawQDCSums().empty()) {
+				auto qdcs = evt.GetQDCSums();
+				this->QDCAlias.clear();
+				for (size_t ii = 0; ii < qdcs.size(); ++ii) {
+					this->QDCAlias.push_back(this->randNum(this->randGen));
+				}
+				cmap->GetCalibratedQDCSums(evt.GetCrate(), evt.GetModule(), evt.GetChannel(), evt.GetRawQDCSums(), qdcs, this->QDCAlias);
+				evt.SetQDCSums(std::move(qdcs));
 			}
-			cmap->GetCalibratedQDCSums(evt.GetCrate(), evt.GetModule(), evt.GetChannel(), evt.GetRawQDCSums(), qdcs, qalias);
-			evt.SetQDCSums(qdcs);
 		} catch (const boost::container::out_of_range& e) {
 			this->console->error("Invalid channel map for event {}. Next message is description from boost", evt);
 			throw std::runtime_error(e.what());
