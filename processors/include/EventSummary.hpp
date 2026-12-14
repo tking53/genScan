@@ -62,10 +62,8 @@ private:
 
 	boost::container::devector<PhysicsData> RawEvents;
 	std::set<std::string> KnownTypes;
-	boost::container::flat_map<std::string, std::vector<bool>> MappedUIDs;
-	boost::regex ColonParse;
-	unsigned long long UIDCacheHits;
-	unsigned long long UIDCacheMisses;
+	/// table owned by the EventHistoryManager : default regex string -> per global channel id, does the channel match
+	const boost::container::flat_map<std::string, std::vector<bool>>* MappedUIDs;
 	boost::container::flat_map<std::string, std::vector<PhysicsData*>> Cache;
 	unsigned long long CacheHits;
 	unsigned long long CacheMisses;

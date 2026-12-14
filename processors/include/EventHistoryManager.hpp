@@ -30,6 +30,9 @@ public:
 	~EventHistoryManager();
 
 	void InitMappedUIDs(const ChannelMap*, const ProcessorList*);
+	/// per global channel id, does the channel's unique id match the regex, built from the channel map the first
+	/// time a regex is seen (e.g. processors nested inside another processor), nullptr if there is no channel map
+	const std::vector<bool>* AddMappedUID(const boost::regex&, const std::string&);
 
 	unsigned long long GetEventCount() const;
 
@@ -75,7 +78,7 @@ private:
 	boost::circular_buffer<EventSummary> History;
 
 	boost::container::flat_map<std::string, std::vector<bool>> MappedUIDs;
-	boost::regex ColonParse;
+	const ChannelMap* CMap = nullptr;
 	unsigned long long UIDCacheHits;
 	unsigned long long UIDCacheMisses;
 	unsigned long long CacheHits;

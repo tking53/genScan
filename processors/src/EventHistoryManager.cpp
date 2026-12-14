@@ -9,7 +9,6 @@ EventHistoryManager::EventHistoryManager(const std::string& log, size_t histsize
 	this->History = boost::circular_buffer<EventSummary>(this->MaxHistorySize);
 	this->LogName = log;
 	this->console = spdlog::get(this->LogName)->clone("EventHistoryManager");
-	this->ColonParse = boost::regex(":");
 	this->CacheHits = 0;
 	this->CacheMisses = 0;
 	this->UIDCacheHits = 0;
@@ -46,6 +45,7 @@ EventSummary* EventHistoryManager::GetOldestEventSummary() {
 }
 
 void EventHistoryManager::InitMappedUIDs(const ChannelMap* cmap, const ProcessorList* proclist) {
+	this->CMap = cmap;
 	auto config = cmap->GetChannelConfig();
 	auto procs = proclist->GetProcessors();
 	auto anals = proclist->GetAnalyzers();
@@ -72,6 +72,22 @@ void EventHistoryManager::InitMappedUIDs(const ChannelMap* cmap, const Processor
 			}
 		}
 	}
+}
+
+const std::vector<bool>* EventHistoryManager::AddMappedUID(const boost::regex& rkey, const std::string& key) {
+	if (this->CMap == nullptr) {
+		return nullptr;
+	}
+	std::vector<bool> table(this->CMap->GetMaxGCID(), false);
+	boost::smatch type_match;
+	for (const auto& kv : this->CMap->GetChannelConfig()) {
+		if (boost::regex_match(kv.second.unique_id, type_match, rkey, boost::regex_constants::match_continuous)) {
+			table.at(kv.first) = true;
+		}
+	}
+	this->console->debug("Added channel lookup table for regex {}", key);
+	auto result = this->MappedUIDs.insert_or_assign(key, std::move(table));
+	return &(result.first->second);
 }
 
 void EventHistoryManager::RotateBuffer() {

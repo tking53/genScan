@@ -2,9 +2,9 @@
 #include "EventHistoryManager.hpp"
 
 EventSummary::EventSummary(EventHistoryManager* hismanager, const boost::container::flat_map<std::string, std::vector<bool>>& table) {
-	this->ColonParse = boost::regex(":");
 	this->parent = hismanager;
-	// this->MappedUIDs = table;
+	// point at the manager's table rather than copying it into every event
+	this->MappedUIDs = &table;
 }
 
 void EventSummary::BuildDetectorSummary() {
@@ -15,10 +15,19 @@ void EventSummary::BuildDetectorSummary() {
 
 void EventSummary::GetDetectorSummary(const boost::regex& rkey, std::vector<PhysicsData*>& vec) {
 	vec.clear();
-	auto UIDCacheCheck = this->MappedUIDs.find(rkey.str());
-	if (UIDCacheCheck == this->MappedUIDs.end()) {
+	const auto key = rkey.str();
+	const std::vector<bool>* table = nullptr;
+	auto UIDCacheCheck = this->MappedUIDs->find(key);
+	if (UIDCacheCheck != this->MappedUIDs->end()) {
+		this->parent->IncrementUIDCacheHits();
+		table = &(UIDCacheCheck->second);
+	} else {
+		// first time this regex is seen, the manager builds its table from the channel map
 		this->parent->IncrementUIDCacheMisses();
-		auto CacheCheck = this->Cache.find(rkey.str());
+		table = this->parent->AddMappedUID(rkey, key);
+	}
+	if (table == nullptr) {
+		auto CacheCheck = this->Cache.find(key);
 		if (CacheCheck == this->Cache.end()) {
 			this->parent->IncrementCacheMisses();
 			boost::smatch type_match;
@@ -28,15 +37,15 @@ void EventSummary::GetDetectorSummary(const boost::regex& rkey, std::vector<Phys
 					vec.push_back(&evt);
 				}
 			}
-			this->Cache[rkey.str()] = vec;
+			this->Cache[key] = vec;
 		} else {
 			this->parent->IncrementCacheHits();
 			vec = CacheCheck->second;
 		}
 	} else {
-		this->parent->IncrementUIDCacheHits();
 		for (auto& evt : this->RawEvents) {
-			if (UIDCacheCheck->second[evt.GetGlobalChannelID()]) {
+			auto gcid = evt.GetGlobalChannelID();
+			if (gcid >= 0 and static_cast<size_t>(gcid) < table->size() and (*table)[gcid]) {
 				vec.push_back(&evt);
 			}
 		}
