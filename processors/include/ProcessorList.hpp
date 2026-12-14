@@ -49,8 +49,13 @@ public:
 
 	void ThreshAndCal(boost::container::devector<PhysicsData>&, ChannelMap*);
 	void ProcessRaw(EventHistoryManager*, PLOTS::PlotRegistry*);
+	/// add the per event plot contents that are only known at the end of the scan, call before writing the plots
+	void FinalizeRawPlots(PLOTS::PlotRegistry*);
 
 	void Finalize();
+
+	/// fix the seed of the random number used to alias the raw energies, so two scans give identical output
+	void SetRandomSeed(unsigned long long);
 
 	void CleanupTrees();
 
@@ -71,7 +76,10 @@ private:
 	double FirstTimeStamp;
 	unsigned long long EventStamp;
 	std::vector<std::string> QDCHisNames;
-	std::vector<short> Hits;
+	std::vector<int> Hits; ///< hits per global channel in the current event
+	std::vector<int> HitChannels; ///< global channels with hits in the current event
+	std::vector<unsigned long long> EventsWithHits; ///< per global channel, number of events in which it had hits
+	unsigned long long RawEventCount; ///< number of events seen by ProcessRaw
 };
 
 #endif

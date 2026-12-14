@@ -54,7 +54,14 @@ ProcessorList::ProcessorList(const std::string& log, PLOTS::PlotRegistry* Histog
 	this->FirstTimeStamp = -1;
 	this->EventStamp = 0;
 	this->QDCHisNames = {"QDC_0", "QDC_1", "QDC_2", "QDC_3", "QDC_4", "QDC_5", "QDC_6", "QDC_7"};
-	this->Hits = std::vector<short>(HistogramManager->GetChannelBins(), 0);
+	this->Hits = std::vector<int>(HistogramManager->GetChannelBins(), 0);
+	this->EventsWithHits = std::vector<unsigned long long>(HistogramManager->GetChannelBins(), 0);
+	this->RawEventCount = 0;
+}
+
+void ProcessorList::SetRandomSeed(unsigned long long seed) {
+	this->randGen.seed(seed);
+	this->console->info("Random seed for energy aliasing fixed to {}", seed);
 }
 
 void ProcessorList::PreAnalyze(EventHistoryManager* History, PLOTS::PlotRegistry* HistogramManager, CUTS::CutRegistry* CutManager) {
@@ -292,9 +299,10 @@ void ProcessorList::ThreshAndCal(boost::container::devector<PhysicsData>& RawEve
 #endif
 #endif
 	}
-	for (auto& h : this->Hits) {
-		h = 0;
+	for (const auto& gcid : this->HitChannels) {
+		this->Hits[gcid] = 0;
 	}
+	this->HitChannels.clear();
 }
 
 void ProcessorList::ProcessRaw(EventHistoryManager* History, PLOTS::PlotRegistry* HistogramManager) {
@@ -372,7 +380,9 @@ void ProcessorList::ProcessRaw(EventHistoryManager* History, PLOTS::PlotRegistry
 		auto gChanID = evt.GetGlobalChannelID();
 		auto gBoardID = evt.GetGlobalBoardID();
 
-		++(this->Hits[gChanID]);
+		if ((this->Hits[gChanID])++ == 0) {
+			this->HitChannels.push_back(gChanID);
+		}
 
 		auto scalartime = 1.0e-9 * (evt.GetTimeStamp() - this->FirstTimeStamp);
 		auto scalartime_m = scalartime / 60.0;
@@ -423,10 +433,39 @@ void ProcessorList::ProcessRaw(EventHistoryManager* History, PLOTS::PlotRegistry
 		}
 	}
 
+	// only the channels that fired are filled here, the events in which a channel had no hits are added to
+	// its zero bin once at the end of the scan by FinalizeRawPlots (filling every channel every event was
+	// one ROOT fill per channel in the map per event)
 	auto Channel_Hits = HistogramManager->GetPlot<TH2*>("Channel_Hits");
-	for (size_t ii = 0; ii < this->Hits.size(); ++ii) {
-		Channel_Hits->Fill(ii, this->Hits[ii]);
+	for (const auto& gcid : this->HitChannels) {
+		Channel_Hits->Fill(gcid, this->Hits[gcid]);
+		++(this->EventsWithHits[gcid]);
 	}
+	++(this->RawEventCount);
+}
+
+void ProcessorList::FinalizeRawPlots(PLOTS::PlotRegistry* HistogramManager) {
+	// equivalent to calling Channel_Hits->Fill(channel, 0) once for every event in which the channel had no hits,
+	// bin contents, statistics and entries are updated as unit weight fills would do
+	auto Channel_Hits = HistogramManager->GetPlot<TH2*>("Channel_Hits");
+	double stats[TH1::kNstat] = {0.0};
+	Channel_Hits->GetStats(stats);
+	double entries = Channel_Hits->GetEntries();
+	for (size_t ii = 0; ii < this->EventsWithHits.size(); ++ii) {
+		double zeros = static_cast<double>(this->RawEventCount - this->EventsWithHits[ii]);
+		if (zeros <= 0.0) {
+			continue;
+		}
+		double x = static_cast<double>(ii);
+		Channel_Hits->AddBinContent(Channel_Hits->FindBin(x, 0.0), zeros);
+		stats[0] += zeros;         // sum of weights
+		stats[1] += zeros;         // sum of weights squared
+		stats[2] += zeros * x;     // sum of w*x
+		stats[3] += zeros * x * x; // sum of w*x*x, the y = 0 terms add nothing
+		entries += zeros;
+	}
+	Channel_Hits->PutStats(stats);
+	Channel_Hits->SetEntries(entries);
 }
 
 void ProcessorList::Finalize() {

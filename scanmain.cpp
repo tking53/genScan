@@ -68,6 +68,7 @@ int main(int argc, char* argv[]) {
 	std::vector<std::string> FileNames;
 	int port;
 	int limit;
+	long long seed;
 	std::string dataformat;
 	std::string searchpath;
 
@@ -102,6 +103,8 @@ int main(int argc, char* argv[]) {
 				"path list used to search for things formatted as path_1:path2:path_3, with current_dir as final")
 		("enabletree,t", boost::program_options::value<bool>(&enabletree)->default_value(true),
 				"enable root tree output or disable it and only generate histograms")
+		("seed", boost::program_options::value<long long>(&seed)->default_value(-1),
+				"fix the random seed used to alias raw energies (for reproducible output), negative uses a random seed")
 		("format,x", boost::program_options::value<std::string>(&dataformat)->default_value("null"),
 				"[file_format] format of the data file (evt,evt_to,evt-presort,ldf,pacman_ldf,pld,caen_root,caen_bin_single_file,caen_bin_time_sorted,caen_bin_single_channel)")
 		("version", "print version number and exit")
@@ -318,6 +321,9 @@ int main(int argc, char* argv[]) {
 
 	// Init the processors/analyzers
 	std::shared_ptr<ProcessorList> processorlist = std::make_shared<ProcessorList>(logname, HistogramManager.get());
+	if (seed >= 0) {
+		processorlist->SetRandomSeed(static_cast<unsigned long long>(seed));
+	}
 	try {
 		if (config_extension == "xml") {
 			processorlist->InitializeProcessors(cfgparser.get(), enabletree);
@@ -400,6 +406,7 @@ int main(int argc, char* argv[]) {
 	}
 
 	// Write correlated events to disk
+	processorlist->FinalizeRawPlots(HistogramManager.get());
 	HistogramManager->WriteAllPlots();
 	RootManager->WriteTNamed("MAX_CRATES", std::to_string(MAX_CRATES));
 	RootManager->WriteTNamed("MAX_CARDS_PER_CRATE", std::to_string(MAX_CARDS_PER_CRATE));
