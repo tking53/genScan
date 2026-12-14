@@ -202,7 +202,7 @@ void ChannelMap::GetCalibratedQDCSums(int crid, int bid, int cid, const std::vec
 		std::string mess = "Invalid config file, Crate : " + std::to_string(crid) + "Board : " + std::to_string(bid) + " Channel : " + std::to_string(cid) + " Is Invalid";
 		throw std::runtime_error(mess);
 	}
-	auto c = ChannelConfigMap.at(gcid);
+	const auto& c = ChannelConfigMap.at(gcid);
 
 	for (size_t ii = 0; ii < rqdcs.size(); ++ii) {
 		auto erg = rqdcs[ii] + alias[ii];
@@ -234,7 +234,9 @@ std::tuple<double, double, double, double, double> ChannelMap::GetCalibratedEner
 		std::string mess = "Invalid config file, Crate : " + std::to_string(crid) + "Board : " + std::to_string(bid) + " Channel : " + std::to_string(cid) + " Is Invalid";
 		throw std::runtime_error(mess);
 	}
-	auto c = ChannelConfigMap.at(gcid);
+	// reference, not a copy : ChannelInfo holds strings, a set, vectors and the trace filters, and the
+	// internal filter reuses its own buffers between calls
+	auto& c = ChannelConfigMap.at(gcid);
 	double BoardErg = 0.0;
 	switch (c.Params.size()) {
 	case 1:
@@ -374,7 +376,7 @@ XiaDecoder* ChannelMap::GetXiaDecoder(int crid, int bid) const {
 }
 
 void ChannelMap::SetChanConfigInfo(PhysicsData& evt) const {
-	auto currmap = this->ChannelConfigMap.at(evt.GetGlobalChannelID());
+	const auto& currmap = this->ChannelConfigMap.at(evt.GetGlobalChannelID());
 	evt.SetType(currmap.type);
 	evt.SetSubType(currmap.subtype);
 	evt.SetGroup(currmap.group);
