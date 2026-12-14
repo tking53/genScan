@@ -44,6 +44,8 @@ public:
 
 	boost::container::devector<PhysicsData>& GetRawEvents();
 	void ClearRawEvents();
+	/// empty the summary (hits, tags, observables) so it can be reused for a new event, keeping its memory
+	void Reset();
 
 	void AddEventTag(const std::string&);
 	bool ContainsEventTag(const std::string&) const;

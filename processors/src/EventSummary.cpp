@@ -90,6 +90,12 @@ void EventSummary::ClearRawEvents() {
 	this->Cache.clear();
 }
 
+void EventSummary::Reset() {
+	this->ClearRawEvents();
+	this->EventTags.clear();
+	this->EventObservable.clear();
+}
+
 void EventSummary::AddEventTag(const std::string& tag) {
 	this->EventTags.insert(tag);
 }

@@ -91,7 +91,14 @@ const std::vector<bool>* EventHistoryManager::AddMappedUID(const boost::regex& r
 }
 
 void EventHistoryManager::RotateBuffer() {
-	this->History.push_front(EventSummary(this, this->MappedUIDs));
+	if (this->History.full() and not this->History.empty()) {
+		// reuse the oldest summary for the new event instead of destroying it and building a new one,
+		// rotate makes it the front (current) one and keeps the order of the others
+		this->History.rotate(std::prev(this->History.end()));
+		this->History.front().Reset();
+	} else {
+		this->History.push_front(EventSummary(this, this->MappedUIDs));
+	}
 	++(this->EventCount);
 	this->CurrHistorySize = (this->EventCount > this->MaxHistorySize) ? this->MaxHistorySize : this->CurrHistorySize + 1;
 }
