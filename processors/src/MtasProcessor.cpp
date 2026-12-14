@@ -589,71 +589,75 @@ MtasProcessor::MtasProcessor(const std::string& log)
 		hismanager->Fill("MTAS_3272", this->currevttime / (60.0 * 60.0));
 		for (int ii = 0; ii < 6; ++ii) {
 			auto currhx = this->HexagonShapes[ii].center;
+			auto currbin = this->HexagonBins[ii];
 			if (this->CenterHits[2 * ii]) {
 				for (size_t jj = 0; jj < this->CenterHits[2 * ii]; ++jj) {
-					this->MTAS_2501->Fill(currhx.first, currhx.second, 1.0);
-					this->MTAS_2503->Fill(currhx.first, currhx.second, 1.0);
+					hismanager->FillPolyBin(this->MTAS_2501, currbin, currhx.first, currhx.second, 1.0);
+					hismanager->FillPolyBin(this->MTAS_2503, currbin, currhx.first, currhx.second, 1.0);
 				}
 			}
 			if (this->CenterHits[2 * ii + 1]) {
 				for (size_t jj = 0; jj < this->CenterHits[2 * ii + 1]; ++jj) {
-					this->MTAS_2502->Fill(currhx.first, currhx.second, 1.0);
-					this->MTAS_2503->Fill(currhx.first, currhx.second, -1.0);
+					hismanager->FillPolyBin(this->MTAS_2502, currbin, currhx.first, currhx.second, 1.0);
+					hismanager->FillPolyBin(this->MTAS_2503, currbin, currhx.first, currhx.second, -1.0);
 				}
 			}
 			if (this->CenterHits[2 * ii] and this->CenterHits[2 * ii + 1]) {
-				this->MTAS_2500->Fill(currhx.first, currhx.second, 1.0);
+				hismanager->FillPolyBin(this->MTAS_2500, currbin, currhx.first, currhx.second, 1.0);
 			}
 
 			currhx = this->HexagonShapes[ii + 6].center;
+			currbin = this->HexagonBins[ii + 6];
 			if (this->InnerHits[2 * ii]) {
 				for (size_t jj = 0; jj < this->InnerHits[2 * ii]; ++jj) {
-					this->MTAS_2501->Fill(currhx.first, currhx.second, 1.0);
-					this->MTAS_2503->Fill(currhx.first, currhx.second, 1.0);
+					hismanager->FillPolyBin(this->MTAS_2501, currbin, currhx.first, currhx.second, 1.0);
+					hismanager->FillPolyBin(this->MTAS_2503, currbin, currhx.first, currhx.second, 1.0);
 				}
 			}
 			if (this->InnerHits[2 * ii + 1]) {
 				for (size_t jj = 0; jj < this->InnerHits[2 * ii + 1]; ++jj) {
-					this->MTAS_2502->Fill(currhx.first, currhx.second, 1.0);
-					this->MTAS_2503->Fill(currhx.first, currhx.second, -1.0);
+					hismanager->FillPolyBin(this->MTAS_2502, currbin, currhx.first, currhx.second, 1.0);
+					hismanager->FillPolyBin(this->MTAS_2503, currbin, currhx.first, currhx.second, -1.0);
 				}
 			}
 			if (this->InnerHits[2 * ii] and this->InnerHits[2 * ii + 1]) {
-				this->MTAS_2500->Fill(currhx.first, currhx.second, 1.0);
+				hismanager->FillPolyBin(this->MTAS_2500, currbin, currhx.first, currhx.second, 1.0);
 			}
 
 			currhx = this->HexagonShapes[ii + 12].center;
+			currbin = this->HexagonBins[ii + 12];
 			if (this->MiddleHits[2 * ii]) {
 				for (size_t jj = 0; jj < this->MiddleHits[2 * ii]; ++jj) {
-					this->MTAS_2501->Fill(currhx.first, currhx.second, 1.0);
-					this->MTAS_2503->Fill(currhx.first, currhx.second, 1.0);
+					hismanager->FillPolyBin(this->MTAS_2501, currbin, currhx.first, currhx.second, 1.0);
+					hismanager->FillPolyBin(this->MTAS_2503, currbin, currhx.first, currhx.second, 1.0);
 				}
 			}
 			if (this->MiddleHits[2 * ii + 1]) {
 				for (size_t jj = 0; jj < this->MiddleHits[2 * ii + 1]; ++jj) {
-					this->MTAS_2502->Fill(currhx.first, currhx.second, 1.0);
-					this->MTAS_2503->Fill(currhx.first, currhx.second, -1.0);
+					hismanager->FillPolyBin(this->MTAS_2502, currbin, currhx.first, currhx.second, 1.0);
+					hismanager->FillPolyBin(this->MTAS_2503, currbin, currhx.first, currhx.second, -1.0);
 				}
 			}
 			if (this->MiddleHits[2 * ii] and this->MiddleHits[2 * ii + 1]) {
-				this->MTAS_2500->Fill(currhx.first, currhx.second, 1.0);
+				hismanager->FillPolyBin(this->MTAS_2500, currbin, currhx.first, currhx.second, 1.0);
 			}
 
 			currhx = this->HexagonShapes[ii + 18].center;
+			currbin = this->HexagonBins[ii + 18];
 			if (this->OuterHits[2 * ii]) {
 				for (size_t jj = 0; jj < this->OuterHits[2 * ii]; ++jj) {
-					this->MTAS_2501->Fill(currhx.first, currhx.second, 1.0);
-					this->MTAS_2503->Fill(currhx.first, currhx.second, 1.0);
+					hismanager->FillPolyBin(this->MTAS_2501, currbin, currhx.first, currhx.second, 1.0);
+					hismanager->FillPolyBin(this->MTAS_2503, currbin, currhx.first, currhx.second, 1.0);
 				}
 			}
 			if (this->OuterHits[2 * ii + 1]) {
 				for (size_t jj = 0; jj < this->OuterHits[2 * ii + 1]; ++jj) {
-					this->MTAS_2502->Fill(currhx.first, currhx.second, 1.0);
-					this->MTAS_2503->Fill(currhx.first, currhx.second, -1.0);
+					hismanager->FillPolyBin(this->MTAS_2502, currbin, currhx.first, currhx.second, 1.0);
+					hismanager->FillPolyBin(this->MTAS_2503, currbin, currhx.first, currhx.second, -1.0);
 				}
 			}
 			if (this->OuterHits[2 * ii] and this->OuterHits[2 * ii + 1]) {
-				this->MTAS_2500->Fill(currhx.first, currhx.second, 1.0);
+				hismanager->FillPolyBin(this->MTAS_2500, currbin, currhx.first, currhx.second, 1.0);
 			}
 		}
 
@@ -1072,6 +1076,12 @@ void MtasProcessor::DeclarePlots(PLOTS::PlotRegistry* hismanager) {
 	this->MTAS_2603 = hismanager->RegisterPlot("MTAS_2603", "#beta gated MTAS Asymmetry Hit Map Beam is out of the page, Front is positive, Back is negative");
 	for (const auto& hx : this->HexagonShapes) {
 		this->MTAS_2603->AddBin(6, hx.xcoords, hx.ycoords);
+	}
+
+	// all hit maps get the same hexagons in the same order, so they share the bin numbers
+	this->HexagonBins.clear();
+	for (const auto& hx : this->HexagonShapes) {
+		this->HexagonBins.push_back(this->MTAS_2500->FindBin(hx.center.first, hx.center.second));
 	}
 
 	hismanager->RegisterPlot<TH2F>("MTAS_6200", "Mtas Internal TDiff; PMT (arb.); TDiff (ns)", this->h2dsettings.at(6200));
@@ -1723,71 +1733,75 @@ void MtasProcessor::FillBetaPlots(PLOTS::PlotRegistry* hismanager) {
 		hismanager->Fill("MTAS_3372", this->currevttime / (60.0 * 60.0));
 		for (int ii = 0; ii < 6; ++ii) {
 			auto currhx = this->HexagonShapes[ii].center;
+			auto currbin = this->HexagonBins[ii];
 			if (this->CenterHits[2 * ii]) {
 				for (size_t jj = 0; jj < this->CenterHits[2 * ii]; ++jj) {
-					this->MTAS_2601->Fill(currhx.first, currhx.second, 1.0);
-					this->MTAS_2603->Fill(currhx.first, currhx.second, 1.0);
+					hismanager->FillPolyBin(this->MTAS_2601, currbin, currhx.first, currhx.second, 1.0);
+					hismanager->FillPolyBin(this->MTAS_2603, currbin, currhx.first, currhx.second, 1.0);
 				}
 			}
 			if (this->CenterHits[2 * ii + 1]) {
 				for (size_t jj = 0; jj < this->CenterHits[2 * ii + 1]; ++jj) {
-					this->MTAS_2602->Fill(currhx.first, currhx.second, 1.0);
-					this->MTAS_2603->Fill(currhx.first, currhx.second, -1.0);
+					hismanager->FillPolyBin(this->MTAS_2602, currbin, currhx.first, currhx.second, 1.0);
+					hismanager->FillPolyBin(this->MTAS_2603, currbin, currhx.first, currhx.second, -1.0);
 				}
 			}
 			if (this->CenterHits[2 * ii] and this->CenterHits[2 * ii + 1]) {
-				this->MTAS_2600->Fill(currhx.first, currhx.second, 1.0);
+				hismanager->FillPolyBin(this->MTAS_2600, currbin, currhx.first, currhx.second, 1.0);
 			}
 
 			currhx = this->HexagonShapes[ii + 6].center;
+			currbin = this->HexagonBins[ii + 6];
 			if (this->InnerHits[2 * ii]) {
 				for (size_t jj = 0; jj < this->InnerHits[2 * ii]; ++jj) {
-					this->MTAS_2601->Fill(currhx.first, currhx.second, 1.0);
-					this->MTAS_2603->Fill(currhx.first, currhx.second, 1.0);
+					hismanager->FillPolyBin(this->MTAS_2601, currbin, currhx.first, currhx.second, 1.0);
+					hismanager->FillPolyBin(this->MTAS_2603, currbin, currhx.first, currhx.second, 1.0);
 				}
 			}
 			if (this->InnerHits[2 * ii + 1]) {
 				for (size_t jj = 0; jj < this->InnerHits[2 * ii + 1]; ++jj) {
-					this->MTAS_2602->Fill(currhx.first, currhx.second, 1.0);
-					this->MTAS_2603->Fill(currhx.first, currhx.second, -1.0);
+					hismanager->FillPolyBin(this->MTAS_2602, currbin, currhx.first, currhx.second, 1.0);
+					hismanager->FillPolyBin(this->MTAS_2603, currbin, currhx.first, currhx.second, -1.0);
 				}
 			}
 			if (this->InnerHits[2 * ii] and this->InnerHits[2 * ii + 1]) {
-				this->MTAS_2600->Fill(currhx.first, currhx.second, 1.0);
+				hismanager->FillPolyBin(this->MTAS_2600, currbin, currhx.first, currhx.second, 1.0);
 			}
 
 			currhx = this->HexagonShapes[ii + 12].center;
+			currbin = this->HexagonBins[ii + 12];
 			if (this->MiddleHits[2 * ii]) {
 				for (size_t jj = 0; jj < this->MiddleHits[2 * ii]; ++jj) {
-					this->MTAS_2601->Fill(currhx.first, currhx.second, 1.0);
-					this->MTAS_2603->Fill(currhx.first, currhx.second, 1.0);
+					hismanager->FillPolyBin(this->MTAS_2601, currbin, currhx.first, currhx.second, 1.0);
+					hismanager->FillPolyBin(this->MTAS_2603, currbin, currhx.first, currhx.second, 1.0);
 				}
 			}
 			if (this->MiddleHits[2 * ii + 1]) {
 				for (size_t jj = 0; jj < this->MiddleHits[2 * ii + 1]; ++jj) {
-					this->MTAS_2602->Fill(currhx.first, currhx.second, 1.0);
-					this->MTAS_2603->Fill(currhx.first, currhx.second, -1.0);
+					hismanager->FillPolyBin(this->MTAS_2602, currbin, currhx.first, currhx.second, 1.0);
+					hismanager->FillPolyBin(this->MTAS_2603, currbin, currhx.first, currhx.second, -1.0);
 				}
 			}
 			if (this->MiddleHits[2 * ii] and this->MiddleHits[2 * ii + 1]) {
-				this->MTAS_2600->Fill(currhx.first, currhx.second, 1.0);
+				hismanager->FillPolyBin(this->MTAS_2600, currbin, currhx.first, currhx.second, 1.0);
 			}
 
 			currhx = this->HexagonShapes[ii + 18].center;
+			currbin = this->HexagonBins[ii + 18];
 			if (this->OuterHits[2 * ii]) {
 				for (size_t jj = 0; jj < this->OuterHits[2 * ii]; ++jj) {
-					this->MTAS_2601->Fill(currhx.first, currhx.second, 1.0);
-					this->MTAS_2603->Fill(currhx.first, currhx.second, 1.0);
+					hismanager->FillPolyBin(this->MTAS_2601, currbin, currhx.first, currhx.second, 1.0);
+					hismanager->FillPolyBin(this->MTAS_2603, currbin, currhx.first, currhx.second, 1.0);
 				}
 			}
 			if (this->OuterHits[2 * ii + 1]) {
 				for (size_t jj = 0; jj < this->OuterHits[2 * ii + 1]; ++jj) {
-					this->MTAS_2602->Fill(currhx.first, currhx.second, 1.0);
-					this->MTAS_2603->Fill(currhx.first, currhx.second, -1.0);
+					hismanager->FillPolyBin(this->MTAS_2602, currbin, currhx.first, currhx.second, 1.0);
+					hismanager->FillPolyBin(this->MTAS_2603, currbin, currhx.first, currhx.second, -1.0);
 				}
 			}
 			if (this->OuterHits[2 * ii] and this->OuterHits[2 * ii + 1]) {
-				this->MTAS_2600->Fill(currhx.first, currhx.second, 1.0);
+				hismanager->FillPolyBin(this->MTAS_2600, currbin, currhx.first, currhx.second, 1.0);
 			}
 		}
 
@@ -2012,71 +2026,75 @@ void MtasProcessor::FillNonBetaPlots(PLOTS::PlotRegistry* hismanager) {
 		hismanager->Fill("MTAS_3172", this->currevttime / (60.0 * 60.0));
 		for (int ii = 0; ii < 6; ++ii) {
 			auto currhx = this->HexagonShapes[ii].center;
+			auto currbin = this->HexagonBins[ii];
 			if (this->CenterHits[2 * ii]) {
 				for (size_t jj = 0; jj < this->CenterHits[2 * ii]; ++jj) {
-					this->MTAS_2401->Fill(currhx.first, currhx.second, 1.0);
-					this->MTAS_2403->Fill(currhx.first, currhx.second, 1.0);
+					hismanager->FillPolyBin(this->MTAS_2401, currbin, currhx.first, currhx.second, 1.0);
+					hismanager->FillPolyBin(this->MTAS_2403, currbin, currhx.first, currhx.second, 1.0);
 				}
 			}
 			if (this->CenterHits[2 * ii + 1]) {
 				for (size_t jj = 0; jj < this->CenterHits[2 * ii + 1]; ++jj) {
-					this->MTAS_2402->Fill(currhx.first, currhx.second, 1.0);
-					this->MTAS_2403->Fill(currhx.first, currhx.second, -1.0);
+					hismanager->FillPolyBin(this->MTAS_2402, currbin, currhx.first, currhx.second, 1.0);
+					hismanager->FillPolyBin(this->MTAS_2403, currbin, currhx.first, currhx.second, -1.0);
 				}
 			}
 			if (this->CenterHits[2 * ii] and this->CenterHits[2 * ii + 1]) {
-				this->MTAS_2400->Fill(currhx.first, currhx.second, 1.0);
+				hismanager->FillPolyBin(this->MTAS_2400, currbin, currhx.first, currhx.second, 1.0);
 			}
 
 			currhx = this->HexagonShapes[ii + 6].center;
+			currbin = this->HexagonBins[ii + 6];
 			if (this->InnerHits[2 * ii]) {
 				for (size_t jj = 0; jj < this->InnerHits[2 * ii]; ++jj) {
-					this->MTAS_2401->Fill(currhx.first, currhx.second, 1.0);
-					this->MTAS_2403->Fill(currhx.first, currhx.second, 1.0);
+					hismanager->FillPolyBin(this->MTAS_2401, currbin, currhx.first, currhx.second, 1.0);
+					hismanager->FillPolyBin(this->MTAS_2403, currbin, currhx.first, currhx.second, 1.0);
 				}
 			}
 			if (this->InnerHits[2 * ii + 1]) {
 				for (size_t jj = 0; jj < this->InnerHits[2 * ii + 1]; ++jj) {
-					this->MTAS_2402->Fill(currhx.first, currhx.second, 1.0);
-					this->MTAS_2403->Fill(currhx.first, currhx.second, -1.0);
+					hismanager->FillPolyBin(this->MTAS_2402, currbin, currhx.first, currhx.second, 1.0);
+					hismanager->FillPolyBin(this->MTAS_2403, currbin, currhx.first, currhx.second, -1.0);
 				}
 			}
 			if (this->InnerHits[2 * ii] and this->InnerHits[2 * ii + 1]) {
-				this->MTAS_2400->Fill(currhx.first, currhx.second, 1.0);
+				hismanager->FillPolyBin(this->MTAS_2400, currbin, currhx.first, currhx.second, 1.0);
 			}
 
 			currhx = this->HexagonShapes[ii + 12].center;
+			currbin = this->HexagonBins[ii + 12];
 			if (this->MiddleHits[2 * ii]) {
 				for (size_t jj = 0; jj < this->MiddleHits[2 * ii]; ++jj) {
-					this->MTAS_2401->Fill(currhx.first, currhx.second, 1.0);
-					this->MTAS_2403->Fill(currhx.first, currhx.second, 1.0);
+					hismanager->FillPolyBin(this->MTAS_2401, currbin, currhx.first, currhx.second, 1.0);
+					hismanager->FillPolyBin(this->MTAS_2403, currbin, currhx.first, currhx.second, 1.0);
 				}
 			}
 			if (this->MiddleHits[2 * ii + 1]) {
 				for (size_t jj = 0; jj < this->MiddleHits[2 * ii + 1]; ++jj) {
-					this->MTAS_2402->Fill(currhx.first, currhx.second, 1.0);
-					this->MTAS_2403->Fill(currhx.first, currhx.second, -1.0);
+					hismanager->FillPolyBin(this->MTAS_2402, currbin, currhx.first, currhx.second, 1.0);
+					hismanager->FillPolyBin(this->MTAS_2403, currbin, currhx.first, currhx.second, -1.0);
 				}
 			}
 			if (this->MiddleHits[2 * ii] and this->MiddleHits[2 * ii + 1]) {
-				this->MTAS_2400->Fill(currhx.first, currhx.second, 1.0);
+				hismanager->FillPolyBin(this->MTAS_2400, currbin, currhx.first, currhx.second, 1.0);
 			}
 
 			currhx = this->HexagonShapes[ii + 18].center;
+			currbin = this->HexagonBins[ii + 18];
 			if (this->OuterHits[2 * ii]) {
 				for (size_t jj = 0; jj < this->OuterHits[2 * ii]; ++jj) {
-					this->MTAS_2401->Fill(currhx.first, currhx.second, 1.0);
-					this->MTAS_2403->Fill(currhx.first, currhx.second, 1.0);
+					hismanager->FillPolyBin(this->MTAS_2401, currbin, currhx.first, currhx.second, 1.0);
+					hismanager->FillPolyBin(this->MTAS_2403, currbin, currhx.first, currhx.second, 1.0);
 				}
 			}
 			if (this->OuterHits[2 * ii + 1]) {
 				for (size_t jj = 0; jj < this->OuterHits[2 * ii + 1]; ++jj) {
-					this->MTAS_2402->Fill(currhx.first, currhx.second, 1.0);
-					this->MTAS_2403->Fill(currhx.first, currhx.second, -1.0);
+					hismanager->FillPolyBin(this->MTAS_2402, currbin, currhx.first, currhx.second, 1.0);
+					hismanager->FillPolyBin(this->MTAS_2403, currbin, currhx.first, currhx.second, -1.0);
 				}
 			}
 			if (this->OuterHits[2 * ii] and this->OuterHits[2 * ii + 1]) {
-				this->MTAS_2400->Fill(currhx.first, currhx.second, 1.0);
+				hismanager->FillPolyBin(this->MTAS_2400, currbin, currhx.first, currhx.second, 1.0);
 			}
 		}
 

@@ -22,6 +22,7 @@
 #include "TH1.h"
 #include "TH2.h"
 #include "TH2Poly.h"
+#include "TList.h"
 #include "TCanvas.h"
 #include "TFrame.h"
 #include "TSocket.h"
@@ -648,6 +649,40 @@ namespace PLOTS {
 		void RepeatedFill(const std::string& name, double xval, double yval) {
 			++(this->FillCounter2D);
 			this->GetRepeated(name)->Fill(0, xval, yval);
+		}
+
+		/// the same as his->Fill(x, y, w) for a TH2Poly when the polygon bin of (x, y) is already known
+		/// (bin = his->FindBin(x, y), looked up once, e.g. for a fixed detector position). Skips ROOT's search through
+		/// the polygons; contents, errors, entries and statistics are updated exactly as TH2Poly::Fill does.
+		void FillPolyBin(TH2Poly* his, int bin, double xval, double yval, double weight = 1.0) {
+			if (bin < 1 or bin > his->GetNumberOfBins()) {
+				his->Fill(xval, yval, weight);
+				return;
+			}
+			++(this->FillCounter2D);
+			// TH2Poly::Fill starts storing the squared weights the first time a weight is not 1
+			if (his->GetSumw2N() == 0 and weight != 1.0 and not his->TestBit(TH1::kIsNotW)) {
+				his->Sumw2();
+			}
+			static_cast<TH2PolyBin*>(his->GetBins()->At(bin - 1))->Fill(weight);
+			his->SetBinContentChanged(true);
+			if (his->GetSumw2N() > 0) {
+				// the squared weights of the polygon bins come after the overflow bins
+				his->GetSumw2()->fArray[bin - 1 + (his->GetSumw2N() - his->GetNumberOfBins())] += weight * weight;
+			}
+			// with the entries at 0 GetStats returns the sums ROOT keeps instead of recomputing them from the bins
+			double entries = his->GetEntries();
+			double stats[TH1::kNstat] = {0.0};
+			his->SetEntries(0.0);
+			his->GetStats(stats);
+			stats[0] += weight;
+			stats[1] += weight * weight;
+			stats[2] += weight * xval;
+			stats[3] += weight * xval * xval;
+			stats[4] += weight * yval;
+			stats[5] += weight * yval * yval;
+			his->PutStats(stats);
+			his->SetEntries(entries + 1.0);
 		}
 
 		/// apply the counted repeated fills, done before writing
