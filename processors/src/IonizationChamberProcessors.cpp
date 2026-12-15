@@ -19,7 +19,7 @@ IonizationChamberProcessor::IonizationChamberProcessor(const std::string& log)
 
 	eventhistory->GetCurrentEventSummary()->GetDetectorSummary(this->AllDefaultRegex["ionchamber"], this->SummaryData);
 	for (const auto& evt : this->SummaryData) {
-		auto subtype = evt->GetSubType();
+		const auto& subtype = evt->GetSubType();
 		if (subtype.compare("anode") == 0) {
 			this->currsubtype = SUBTYPE::ANODE;
 		} else if (subtype.compare("cathode") == 0) {
@@ -27,7 +27,7 @@ IonizationChamberProcessor::IonizationChamberProcessor(const std::string& log)
 		} else {
 			throw std::runtime_error("invalid subtype for ionchamber object, valid is either anode or cathode");
 		}
-		auto currgroup = evt->GetGroup();
+		const auto& currgroup = evt->GetGroup();
 		int detloc = std::stoi(currgroup);
 		this->CurrEvt.RealEvent = true;
 

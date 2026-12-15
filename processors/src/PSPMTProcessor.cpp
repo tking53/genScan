@@ -64,8 +64,8 @@ PSPMTProcessor::PSPMTProcessor(const std::string& log)
 	auto summary = eventhistory->GetCurrentEventSummary();
 	summary->GetDetectorSummary(this->AllDefaultRegex["pspmt"], this->SummaryData);
 	for (const auto& evt : this->SummaryData) {
-		auto subtype = evt->GetSubType();
-		auto group = evt->GetGroup();
+		const auto& subtype = evt->GetSubType();
+		const auto& group = evt->GetGroup();
 		bool islowgain = evt->HasTag(this->lowgaintag);
 		bool ishighgain = evt->HasTag(this->highgaintag);
 		bool hasQDCs = !evt->GetRawQDCSums().empty();

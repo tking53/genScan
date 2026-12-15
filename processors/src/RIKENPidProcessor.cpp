@@ -37,7 +37,7 @@ RIKENPidProcessor::RIKENPidProcessor(const std::string& log)
 	eventhistory->GetCurrentEventSummary()->GetDetectorSummary(this->AllDefaultRegex["pid"], this->SummaryData);
 
 	for (const auto& evt : this->SummaryData) {
-		auto subtype = evt->GetSubType();
+		const auto& subtype = evt->GetSubType();
 		if (subtype.compare("f7") == 0) {
 			this->currsubtype = SUBTYPE::F7;
 		} else if (subtype.compare("f11") == 0) {

@@ -198,7 +198,7 @@ e21027Processor::e21027Processor(const std::string& log)
 		this->FirstTime = 1.0e-9 * (summary->GetRawEvents().front().GetTimeStamp());
 	}
 	this->LastTime = 1.0e-9 * (summary->GetRawEvents().front().GetTimeStamp());
-	auto types = summary->GetKnownTypes();
+	const auto& types = summary->GetKnownTypes();
 
 	this->HasMTAS = (types.find("mtas") != types.end());
 	this->HasSIPM = (types.find("mtasimplant") != types.end());

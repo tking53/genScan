@@ -21,7 +21,7 @@ HagridProcessor::HagridProcessor(const std::string& log)
 
 	eventhistory->GetCurrentEventSummary()->GetDetectorSummary(this->AllDefaultRegex["hagrid"], this->SummaryData);
 	for (const auto& evt : this->SummaryData) {
-		auto currgroup = evt->GetGroup();
+		const auto& currgroup = evt->GetGroup();
 		int groupnum = std::stoi(currgroup);
 		bool isupstream = evt->HasTag(upstreamtag);
 		bool isdownstream = evt->HasTag(downstreamtag);

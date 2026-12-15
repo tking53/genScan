@@ -25,8 +25,8 @@ CloverProcessor::CloverProcessor(const std::string& log)
 	summary->GetDetectorSummary(this->AllDefaultRegex["clover"], this->SummaryData);
 	// Expect uid style: clover:<clover number>:leaf:<leaf name>:(tags...)
 	for (const auto& evt : this->SummaryData) {
-		auto cloverNum = evt->GetSubType();
-		auto leaf = evt->GetGroup();
+		const auto& cloverNum = evt->GetSubType();
+		const auto& leaf = evt->GetGroup();
 		int cloveridx = std::stoi(cloverNum) - 1;
 		if (cloveridx > this->NumClover) {
 			this->console->warn("Clover index {} is out of bounds for NumClover {}", cloveridx, this->NumClover);

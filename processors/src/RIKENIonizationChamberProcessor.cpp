@@ -20,11 +20,11 @@ RIKENIonizationChamberProcessor::RIKENIonizationChamberProcessor(const std::stri
 
 	eventhistory->GetCurrentEventSummary()->GetDetectorSummary(this->AllDefaultRegex["ionchamber"], this->SummaryData);
 	for (const auto& evt : this->SummaryData) {
-		auto subtype = evt->GetSubType();
+		const auto& subtype = evt->GetSubType();
 		if (subtype.compare("anode") != 0) {
 			throw std::runtime_error("invalid subtype for ionchamber object, valid is anode");
 		}
-		auto currgroup = evt->GetGroup();
+		const auto& currgroup = evt->GetGroup();
 		int detloc = std::stoi(currgroup);
 		this->CurrEvt.RealEvent = true;
 

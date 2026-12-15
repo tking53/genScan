@@ -459,7 +459,7 @@ void ProcessorList::ProcessRaw(EventHistoryManager* History, PLOTS::PlotRegistry
 
 		Total_Hits->Fill(gBoardID, evt.GetChannel());
 
-		auto qdcs = evt.GetRawQDCSums();
+		const auto& qdcs = evt.GetRawQDCSums();
 		for (size_t ii = 0; ii < qdcs.size(); ++ii) {
 			QDCs[ii]->Fill(qdcs[ii], gChanID);
 		}

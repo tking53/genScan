@@ -43,8 +43,8 @@ PuckProcessor::PuckProcessor(const std::string& log)
 
 	eventhistory->GetCurrentEventSummary()->GetDetectorSummary(this->AllDefaultRegex["puck"], this->SummaryData);
 	for (const auto& evt : this->SummaryData) {
-		auto subtype = evt->GetSubType();
-		auto group = evt->GetGroup();
+		const auto& subtype = evt->GetSubType();
+		const auto& group = evt->GetGroup();
 
 		auto isfront = evt->HasTag(fronttag);
 		auto isback = evt->HasTag(backtag);

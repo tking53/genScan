@@ -200,7 +200,7 @@ anl2021Processor::anl2021Processor(const std::string& log)
 	hismanager->Fill("LATE_1010", this->LateCycle.GetUpperBound());
 
 	auto summary = eventhistory->GetCurrentEventSummary();
-	auto types = summary->GetKnownTypes();
+	const auto& types = summary->GetKnownTypes();
 
 	this->HasMTAS = (types.find("mtas") != types.end());
 	this->HasSilicon = (types.find("silicon") != types.end());

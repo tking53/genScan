@@ -344,8 +344,8 @@ MtasProcessor::MtasProcessor(const std::string& log)
 	auto summary = eventhistory->GetCurrentEventSummary();
 	summary->GetDetectorSummary(this->AllDefaultRegex["mtas"], this->SummaryData);
 	for (const auto& evt : this->SummaryData) {
-		auto subtype = evt->GetSubType();
-		auto group = evt->GetGroup();
+		const auto& subtype = evt->GetSubType();
+		const auto& group = evt->GetGroup();
 
 		auto isfront = evt->HasTag(this->fronttag);
 		auto isback = evt->HasTag(this->backtag);

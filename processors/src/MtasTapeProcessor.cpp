@@ -49,7 +49,7 @@ MtasTapeProcessor::MtasTapeProcessor(const std::string& log)
 	auto summary = eventhistory->GetCurrentEventSummary();
 	summary->GetDetectorSummary(this->AllDefaultRegex["tape"], this->SummaryData);
 	for (const auto& evt : this->SummaryData) {
-		auto subtype = evt->GetSubType();
+		const auto& subtype = evt->GetSubType();
 		auto isUp = (evt->GetGroup().compare("up") == 0);
 		auto isDown = (evt->GetGroup().compare("down") == 0);
 		if (isUp == isDown) {

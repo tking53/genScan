@@ -116,8 +116,8 @@ MtasImplantProcessor::MtasImplantProcessor(const std::string& log)
 	auto IMPLANT_7004 = hismanager->GetPlot<TH2*>("IMPLANT_7004");
 
 	for (const auto& evt : this->SummaryData) {
-		auto subtype = evt->GetSubType();
-		auto group = evt->GetGroup();
+		const auto& subtype = evt->GetSubType();
+		const auto& group = evt->GetGroup();
 		auto ishighgain = evt->HasTag(this->highgaintag);
 		auto islowgain = evt->HasTag(this->lowgaintag);
 

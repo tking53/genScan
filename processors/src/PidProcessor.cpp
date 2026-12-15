@@ -140,8 +140,8 @@ PidProcessor::PidProcessor(const std::string& log)
 	summary->GetDetectorSummary(this->AllDefaultRegex["pid"], this->SummaryData);
 
 	for (const auto& evt : this->SummaryData) {
-		auto group = evt->GetGroup();
-		auto subtype = evt->GetSubType();
+		const auto& group = evt->GetGroup();
+		const auto& subtype = evt->GetSubType();
 
 		// Skip all events from VANDLE crate.
 		// This are all duplicated channels. Will think of a clever way to handle if they become needed.

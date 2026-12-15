@@ -69,7 +69,7 @@ TKEProcessor::TKEProcessor(const std::string& log)
 	Processor::PreProcess();
 
 	auto summary = eventhistory->GetCurrentEventSummary();
-	auto types = summary->GetKnownTypes();
+	const auto& types = summary->GetKnownTypes();
 
 	this->EventHasDSSD = (types.find("dssd") != types.end());
 	this->EventHasPid = (types.find("pid") != types.end());

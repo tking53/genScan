@@ -34,7 +34,7 @@ VetoProcessor::VetoProcessor(const std::string& log)
 	summary->GetDetectorSummary(this->AllDefaultRegex["veto"], this->SummaryData);
 
 	for (const auto& evt : this->SummaryData) {
-		auto subtype = evt->GetSubType();
+		const auto& subtype = evt->GetSubType();
 		if (subtype.compare("rit") == 0) {
 			this->currsubtype = SUBTYPE::RIT;
 		} else if (subtype.compare("fit") == 0) {
@@ -42,7 +42,7 @@ VetoProcessor::VetoProcessor(const std::string& log)
 		} else {
 			throw std::runtime_error("xml has invalid veto subtype, valid are rit or fit");
 		}
-		auto currgroup = evt->GetGroup();
+		const auto& currgroup = evt->GetGroup();
 		int detloc = std::stoi(currgroup);
 		if (detloc > 1) {
 			throw std::runtime_error("xml has malformed group for a veto, only 0,1 are allowed");
