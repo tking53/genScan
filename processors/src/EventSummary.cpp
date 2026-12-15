@@ -9,7 +9,10 @@ EventSummary::EventSummary(EventHistoryManager* hismanager, const boost::contain
 
 void EventSummary::BuildDetectorSummary() {
 	for (auto& evt : this->RawEvents) {
-		this->KnownTypes.insert(std::string(evt.GetType()));
+		const auto& type = evt.GetType();
+		if (this->KnownTypes.find(type) == this->KnownTypes.end()) {
+			this->KnownTypes.insert(type);
+		}
 	}
 }
 
@@ -82,7 +85,7 @@ boost::container::devector<PhysicsData>& EventSummary::GetRawEvents() {
 	return this->RawEvents;
 }
 
-const std::set<std::string>& EventSummary::GetKnownTypes() const {
+const EventTypeSet& EventSummary::GetKnownTypes() const {
 	return this->KnownTypes;
 }
 

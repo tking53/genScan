@@ -16,12 +16,17 @@
 #include <spdlog/sinks/stdout_color_sinks.h>
 
 #include <boost/container/flat_map.hpp>
+#include <boost/container/flat_set.hpp>
 #include <boost/container/devector.hpp>
 #include <boost/regex.hpp>
 
 #include "PhysicsData.hpp"
 
 class EventHistoryManager;
+
+/// the detector types seen in an event, vector backed so clearing it for the next event keeps its memory,
+/// std::less<> allows find("mtas") without building a std::string
+using EventTypeSet = boost::container::flat_set<std::string, std::less<>>;
 
 /// @addtogroup Events
 /// @{
@@ -55,17 +60,18 @@ public:
 	void AddEventObservable(const std::string&, const double&);
 	std::optional<double> GetEventObservable(const std::string&) const;
 
-	const std::set<std::string>& GetKnownTypes() const;
+	const EventTypeSet& GetKnownTypes() const;
 
 	PhysicsData* GetDetectorMaxEvent(const std::vector<PhysicsData*>&) const;
 
 private:
 	EventHistoryManager* parent;
-	std::set<std::string> EventTags;
-	std::map<std::string, double> EventObservable;
+	// vector backed : Reset() keeps their memory for the next event
+	boost::container::flat_set<std::string, std::less<>> EventTags;
+	boost::container::flat_map<std::string, double, std::less<>> EventObservable;
 
 	boost::container::devector<PhysicsData> RawEvents;
-	std::set<std::string> KnownTypes;
+	EventTypeSet KnownTypes;
 	/// table owned by the EventHistoryManager : default regex string -> per global channel id, does the channel match
 	const boost::container::flat_map<std::string, std::vector<bool>, std::less<>>* MappedUIDs;
 	boost::container::flat_map<std::string, std::vector<PhysicsData*>> Cache;
