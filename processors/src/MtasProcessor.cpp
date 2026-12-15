@@ -1084,7 +1084,7 @@ void MtasProcessor::DeclarePlots(PLOTS::PlotRegistry* hismanager) {
 		this->HexagonBins.push_back(this->MTAS_2500->FindBin(hx.center.first, hx.center.second));
 	}
 
-	hismanager->RegisterPlot<TH2F>("MTAS_6200", "Mtas Internal TDiff; PMT (arb.); TDiff (ns)", this->h2dsettings.at(6200));
+	hismanager->RegisterPlot<TH2D>("MTAS_6200", "Mtas Internal TDiff; PMT (arb.); TDiff (ns)", this->h2dsettings.at(6200));
 	hismanager->RegisterPlot<TH2D>("MTAS_6201", "Mtas Hit Multiplicity; PMT (arb.); Multiplicity (arb.)", this->h2dsettings.at(6201));
 	hismanager->RegisterPlot<TH2D>("MTAS_6202", "Mtas Segment TDiff (F-B) #beta-gated; Segment (arb.); TDiff (ns)", this->h2dsettings.at(6202));
 
@@ -1153,7 +1153,7 @@ void MtasProcessor::DeclarePlots(PLOTS::PlotRegistry* hismanager) {
 	}
 
 	if (this->UseOldCenter) {
-		hismanager->RegisterPlot<TH2F>("MTAS_5520", "Num Center PMT Fire vs Center Sum Before Zero; Energy (keV); count (arb.)", this->h2dsettings.at(5520));
+		hismanager->RegisterPlot<TH2D>("MTAS_5520", "Num Center PMT Fire vs Center Sum Before Zero; Energy (keV); count (arb.)", this->h2dsettings.at(5520));
 	}
 
 	// declare the beta gated and not-beta histograms, but we don't fill them until parent processor has told which we are
@@ -1171,11 +1171,11 @@ void MtasProcessor::DeclareNoLogicPlots(PLOTS::PlotRegistry* hismanager) {
 	hismanager->RegisterPlot<TH2F>("MTAS_4201", "Run Time (min) vs Mtas Total; Energy (keV); Run Time (min)", this->h2dsettings.at(4201));
 	hismanager->RegisterPlot<TH2F>("MTAS_4202", "Run Time (hr) vs Mtas Total; Energy (keV); Run Time (hr)", this->h2dsettings.at(4202));
 
-	hismanager->RegisterPlot<TH2F>("MTAS_4210", "Run Time (s) vs Mtas Center Sum; Energy (keV); Run Time (s)", this->h2dsettings.at(4210));
+	hismanager->RegisterPlot<TH2D>("MTAS_4210", "Run Time (s) vs Mtas Center Sum; Energy (keV); Run Time (s)", this->h2dsettings.at(4210));
 	hismanager->RegisterPlot<TH2F>("MTAS_4211", "Run Time (min) vs Mtas Center Sum; Energy (keV); Run Time (min)", this->h2dsettings.at(4211));
 	hismanager->RegisterPlot<TH2F>("MTAS_4212", "Run Time (hr) vs Mtas Center Sum; Energy (keV); Run Time (hr)", this->h2dsettings.at(4212));
 
-	hismanager->RegisterPlot<TH2F>("MTAS_4215", "Run Time (s) vs Mtas Center Stack; Energy (keV); Run Time (s)", this->h2dsettings.at(4215));
+	hismanager->RegisterPlot<TH2D>("MTAS_4215", "Run Time (s) vs Mtas Center Stack; Energy (keV); Run Time (s)", this->h2dsettings.at(4215));
 	hismanager->RegisterPlot<TH2F>("MTAS_4216", "Run Time (min) vs Mtas Center Stack; Energy (keV); Run Time (min)", this->h2dsettings.at(4216));
 	hismanager->RegisterPlot<TH2D>("MTAS_4217", "Run Time (hr) vs Mtas Center Stack; Energy (keV); Run Time (hr)", this->h2dsettings.at(4217));
 
@@ -1208,7 +1208,7 @@ void MtasProcessor::DeclareNoLogicBetaPlots(PLOTS::PlotRegistry* hismanager) {
 	hismanager->RegisterPlot<TH2F>("MTAS_4311", "Run Time (min) vs Mtas Center Sum #beta-gated; Energy (keV); Run Time (min)", this->h2dsettings.at(4311));
 	hismanager->RegisterPlot<TH2F>("MTAS_4312", "Run Time (hr) vs Mtas Center Sum #beta-gated; Energy (keV); Run Time (hr)", this->h2dsettings.at(4312));
 
-	hismanager->RegisterPlot<TH2F>("MTAS_4315", "Run Time (s) vs Mtas Center Stack #beta-gated; Energy (keV); Run Time (s)", this->h2dsettings.at(4315));
+	hismanager->RegisterPlot<TH2D>("MTAS_4315", "Run Time (s) vs Mtas Center Stack #beta-gated; Energy (keV); Run Time (s)", this->h2dsettings.at(4315));
 	hismanager->RegisterPlot<TH2F>("MTAS_4316", "Run Time (min) vs Mtas Center Stack #beta-gated; Energy (keV); Run Time (min)", this->h2dsettings.at(4316));
 	hismanager->RegisterPlot<TH2F>("MTAS_4317", "Run Time (hr) vs Mtas Center Stack #beta-gated; Energy (keV); Run Time (hr)", this->h2dsettings.at(4317));
 
@@ -1234,23 +1234,23 @@ void MtasProcessor::DeclareNoLogicAntiBetaPlots(PLOTS::PlotRegistry* hismanager)
 	hismanager->RegisterPlot<TH2F>("MTAS_4101", "Run Time (min) vs Mtas Total anti-#beta-gated; Energy (keV); Run Time (min)", this->h2dsettings.at(4101));
 	hismanager->RegisterPlot<TH2F>("MTAS_4102", "Run Time (hr) vs Mtas Total anti-#beta-gated; Energy (keV); Run Time (hr)", this->h2dsettings.at(4102));
 
-	hismanager->RegisterPlot<TH2F>("MTAS_4110", "Run Time (s) vs Mtas Center Sum anti-#beta-gated; Energy (keV); Run Time (s)", this->h2dsettings.at(4110));
+	hismanager->RegisterPlot<TH2D>("MTAS_4110", "Run Time (s) vs Mtas Center Sum anti-#beta-gated; Energy (keV); Run Time (s)", this->h2dsettings.at(4110));
 	hismanager->RegisterPlot<TH2F>("MTAS_4111", "Run Time (min) vs Mtas Center Sum anti-#beta-gated; Energy (keV); Run Time (min)", this->h2dsettings.at(4111));
 	hismanager->RegisterPlot<TH2F>("MTAS_4112", "Run Time (hr) vs Mtas Center Sum anti-#beta-gated; Energy (keV); Run Time (hr)", this->h2dsettings.at(4112));
 
-	hismanager->RegisterPlot<TH2F>("MTAS_4115", "Run Time (s) vs Mtas Center Stack anti-#beta-gated; Energy (keV); Run Time (s)", this->h2dsettings.at(4115));
+	hismanager->RegisterPlot<TH2D>("MTAS_4115", "Run Time (s) vs Mtas Center Stack anti-#beta-gated; Energy (keV); Run Time (s)", this->h2dsettings.at(4115));
 	hismanager->RegisterPlot<TH2F>("MTAS_4116", "Run Time (min) vs Mtas Center Stack anti-#beta-gated; Energy (keV); Run Time (min)", this->h2dsettings.at(4116));
 	hismanager->RegisterPlot<TH2D>("MTAS_4117", "Run Time (hr) vs Mtas Center Stack anti-#beta-gated; Energy (keV); Run Time (hr)", this->h2dsettings.at(4117));
 
-	hismanager->RegisterPlot<TH2F>("MTAS_4120", "Run Time (s) vs Mtas Inner Sum anti-#beta-gated; Energy (keV); Run Time (s)", this->h2dsettings.at(4120));
+	hismanager->RegisterPlot<TH2D>("MTAS_4120", "Run Time (s) vs Mtas Inner Sum anti-#beta-gated; Energy (keV); Run Time (s)", this->h2dsettings.at(4120));
 	hismanager->RegisterPlot<TH2F>("MTAS_4121", "Run Time (min) vs Mtas Inner Sum anti-#beta-gated; Energy (keV); Run Time (min)", this->h2dsettings.at(4121));
 	hismanager->RegisterPlot<TH2F>("MTAS_4122", "Run Time (hr) vs Mtas Inner Sum anti-#beta-gated; Energy (keV); Run Time (hr)", this->h2dsettings.at(4122));
 
-	hismanager->RegisterPlot<TH2F>("MTAS_4130", "Run Time (s) vs Mtas Middle Sum anti-#beta-gated; Energy (keV); Run Time (s)", this->h2dsettings.at(4130));
+	hismanager->RegisterPlot<TH2D>("MTAS_4130", "Run Time (s) vs Mtas Middle Sum anti-#beta-gated; Energy (keV); Run Time (s)", this->h2dsettings.at(4130));
 	hismanager->RegisterPlot<TH2F>("MTAS_4131", "Run Time (min) vs Mtas Middle Sum anti-#beta-gated; Energy (keV); Run Time (min)", this->h2dsettings.at(4131));
 	hismanager->RegisterPlot<TH2F>("MTAS_4132", "Run Time (hr) vs Mtas Middle Sum anti-#beta-gated; Energy (keV); Run Time (hr)", this->h2dsettings.at(4132));
 
-	hismanager->RegisterPlot<TH2F>("MTAS_4140", "Run Time (s) vs Mtas Outer Sum anti-#beta-gated; Energy (keV); Run Time (s)", this->h2dsettings.at(4140));
+	hismanager->RegisterPlot<TH2D>("MTAS_4140", "Run Time (s) vs Mtas Outer Sum anti-#beta-gated; Energy (keV); Run Time (s)", this->h2dsettings.at(4140));
 	hismanager->RegisterPlot<TH2F>("MTAS_4141", "Run Time (min) vs Mtas Outer Sum anti-#beta-gated; Energy (keV); Run Time (min)", this->h2dsettings.at(4141));
 	hismanager->RegisterPlot<TH2F>("MTAS_4142", "Run Time (hr) vs Mtas Outer Sum anti-#beta-gated; Energy (keV); Run Time (hr)", this->h2dsettings.at(4142));
 
@@ -1345,7 +1345,7 @@ void MtasProcessor::DeclareBetaPlots(PLOTS::PlotRegistry* hismanager) {
 }
 
 void MtasProcessor::DeclareAntiBetaPlots(PLOTS::PlotRegistry* hismanager) {
-	hismanager->RegisterPlot<TH2F>("MTAS_6100", "Mtas Internal TDiff anti-#beta-gated; PMT (arb.); TDiff (ns)", this->h2dsettings.at(6100));
+	hismanager->RegisterPlot<TH2D>("MTAS_6100", "Mtas Internal TDiff anti-#beta-gated; PMT (arb.); TDiff (ns)", this->h2dsettings.at(6100));
 	hismanager->RegisterPlot<TH2D>("MTAS_6101", "Mtas Hit Multiplicity anti-#beta-gated; PMT (arb.); Multiplicity (arb.)", this->h2dsettings.at(6101));
 	hismanager->RegisterPlot<TH2D>("MTAS_6102", "Mtas Segment TDiff (F-B) anti-#beta-gated; Segment (arb.); TDiff (ns)", this->h2dsettings.at(6102));
 	// not beta event
@@ -1425,7 +1425,7 @@ void MtasProcessor::DeclareAntiBetaPlots(PLOTS::PlotRegistry* hismanager) {
 	}
 
 	if (this->UseOldCenter) {
-		hismanager->RegisterPlot<TH2F>("MTAS_5510", "Num Center PMT Fire vs Center Sum Before Zero anti-#beta-gated; Energy (keV); count (arb.)", this->h2dsettings.at(5510));
+		hismanager->RegisterPlot<TH2D>("MTAS_5510", "Num Center PMT Fire vs Center Sum Before Zero anti-#beta-gated; Energy (keV); count (arb.)", this->h2dsettings.at(5510));
 	}
 }
 
