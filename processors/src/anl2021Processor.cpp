@@ -742,11 +742,11 @@ void anl2021Processor::DeclarePlots(PLOTS::PlotRegistry* hismanager) {
 	hismanager->RegisterPlot<TH1F>("CYCLE_1000", "Cycle Time; Cycle Time (ms);", this->h1dsettings.at(1000));
 	hismanager->RegisterPlot<TH1F>("CYCLE_1001", "Cycle Time; Cycle Time (s);", this->h1dsettings.at(1001));
 	hismanager->RegisterPlot<TH1F>("CYCLE_1002", "Cycle Time; Cycle Time (min);", this->h1dsettings.at(1002));
-	hismanager->RegisterPlot<TH1F>("CYCLE_1003", "Cycle Time; Cycle Time (hr);", this->h1dsettings.at(1003));
+	hismanager->RegisterPlot<TH1D>("CYCLE_1003", "Cycle Time; Cycle Time (hr);", this->h1dsettings.at(1003));
 
-	hismanager->RegisterPlot<TH1F>("EARLY_1010", "Early Cycle Gate; Value (arb.)", this->h1dsettings.at(1010));
-	hismanager->RegisterPlot<TH1F>("MID_1010", "Mid Cycle Gate; Value (arb.)", this->h1dsettings.at(1010));
-	hismanager->RegisterPlot<TH1F>("LATE_1010", "Late Cycle Gate; Value (arb.)", this->h1dsettings.at(1010));
+	hismanager->RegisterPlot<TH1D>("EARLY_1010", "Early Cycle Gate; Value (arb.)", this->h1dsettings.at(1010));
+	hismanager->RegisterPlot<TH1D>("MID_1010", "Mid Cycle Gate; Value (arb.)", this->h1dsettings.at(1010));
+	hismanager->RegisterPlot<TH1D>("LATE_1010", "Late Cycle Gate; Value (arb.)", this->h1dsettings.at(1010));
 
 	hismanager->RegisterPlot<TH1F>("EARLY_3300", "Mtas Total #beta-gated Early Cycle Time", this->h1dsettings.at(3300));
 	hismanager->RegisterPlot<TH1F>("MID_3300", "Mtas Total #beta-gated MID Cycle Time", this->h1dsettings.at(3300));
