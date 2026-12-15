@@ -48,6 +48,7 @@ int main(int argc, char* argv[]) {
 	std::chrono::time_point<std::chrono::high_resolution_clock> global_start_time = std::chrono::high_resolution_clock::now();
 
 	int port;
+	int checkthreads;
 	std::string configfile;
 	std::string outputprefix;
 	std::vector<std::string> inputfiles;
@@ -61,6 +62,8 @@ int main(int argc, char* argv[]) {
 		("configfile,c", boost::program_options::value<std::string>(&configfile), "yaml config file to read in settings")
 		("outputprefix,o", boost::program_options::value<std::string>(&outputprefix), "output prefix to dump the histograms/trimmed root tree to")
 		("port,p", boost::program_options::value<int>(&port)->default_value(9090), "[portid] port to listen/send on for the live histogramming, -1 disables for batch scanning")
+		("check_threads", boost::program_options::value<int>(&checkthreads)->default_value(-1),
+				"threads used to check float (TH1F/TH2F) histograms for bins that stopped counting at 2^24 before writing, less than 1 uses half the hardware threads")
 		("searchpath,s", boost::program_options::value<std::string>(&searchpath)->default_value(""),
 		 		"path list used to search for things formatted as path_1:path2:path_3, with current_dir as final");
 
@@ -448,6 +451,7 @@ int main(int argc, char* argv[]) {
 				logname,
 				StringManip::StripFileExtension(outputprefix),
 				port));
+		HistogramManager->SetCheckThreads(checkthreads);
 
 		for (const auto& kv : His1D) {
 			HistogramManager->RegisterPlot<TH1F>(kv.first, "", kv.second);

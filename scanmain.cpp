@@ -69,6 +69,7 @@ int main(int argc, char* argv[]) {
 	int port;
 	int limit;
 	long long seed;
+	int checkthreads;
 	std::string dataformat;
 	std::string searchpath;
 
@@ -107,6 +108,8 @@ int main(int argc, char* argv[]) {
 				"enable root tree output or disable it and only generate histograms")
 		("seed", boost::program_options::value<long long>(&seed)->default_value(-1),
 				"fix the random seed used to alias raw energies (for reproducible output), negative uses a random seed")
+		("check_threads", boost::program_options::value<int>(&checkthreads)->default_value(-1),
+				"threads used to check float (TH1F/TH2F) histograms for bins that stopped counting at 2^24 before writing, less than 1 uses half the hardware threads")
 		("format,x", boost::program_options::value<std::string>(&dataformat)->default_value("null"),
 				"[file_format] format of the data file (evt,evt_to,evt-presort,ldf,pacman_ldf,pld,caen_root,caen_bin_single_file,caen_bin_time_sorted,caen_bin_single_channel)")
 		("version", "print version number and exit")
@@ -309,6 +312,7 @@ int main(int argc, char* argv[]) {
 
 	console->info("Generating Plot Registry");
 	std::shared_ptr<PLOTS::PlotRegistry> HistogramManager(new PLOTS::PlotRegistry(logname, StringManip::StripFileExtension(outputfile), port));
+	HistogramManager->SetCheckThreads(checkthreads);
 
 	std::shared_ptr<RootFileManager> RootManager(new RootFileManager(logname, StringManip::StripFileExtension(outputfile), enabletree));
 	console->info("Created Root File Manager");

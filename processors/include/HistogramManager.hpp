@@ -1,15 +1,22 @@
 #ifndef __HISTOGRAM_MANAGER_HPP__
 #define __HISTOGRAM_MANAGER_HPP__
 
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cmath>
 #include <memory>
 #include <stdexcept>
 #include <string>
 #include <fstream>
+#include <thread>
 #include <type_traits>
+#include <vector>
 
 #include <spdlog/common.h>
 #include <spdlog/spdlog.h>
 #include <spdlog/cfg/env.h>
+#include <spdlog/fmt/fmt.h>
 #include <spdlog/fmt/ostr.h>
 #include <spdlog/sinks/basic_file_sink.h>
 #include <spdlog/sinks/stdout_color_sinks.h>
@@ -19,6 +26,7 @@
 // #include <boost/unordered_map.hpp>
 #include <boost/unordered/unordered_node_map.hpp>
 
+#include "TArrayF.h"
 #include "TH1.h"
 #include "TH2.h"
 #include "TH2Poly.h"
@@ -78,6 +86,7 @@ namespace PLOTS {
 			this->console = spdlog::get(this->LogName)->clone("HistogramManager");
 			this->FillCounter1D = 0;
 			this->FillCounter2D = 0;
+			this->CheckThreads = std::max(1u, std::thread::hardware_concurrency() / 2);
 
 			ColorList = {
 				{"kBlue", kBlue},
@@ -692,8 +701,118 @@ namespace PLOTS {
 			}
 		}
 
+		/// threads used by CheckFloatSaturation, n < 1 keeps the default of half the hardware threads
+		void SetCheckThreads(int n) {
+			if (n > 0) {
+				this->CheckThreads = static_cast<size_t>(n);
+			}
+		}
+
+		/// A TH1F/TH2F bin is a 32 bit float: once it reaches 2^24 (16777216), adding 1 rounds back to the
+		/// same value, so every later unit fill of that bin is lost without any warning. This goes over all
+		/// float plots (in parallel, CheckThreads threads) and reports each bin that reached that point.
+		/// Plots that get there should be registered as TH1D/TH2D instead.
+		void CheckFloatSaturation() {
+			constexpr float limit = 16777216.0f;
+			constexpr size_t maxlisted = 20;
+			auto start = std::chrono::steady_clock::now();
+
+			std::vector<TH1*> plots;
+			for (const auto& name : this->PlotIDs) {
+				TH1* his = nullptr;
+				if (auto it = this->Plots_1D.find(name); it != this->Plots_1D.end()) {
+					his = it->second;
+				} else if (auto it2 = this->Plots_2D.find(name); it2 != this->Plots_2D.end()) {
+					his = it2->second;
+				}
+				if (his != nullptr and dynamic_cast<const TArrayF*>(his) != nullptr) {
+					plots.push_back(his);
+				}
+			}
+
+			// the workers only read the bin arrays, and each one writes only the result slot of the plot it took
+			std::vector<std::vector<int>> saturated(plots.size());
+			std::atomic<size_t> next{0};
+			auto worker = [&plots, &saturated, &next]() {
+				for (size_t ii = next++; ii < plots.size(); ii = next++) {
+					const auto* arr = dynamic_cast<const TArrayF*>(plots[ii]);
+					const float* bins = arr->GetArray();
+					const int nbins = arr->GetSize();
+					for (int bin = 0; bin < nbins; ++bin) {
+						if (std::fabs(bins[bin]) >= limit) [[unlikely]] {
+							saturated[ii].push_back(bin);
+						}
+					}
+				}
+			};
+
+			const size_t nthreads = std::min(this->CheckThreads, plots.size());
+			if (nthreads <= 1) {
+				worker();
+			} else {
+				std::vector<std::thread> workers;
+				workers.reserve(nthreads);
+				for (size_t ii = 0; ii < nthreads; ++ii) {
+					workers.emplace_back(worker);
+				}
+				for (auto& thr : workers) {
+					thr.join();
+				}
+			}
+
+			// report on this thread, in name order, so the log is the same for any thread count
+			auto bindesc = [](const TAxis* axis, int bin) -> std::string {
+				if (bin == 0) {
+					return "underflow";
+				}
+				if (bin == axis->GetNbins() + 1) {
+					return "overflow";
+				}
+				return fmt::format("{:g}", axis->GetBinCenter(bin));
+			};
+			size_t nbad = 0;
+			for (size_t ii = 0; ii < plots.size(); ++ii) {
+				const auto& bins = saturated[ii];
+				if (bins.empty()) {
+					continue;
+				}
+				++nbad;
+				TH1* his = plots[ii];
+				const float* contents = dynamic_cast<const TArrayF*>(his)->GetArray();
+				float maxval = 0.0f;
+				for (auto bin : bins) {
+					maxval = std::max(maxval, std::fabs(contents[bin]));
+				}
+				std::string list;
+				for (size_t jj = 0; jj < std::min(bins.size(), maxlisted); ++jj) {
+					int bx, by, bz;
+					his->GetBinXYZ(bins[jj], bx, by, bz);
+					if (his->GetDimension() == 1) {
+						list += fmt::format(" [x={} ({})]={:.8g}", bx, bindesc(his->GetXaxis(), bx), contents[bins[jj]]);
+					} else if (his->GetDimension() == 2) {
+						list += fmt::format(" [x={},y={} ({},{})]={:.8g}", bx, by, bindesc(his->GetXaxis(), bx), bindesc(his->GetYaxis(), by), contents[bins[jj]]);
+					} else {
+						list += fmt::format(" [x={},y={},z={} ({},{},{})]={:.8g}", bx, by, bz, bindesc(his->GetXaxis(), bx), bindesc(his->GetYaxis(), by), bindesc(his->GetZaxis(), bz), contents[bins[jj]]);
+					}
+				}
+				if (bins.size() > maxlisted) {
+					list += fmt::format(" ... and {} more", bins.size() - maxlisted);
+				}
+				this->console->critical("{} ({}) has {} bin(s) at or above 2^24 where fills were lost, largest {:.8g}:{}", his->GetName(), his->ClassName(), bins.size(), maxval, list);
+			}
+
+			auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
+			if (nbad > 0) {
+				this->console->critical("{} of {} float histograms have bins that stopped counting at 2^24, register them as TH1D/TH2D to keep exact counts", nbad, plots.size());
+			} else {
+				this->console->debug("Checked {} float histograms for bins that stopped counting at 2^24, none found", plots.size());
+			}
+			this->console->debug("Float saturation check took {} ms with {} thread(s)", ms, std::max<size_t>(nthreads, 1));
+		}
+
 		void WriteAllPlots() {
 			this->ApplyRepeatedFills();
+			this->CheckFloatSaturation();
 			boost::sort::spreadsort::string_sort(this->PlotIDs.begin(), this->PlotIDs.end());
 			// std::sort(this->PlotIDs.begin(),this->PlotIDs.end());
 			for (auto& name : this->PlotIDs) {
@@ -809,6 +928,7 @@ namespace PLOTS {
 		int roll_bins;
 		unsigned long long FillCounter1D;
 		unsigned long long FillCounter2D;
+		size_t CheckThreads;
 		// info needed for live histogramming
 		std::shared_ptr<TCanvas> fCanvas;
 		std::shared_ptr<TServerSocket> fServ;
