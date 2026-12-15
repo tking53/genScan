@@ -1,8 +1,13 @@
 #ifndef __EVENT_HISTORY_MANAGER_HPP__
 #define __EVENT_HISTORY_MANAGER_HPP__
 
+#include <atomic>
+#include <condition_variable>
+#include <memory>
+#include <mutex>
 #include <set>
 #include <string>
+#include <thread>
 #include <tuple>
 
 #include <spdlog/common.h>
@@ -36,6 +41,12 @@ public:
 
 	unsigned long long GetEventCount() const;
 
+	/// log the total number of events and the events/s every given number of seconds from a separate thread,
+	/// less than 1 disables the report. The thread only reads EventCount, never the events themselves.
+	void StartProgressReport(int);
+	/// stop the report right away (doesn't wait for the interval to end), does nothing if it isn't running
+	void StopProgressReport();
+
 	void RotateBuffer();
 
 	EventSummary* GetCurrentEventSummary();
@@ -68,12 +79,14 @@ public:
 	double GetVeryFirstTime() const;
 
 private:
+	void ProgressReportLoop(int);
+
 	std::string LogName;
 	std::shared_ptr<spdlog::logger> console;
 	size_t MaxHistorySize;
 	size_t CurrHistorySize;
 
-	unsigned long long EventCount;
+	std::atomic<unsigned long long> EventCount; ///< only written by the scan thread, also read by the report thread
 
 	boost::circular_buffer<EventSummary> History;
 
@@ -84,6 +97,11 @@ private:
 	unsigned long long CacheHits;
 	unsigned long long CacheMisses;
 	double FirstTime;
+
+	std::thread ReportThread;
+	std::mutex ReportMutex; ///< protects StopReport
+	std::condition_variable ReportCondition;
+	bool StopReport;
 };
 
 #endif

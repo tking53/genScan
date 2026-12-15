@@ -70,6 +70,7 @@ int main(int argc, char* argv[]) {
 	int limit;
 	long long seed;
 	int checkthreads;
+	int reportinterval;
 	std::string dataformat;
 	std::string searchpath;
 
@@ -110,6 +111,8 @@ int main(int argc, char* argv[]) {
 				"fix the random seed used to alias raw energies (for reproducible output), negative uses a random seed")
 		("check_threads", boost::program_options::value<int>(&checkthreads)->default_value(-1),
 				"threads used to check float (TH1F/TH2F) histograms for bins that stopped counting at 2^24 before writing, less than 1 uses half the hardware threads")
+		("report_interval", boost::program_options::value<int>(&reportinterval)->default_value(60),
+				"seconds between progress reports (total events and events/s), less than 1 disables them")
 		("format,x", boost::program_options::value<std::string>(&dataformat)->default_value("null"),
 				"[file_format] format of the data file (evt,evt_to,evt-presort,ldf,pacman_ldf,pld,caen_root,caen_bin_single_file,caen_bin_time_sorted,caen_bin_single_channel)")
 		("version", "print version number and exit")
@@ -370,6 +373,7 @@ int main(int argc, char* argv[]) {
 	std::shared_ptr<EventHistoryManager> EvtManager(new EventHistoryManager(logname, limit));
 	EvtManager->InitMappedUIDs(cmap.get(), processorlist.get());
 	Translator::TRANSLATORSTATE CurrState = Translator::TRANSLATORSTATE::UNKNOWN;
+	EvtManager->StartProgressReport(reportinterval);
 	try {
 		do {
 			EvtManager->RotateBuffer();
@@ -405,6 +409,7 @@ int main(int argc, char* argv[]) {
 	} catch (std::runtime_error const& e) {
 		console->error(e.what());
 	}
+	EvtManager->StopProgressReport();
 
 	if (port > 0) {
 		HistogramManager->KillListen();
