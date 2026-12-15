@@ -49,7 +49,6 @@ public:
 
 	[[nodiscard]] virtual bool ContainsType(const std::string&) const final;
 	[[nodiscard]] virtual bool ContainsAnyType(const std::set<std::string>&) const final;
-	[[nodiscard]] virtual bool ContainsAnyType(const EventTypeSet&) const final;
 
 	[[noreturn]] virtual void Init([[maybe_unused]] const pugi::xml_node&);
 

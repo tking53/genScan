@@ -72,15 +72,6 @@ std::string Analyzer::GetAnalyzerName() const {
 	}
 }
 
-[[nodiscard]] bool Analyzer::ContainsAnyType(const EventTypeSet& type) const {
-	for (const auto& t : type) {
-		if (this->Types.find(t) != this->Types.end()) {
-			return true;
-		}
-	}
-	return false;
-}
-
 [[noreturn]] void Analyzer::Init([[maybe_unused]] const pugi::xml_node& node) {
 	console->error("Called Analyzer::Init(pugi::xml_node& node), not the overload");
 	throw std::runtime_error("Called Analyzer::Init(pugi::xml_node& node), not the overload");

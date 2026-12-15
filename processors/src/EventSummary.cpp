@@ -1,7 +1,7 @@
 #include "EventSummary.hpp"
 #include "EventHistoryManager.hpp"
 
-EventSummary::EventSummary(EventHistoryManager* hismanager, const boost::container::flat_map<std::string, std::vector<bool>, std::less<>>& table) {
+EventSummary::EventSummary(EventHistoryManager* hismanager, const boost::container::flat_map<std::string, std::vector<bool>>& table) {
 	this->parent = hismanager;
 	// point at the manager's table rather than copying it into every event
 	this->MappedUIDs = &table;
@@ -9,29 +9,24 @@ EventSummary::EventSummary(EventHistoryManager* hismanager, const boost::contain
 
 void EventSummary::BuildDetectorSummary() {
 	for (auto& evt : this->RawEvents) {
-		const auto& type = evt.GetType();
-		if (this->KnownTypes.find(type) == this->KnownTypes.end()) {
-			this->KnownTypes.insert(type);
-		}
+		this->KnownTypes.insert(std::string(evt.GetType()));
 	}
 }
 
 void EventSummary::GetDetectorSummary(const boost::regex& rkey, std::vector<PhysicsData*>& vec) {
 	vec.clear();
-	// the regex text, read in place : rkey.str() would build a new string on every call
-	const std::string_view keyview = (rkey.size() > 0) ? std::string_view(&*rkey.begin(), rkey.size()) : std::string_view();
+	const auto key = rkey.str();
 	const std::vector<bool>* table = nullptr;
-	auto UIDCacheCheck = this->MappedUIDs->find(keyview);
-	if (UIDCacheCheck != this->MappedUIDs->end()) [[likely]] {
+	auto UIDCacheCheck = this->MappedUIDs->find(key);
+	if (UIDCacheCheck != this->MappedUIDs->end()) {
 		this->parent->IncrementUIDCacheHits();
 		table = &(UIDCacheCheck->second);
 	} else {
 		// first time this regex is seen, the manager builds its table from the channel map
 		this->parent->IncrementUIDCacheMisses();
-		table = this->parent->AddMappedUID(rkey, rkey.str());
+		table = this->parent->AddMappedUID(rkey, key);
 	}
 	if (table == nullptr) {
-		const auto key = rkey.str();
 		auto CacheCheck = this->Cache.find(key);
 		if (CacheCheck == this->Cache.end()) {
 			this->parent->IncrementCacheMisses();
@@ -85,7 +80,7 @@ boost::container::devector<PhysicsData>& EventSummary::GetRawEvents() {
 	return this->RawEvents;
 }
 
-const EventTypeSet& EventSummary::GetKnownTypes() const {
+const std::set<std::string>& EventSummary::GetKnownTypes() const {
 	return this->KnownTypes;
 }
 

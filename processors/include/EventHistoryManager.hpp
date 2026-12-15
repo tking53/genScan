@@ -77,8 +77,7 @@ private:
 
 	boost::circular_buffer<EventSummary> History;
 
-	/// std::less<> lets EventSummary look a table up by the regex text in place (std::string_view), without a string copy
-	boost::container::flat_map<std::string, std::vector<bool>, std::less<>> MappedUIDs;
+	boost::container::flat_map<std::string, std::vector<bool>> MappedUIDs;
 	const ChannelMap* CMap = nullptr;
 	unsigned long long UIDCacheHits;
 	unsigned long long UIDCacheMisses;
