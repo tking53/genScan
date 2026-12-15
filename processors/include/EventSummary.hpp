@@ -5,6 +5,8 @@
 #include <string>
 #include <map>
 #include <optional>
+#include <functional>
+#include <string_view>
 
 #include <spdlog/common.h>
 #include <spdlog/spdlog.h>
@@ -25,7 +27,7 @@ class EventHistoryManager;
 /// @{
 class EventSummary {
 public:
-	EventSummary(EventHistoryManager*, const boost::container::flat_map<std::string, std::vector<bool>>&);
+	EventSummary(EventHistoryManager*, const boost::container::flat_map<std::string, std::vector<bool>, std::less<>>&);
 	~EventSummary() = default;
 
 	void BuildDetectorSummary();
@@ -65,7 +67,7 @@ private:
 	boost::container::devector<PhysicsData> RawEvents;
 	std::set<std::string> KnownTypes;
 	/// table owned by the EventHistoryManager : default regex string -> per global channel id, does the channel match
-	const boost::container::flat_map<std::string, std::vector<bool>>* MappedUIDs;
+	const boost::container::flat_map<std::string, std::vector<bool>, std::less<>>* MappedUIDs;
 	boost::container::flat_map<std::string, std::vector<PhysicsData*>> Cache;
 	unsigned long long CacheHits;
 	unsigned long long CacheMisses;

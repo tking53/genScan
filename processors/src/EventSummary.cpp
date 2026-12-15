@@ -1,7 +1,7 @@
 #include "EventSummary.hpp"
 #include "EventHistoryManager.hpp"
 
-EventSummary::EventSummary(EventHistoryManager* hismanager, const boost::container::flat_map<std::string, std::vector<bool>>& table) {
+EventSummary::EventSummary(EventHistoryManager* hismanager, const boost::container::flat_map<std::string, std::vector<bool>, std::less<>>& table) {
 	this->parent = hismanager;
 	// point at the manager's table rather than copying it into every event
 	this->MappedUIDs = &table;
@@ -15,18 +15,20 @@ void EventSummary::BuildDetectorSummary() {
 
 void EventSummary::GetDetectorSummary(const boost::regex& rkey, std::vector<PhysicsData*>& vec) {
 	vec.clear();
-	const auto key = rkey.str();
+	// the regex text, read in place : rkey.str() would build a new string on every call
+	const std::string_view keyview = (rkey.size() > 0) ? std::string_view(&*rkey.begin(), rkey.size()) : std::string_view();
 	const std::vector<bool>* table = nullptr;
-	auto UIDCacheCheck = this->MappedUIDs->find(key);
-	if (UIDCacheCheck != this->MappedUIDs->end()) {
+	auto UIDCacheCheck = this->MappedUIDs->find(keyview);
+	if (UIDCacheCheck != this->MappedUIDs->end()) [[likely]] {
 		this->parent->IncrementUIDCacheHits();
 		table = &(UIDCacheCheck->second);
 	} else {
 		// first time this regex is seen, the manager builds its table from the channel map
 		this->parent->IncrementUIDCacheMisses();
-		table = this->parent->AddMappedUID(rkey, key);
+		table = this->parent->AddMappedUID(rkey, rkey.str());
 	}
 	if (table == nullptr) {
+		const auto key = rkey.str();
 		auto CacheCheck = this->Cache.find(key);
 		if (CacheCheck == this->Cache.end()) {
 			this->parent->IncrementCacheMisses();
