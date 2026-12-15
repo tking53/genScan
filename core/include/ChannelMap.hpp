@@ -90,17 +90,13 @@ public:
 		}
 	};
 
-	struct ChannelInfo {
+	/// the labels (type, subtype, group, tags, taglist, unique_id, cmap_id) come from ChannelLabels, every hit of
+	/// this channel points at them (PhysicsData::SetChannelLabels), so a ChannelInfo must not move once hits are read
+	struct ChannelInfo : public ChannelLabels {
 		int ChannelIDInBoard;
 		int BoardIDInCrate;
 		int CrateID;
 		int GlobalChannelID;
-		std::string type;
-		std::string subtype;
-		std::string group;
-		std::string tags;
-		std::set<std::string> taglist;
-		std::string unique_id;
 		std::vector<double> Params;
 		TrapezoidFilter<float, uint16_t> InternalFilter;
 		std::vector<double> InternalParams;
@@ -197,7 +193,9 @@ private:
 	boost::container::flat_set<std::string> KnownUID;
 
 	boost::container::flat_map<int, BoardInfo> BoardConfigMap;
+	/// hits point into this map (their ChannelLabels), so no channel can be added once FinalizeChannelMap ran
 	boost::container::flat_map<int, ChannelInfo> ChannelConfigMap;
+	bool Finalized = false;
 
 	boost::container::flat_map<int, double> ModuleClockTickToNS;
 	boost::container::flat_map<int, double> ModuleADCClockTickToNS;
