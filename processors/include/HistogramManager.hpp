@@ -8,6 +8,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <fstream>
 #include <thread>
 #include <type_traits>
@@ -281,7 +282,7 @@ namespace PLOTS {
 				this->PlotIDs.push_back(name);
 				return this->Plots_2DPoly[name];
 			} else {
-				std::string mess = "Unable to register plot " + name + " as it already exists";
+				std::string mess = "Unable to register plot " + std::string(name) + " as it already exists";
 				this->console->error("{}", mess);
 				throw mess;
 			}
@@ -304,7 +305,7 @@ namespace PLOTS {
 				this->ShiftLineColor();
 				this->PlotIDs.push_back(name);
 			} else {
-				std::string mess = "Unable to register plot " + name + " as it already exists";
+				std::string mess = "Unable to register plot " + std::string(name) + " as it already exists";
 				this->console->error("{}", mess);
 				throw mess;
 			}
@@ -325,18 +326,18 @@ namespace PLOTS {
 				// this->console->debug("2D plots load factor : {}, bucket counts : {} after adding {}",this->Plots_2D.load_factor(),this->Plots_2D.bucket_count(),name);
 				this->PlotIDs.push_back(name);
 			} else {
-				std::string mess = "Unable to register plot " + name + " as it already exists";
+				std::string mess = "Unable to register plot " + std::string(name) + " as it already exists";
 				this->console->error("{}", mess);
 				throw mess;
 			}
 		}
 
 		template<class T>
-		T GetPlot(const std::string& name) {
+		T GetPlot(std::string_view name) {
 			if constexpr (std::is_same_v<T, TH1*>) {
 				auto it = Plots_1D.find(name);
 				if (it == Plots_1D.end()) {
-					std::string mess = "1D Plot : " + name + " does not exist";
+					std::string mess = "1D Plot : " + std::string(name) + " does not exist";
 					this->console->error("{}", mess);
 					throw mess;
 				}
@@ -344,7 +345,7 @@ namespace PLOTS {
 			} else if constexpr (std::is_same_v<T, TH2*>) {
 				auto it = Plots_2D.find(name);
 				if (it == Plots_2D.end()) {
-					std::string mess = "2D Plot : " + name + " does not exist";
+					std::string mess = "2D Plot : " + std::string(name) + " does not exist";
 					this->console->error("{}", mess);
 					throw mess;
 				}
@@ -354,17 +355,17 @@ namespace PLOTS {
 			}
 		}
 
-		bool PlotExist(std::string name) {
+		bool PlotExist(std::string_view name) {
 			return Plot1DExist(name) or Plot2DExist(name) or Plot2DPolyExist(name);
 		}
 
-		void Fill(const std::string& name, double xval) {
+		void Fill(std::string_view name, double xval) {
 			auto test = this->Plots_1D.find(name);
 			if (test != this->Plots_1D.end()) {
 				++(this->FillCounter1D);
 				test->second->Fill(xval);
 			} else {
-				std::string mess = "Plot : " + name + " does not exist as a 1D plot";
+				std::string mess = "Plot : " + std::string(name) + " does not exist as a 1D plot";
 				this->console->error("{}", mess);
 				throw mess;
 			}
@@ -381,13 +382,13 @@ namespace PLOTS {
 			}
 		}
 
-		void WeightedFill(const std::string& name, double xval, double weight) {
+		void WeightedFill(std::string_view name, double xval, double weight) {
 			auto test = this->Plots_1D.find(name);
 			if (test != this->Plots_1D.end()) {
 				++(this->FillCounter1D);
 				test->second->Fill(xval, weight);
 			} else {
-				std::string mess = "Plot : " + name + " does not exist as a 1D plot";
+				std::string mess = "Plot : " + std::string(name) + " does not exist as a 1D plot";
 				this->console->error("{}", mess);
 				throw mess;
 			}
@@ -404,13 +405,13 @@ namespace PLOTS {
 			}
 		}
 
-		void FillN(const std::string& name, int n, double* xval, double* weight, int stride = 1) {
+		void FillN(std::string_view name, int n, double* xval, double* weight, int stride = 1) {
 			auto test = this->Plots_1D.find(name);
 			if (test != this->Plots_1D.end()) {
 				++(this->FillCounter1D);
 				test->second->FillN(n, xval, weight, stride);
 			} else {
-				std::string mess = "Plot : " + name + " does not exist as a 1D plot";
+				std::string mess = "Plot : " + std::string(name) + " does not exist as a 1D plot";
 				this->console->error("{}", mess);
 				throw mess;
 			}
@@ -427,7 +428,7 @@ namespace PLOTS {
 			}
 		}
 
-		void IncrementBin(const std::string& name, int binx, int count, bool calcerr) {
+		void IncrementBin(std::string_view name, int binx, int count, bool calcerr) {
 			auto test = this->Plots_1D.find(name);
 			if (test != this->Plots_1D.end()) {
 				auto currcount = test->second->GetBinContent(binx) + count;
@@ -438,7 +439,7 @@ namespace PLOTS {
 					test->second->SetBinError(binx, std::sqrt(currcount));
 				}
 			} else {
-				std::string mess = "Plot : " + name + " does not exist as a 1D plot";
+				std::string mess = "Plot : " + std::string(name) + " does not exist as a 1D plot";
 				this->console->error("{}", mess);
 				throw mess;
 			}
@@ -460,7 +461,7 @@ namespace PLOTS {
 			}
 		}
 
-		void SetBin(const std::string& name, int binx, int count, bool calcerr) {
+		void SetBin(std::string_view name, int binx, int count, bool calcerr) {
 			auto test = this->Plots_1D.find(name);
 			if (test != this->Plots_1D.end()) {
 				test->second->SetBinContent(binx, count);
@@ -470,7 +471,7 @@ namespace PLOTS {
 					test->second->SetBinError(binx, std::sqrt(count));
 				}
 			} else {
-				std::string mess = "Plot : " + name + " does not exist as a 1D plot";
+				std::string mess = "Plot : " + std::string(name) + " does not exist as a 1D plot";
 				this->console->error("{}", mess);
 				throw mess;
 			}
@@ -491,13 +492,13 @@ namespace PLOTS {
 			}
 		}
 
-		void Fill(const std::string& name, double xval, double yval) {
+		void Fill(std::string_view name, double xval, double yval) {
 			auto test = this->Plots_2D.find(name);
 			if (test != this->Plots_2D.end()) {
 				++(this->FillCounter2D);
 				test->second->Fill(xval, yval);
 			} else {
-				std::string mess = "Plot : " + name + " does not exist as a 2D plot";
+				std::string mess = "Plot : " + std::string(name) + " does not exist as a 2D plot";
 				this->console->error("{}", mess);
 				throw mess;
 			}
@@ -514,13 +515,13 @@ namespace PLOTS {
 			}
 		}
 
-		void WeightedFill(const std::string& name, double xval, double yval, double weight) {
+		void WeightedFill(std::string_view name, double xval, double yval, double weight) {
 			auto test = this->Plots_2D.find(name);
 			if (test != this->Plots_2D.end()) {
 				++(this->FillCounter2D);
 				test->second->Fill(xval, yval, weight);
 			} else {
-				std::string mess = "Plot : " + name + " does not exist as a 2D plot";
+				std::string mess = "Plot : " + std::string(name) + " does not exist as a 2D plot";
 				this->console->error("{}", mess);
 				throw mess;
 			}
@@ -537,13 +538,13 @@ namespace PLOTS {
 			}
 		}
 
-		void FillN(const std::string& name, int n, double* xval, double* yval, double* weight, int stride = 1) {
+		void FillN(std::string_view name, int n, double* xval, double* yval, double* weight, int stride = 1) {
 			auto test = this->Plots_2D.find(name);
 			if (test != this->Plots_2D.end()) {
 				++(this->FillCounter2D);
 				test->second->FillN(n, xval, yval, weight, stride);
 			} else {
-				std::string mess = "Plot : " + name + " does not exist as a 2D plot";
+				std::string mess = "Plot : " + std::string(name) + " does not exist as a 2D plot";
 				this->console->error("{}", mess);
 				throw mess;
 			}
@@ -560,7 +561,7 @@ namespace PLOTS {
 			}
 		}
 
-		void IncrementBin(const std::string& name, int binx, int biny, int count, bool calcerr) {
+		void IncrementBin(std::string_view name, int binx, int biny, int count, bool calcerr) {
 			auto test = this->Plots_2D.find(name);
 			if (test != this->Plots_2D.end()) {
 				auto currcount = test->second->GetBinContent(binx, biny) + count;
@@ -571,7 +572,7 @@ namespace PLOTS {
 					test->second->SetBinError(binx, biny, std::sqrt(currcount));
 				}
 			} else {
-				std::string mess = "Plot : " + name + " does not exist as a 2D plot";
+				std::string mess = "Plot : " + std::string(name) + " does not exist as a 2D plot";
 				this->console->error("{}", mess);
 				throw mess;
 			}
@@ -593,7 +594,7 @@ namespace PLOTS {
 			}
 		}
 
-		void SetBin(const std::string& name, int binx, int biny, int count, bool calcerr) {
+		void SetBin(std::string_view name, int binx, int biny, int count, bool calcerr) {
 			auto test = this->Plots_2D.find(name);
 			if (test != this->Plots_2D.end()) {
 				test->second->SetBinContent(binx, biny, count);
@@ -603,7 +604,7 @@ namespace PLOTS {
 					test->second->SetBinError(binx, biny, std::sqrt(count));
 				}
 			} else {
-				std::string mess = "Plot : " + name + " does not exist as a 2D plot";
+				std::string mess = "Plot : " + std::string(name) + " does not exist as a 2D plot";
 				this->console->error("{}", mess);
 				throw mess;
 			}
@@ -628,20 +629,20 @@ namespace PLOTS {
 		/// and applied in one go, see RepeatedFills.hpp. npoints is the number of different points filled per event,
 		/// the caller passes an index in [0, npoints) with each fill. The plot must already be registered.
 		/// These fills lag in the live view: they only show up in full after ApplyRepeatedFills, see RepeatedFills.hpp.
-		RepeatedFills* GetRepeated(const std::string& name, size_t npoints = 1) {
+		RepeatedFills* GetRepeated(std::string_view name, size_t npoints = 1) {
 			auto it = this->Repeated.find(name);
 			if (it == this->Repeated.end()) {
 				TH1* his = nullptr;
 				if (Plot1DExist(name)) {
-					his = this->Plots_1D[name];
+					his = this->Plots_1D.find(name)->second;
 				} else if (Plot2DExist(name)) {
-					his = this->Plots_2D[name];
+					his = this->Plots_2D.find(name)->second;
 				} else {
-					std::string mess = "Plot : " + name + " does not exist as a 1D or 2D plot";
+					std::string mess = "Plot : " + std::string(name) + " does not exist as a 1D or 2D plot";
 					this->console->error("{}", mess);
 					throw mess;
 				}
-				it = this->Repeated.emplace(name, RepeatedFills(his, npoints)).first;
+				it = this->Repeated.emplace(std::string(name), RepeatedFills(his, npoints)).first;
 			} else {
 				it->second.Resize(npoints);
 			}
@@ -649,13 +650,13 @@ namespace PLOTS {
 		}
 
 		/// same as Fill(name, x), counted when the same x repeats
-		void RepeatedFill(const std::string& name, double xval) {
+		void RepeatedFill(std::string_view name, double xval) {
 			++(this->FillCounter1D);
 			this->GetRepeated(name)->Fill(0, xval);
 		}
 
 		/// same as Fill(name, x, y), counted when the same (x, y) repeats
-		void RepeatedFill(const std::string& name, double xval, double yval) {
+		void RepeatedFill(std::string_view name, double xval, double yval) {
 			++(this->FillCounter2D);
 			this->GetRepeated(name)->Fill(0, xval, yval);
 		}
@@ -883,15 +884,15 @@ namespace PLOTS {
 		//	std::vector<double> binycoords;
 		// };
 
-		bool Plot1DExist(const std::string& name) {
+		bool Plot1DExist(std::string_view name) {
 			return this->Plots_1D.find(name) != this->Plots_1D.end();
 		}
 
-		bool Plot2DExist(const std::string& name) {
+		bool Plot2DExist(std::string_view name) {
 			return this->Plots_2D.find(name) != this->Plots_2D.end();
 		}
 
-		bool Plot2DPolyExist(const std::string& name) {
+		bool Plot2DPolyExist(std::string_view name) {
 			return this->Plots_2DPoly.find(name) != this->Plots_2DPoly.end();
 		}
 
@@ -904,17 +905,28 @@ namespace PLOTS {
 			} else if (Plot2DPolyExist(name)) {
 				this->Plots_2DPoly[name]->Write(0, 2, 0);
 			} else {
-				std::string mess = "Unable to write plot " + name + " as it doesn't exist";
+				std::string mess = "Unable to write plot " + std::string(name) + " as it doesn't exist";
 				this->console->error("{}", mess);
 				throw mess;
 			}
 		}
 
+		/// hash for the plot maps that accepts a std::string_view, so a lookup by a string literal
+		/// (hismanager->Fill("NAME",...)) doesn't build a std::string first
+		struct NameHash {
+			using is_transparent = void;
+			size_t operator()(std::string_view name) const noexcept {
+				return std::hash<std::string_view>{}(name);
+			}
+		};
+		template<class V>
+		using NameMap = boost::unordered_node_map<std::string, V, NameHash, std::equal_to<>>;
+
 		std::vector<std::string> PlotIDs;
-		boost::unordered_node_map<std::string, TH1*> Plots_1D;
-		boost::unordered_node_map<std::string, TH2*> Plots_2D;
-		boost::unordered_node_map<std::string, TH2Poly*> Plots_2DPoly;
-		boost::unordered_node_map<std::string, RepeatedFills> Repeated;
+		NameMap<TH1*> Plots_1D;
+		NameMap<TH2*> Plots_2D;
+		NameMap<TH2Poly*> Plots_2DPoly;
+		NameMap<RepeatedFills> Repeated;
 		std::string LogName;
 		std::string outputprefix;
 
