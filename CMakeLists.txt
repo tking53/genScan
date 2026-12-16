@@ -3,17 +3,20 @@ cmake_minimum_required(VERSION 3.10)
 project(GENSCAN C CXX )
 include(CheckCXXCompilerFlag)
 
-#wanted to see if we can do an LTO build
-#include(CheckIPOSupported)
-#check_ipo_supported(RESULT ipo_supported OUTPUT ipo_error)
-#
-#if(ipo_supported)
-#    message(STATUS "IPO / LTO enabled")
-#	# Enable LTO for all targets below this line
-#	set(CMAKE_INTERPROCEDURAL_OPTIMIZATION TRUE)
-#else()
-#    message(WARNING "IPO/LTO not supported: ${ipo_error}")
-#endif()
+#Link time optimization lets the compiler inline functions across source files. It makes the build slower, turn it on with
+#cmake -DGENSCAN_LTO=ON
+option(GENSCAN_LTO "Build with link time optimization" OFF)
+if(GENSCAN_LTO)
+	include(CheckIPOSupported)
+	check_ipo_supported(RESULT ipo_supported OUTPUT ipo_error)
+	if(ipo_supported)
+		message(STATUS "LTO enabled")
+		# Enable LTO for all targets below this line
+		set(CMAKE_INTERPROCEDURAL_OPTIMIZATION TRUE)
+	else()
+		message(WARNING "LTO not supported: ${ipo_error}")
+	endif()
+endif()
 
 #make cmake depend on git things
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
