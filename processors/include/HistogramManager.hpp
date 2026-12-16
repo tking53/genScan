@@ -43,6 +43,7 @@
 #include "TROOT.h"
 #include "TColor.h"
 
+#include "QueuedBins.hpp"
 #include "RepeatedFills.hpp"
 
 namespace PLOTS {
@@ -315,7 +316,12 @@ namespace PLOTS {
 		void RegisterPlot(std::string name, std::string title, int nbinsx, double xmin, double xmax, int nbinsy, double ymin, double ymax) {
 			static_assert(std::is_base_of<TH2, T>::value, "T must inherit from TH2");
 			if (not PlotExist(name)) {
-				this->Plots_2D[name] = new T(name.c_str(), title.c_str(), nbinsx, xmin, xmax, nbinsy, ymin, ymax);
+				if constexpr (std::is_same<T, TH2F>::value or std::is_same<T, TH2D>::value) {
+					// still a TH2F/TH2D for everyone else, see QueuedBins.hpp
+					this->Plots_2D[name] = new QueuedPlot<T>(this->Queue, name.c_str(), title.c_str(), nbinsx, xmin, xmax, nbinsy, ymin, ymax);
+				} else {
+					this->Plots_2D[name] = new T(name.c_str(), title.c_str(), nbinsx, xmin, xmax, nbinsy, ymin, ymax);
+				}
 				this->Plots_2D[name]->GetXaxis()->SetTitleSize(0.04);
 				this->Plots_2D[name]->GetXaxis()->SetLabelSize(0.04);
 				this->Plots_2D[name]->GetXaxis()->CenterTitle(true);
@@ -813,6 +819,8 @@ namespace PLOTS {
 
 		void WriteAllPlots() {
 			this->ApplyRepeatedFills();
+			// the check and ROOT's writing use the bin arrays directly
+			this->Queue->Flush();
 			this->CheckFloatSaturation();
 			boost::sort::spreadsort::string_sort(this->PlotIDs.begin(), this->PlotIDs.end());
 			// std::sort(this->PlotIDs.begin(),this->PlotIDs.end());
@@ -927,6 +935,8 @@ namespace PLOTS {
 		NameMap<TH2*> Plots_2D;
 		NameMap<TH2Poly*> Plots_2DPoly;
 		NameMap<RepeatedFills> Repeated;
+		/// fills of the 2D plots that wait for their bin to be loaded, see QueuedBins.hpp
+		std::shared_ptr<BinQueue> Queue = std::make_shared<BinQueue>();
 		std::string LogName;
 		std::string outputprefix;
 
