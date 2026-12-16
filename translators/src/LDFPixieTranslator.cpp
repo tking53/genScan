@@ -99,8 +99,9 @@ Translator::TRANSLATORSTATE LDFPixieTranslator::Parse(boost::container::devector
 			break;
 		}
 
-		bool full_spill;
-		bool bad_spill;
+		// ParseDataBuffer returns without setting full_spill when it starts at an end of file buffer
+		bool full_spill = false;
+		bool bad_spill = false;
 		unsigned int nBytes = 0;
 		int retval = this->ParseDataBuffer(nBytes, full_spill, bad_spill);
 		if (retval == -1) {
