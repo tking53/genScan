@@ -3,6 +3,7 @@
 
 #include <array>
 #include <map>
+#include <unordered_map>
 #include <string>
 #include <utility>
 #include <vector>
@@ -13,6 +14,8 @@
 class TH2Poly;
 class TH2PolyBin;
 class TGraph;
+struct ChannelLabels;
+class PhysicsData;
 
 class Super3HenProcessor : public Processor {
     public:
@@ -51,6 +54,8 @@ class Super3HenProcessor : public Processor {
         double y;
         // the bin of the hole in S3H_100, 101, 102, 110, 111 and 112, nullptr if it wasn't found
         std::array<TH2PolyBin*, 6> bins;
+        // the outline drawn over the hole in each map until it is hit there, nullptr once removed
+        std::array<TGraph*, 6> outlines;
     };
     struct HoleMultiplicity {
         int bin = 0;
@@ -127,6 +132,25 @@ class Super3HenProcessor : public Processor {
         TwoInBinCapacity + VPMCBinCapacity + TenAtmShortBinCapacity + FRIBBinCapacity
     };
     std::pair<TubeType, std::string> ClassifyTube(const PhysicsData&) const;
+    // what PreProcess needs from a channel's labels, which are read once from the config and never change
+    struct ChannelRecord {
+        std::string holeID;
+        TubeType tubeType = TubeType::Unknown;
+        std::string tubeClass;
+        int typeIndex = 0;
+        int holeTypeIndex = -1;
+        bool upstream = false; // has the "U" tag
+        std::string holeLabel;
+        std::string preamp;
+        int preampIndex = -1; // row in S3H_11, -1 if the group is not a single letter A to T
+        int holeBin = -1; // row in S3H_10, -1 while its bin range is full
+        HoleMultiplicity* multiplicity = nullptr; // nullptr if the hole isn't counted or its range is full
+        HolePosition* position = nullptr; // nullptr if the hole isn't on the hit maps
+        bool complete = false; // false while a lookup above failed, so it is tried again on the next hit
+    };
+    ChannelRecord& FindChannelRecord(const PhysicsData&);
+    // keyed by the channel labels each hit points to, owned by the ChannelMap for the whole run
+    std::unordered_map<const ChannelLabels*, ChannelRecord> ChannelRecords;
     double CoarseThreshold = 0.0;
     double PeakThresholdLow = 0.0;
     double PeakThresholdHigh = 65536.0;
