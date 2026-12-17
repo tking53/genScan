@@ -670,17 +670,30 @@ namespace PLOTS {
 		/// the same as his->Fill(x, y, w) for a TH2Poly when the polygon bin of (x, y) is already known
 		/// (bin = his->FindBin(x, y), looked up once, e.g. for a fixed detector position). Skips ROOT's search through
 		/// the polygons; contents, errors, entries and statistics are updated exactly as TH2Poly::Fill does.
+		/// Finding the bin by number walks ROOT's list of bins, so for plots with many bins keep the
+		/// TH2PolyBin* pointers instead and use the overload below.
 		void FillPolyBin(TH2Poly* his, int bin, double xval, double yval, double weight = 1.0) {
 			if (bin < 1 or bin > his->GetNumberOfBins()) {
 				his->Fill(xval, yval, weight);
 				return;
 			}
+			this->FillPolyBin(his, static_cast<TH2PolyBin*>(his->GetBins()->At(bin - 1)), xval, yval, weight);
+		}
+
+		/// the same as his->Fill(x, y, w) when the polygon bin of (x, y) is already known as a pointer
+		/// (his->GetBins()->At(his->FindBin(x, y) - 1), looked up once), nullptr falls back to his->Fill
+		void FillPolyBin(TH2Poly* his, TH2PolyBin* polybin, double xval, double yval, double weight = 1.0) {
+			if (polybin == nullptr) {
+				his->Fill(xval, yval, weight);
+				return;
+			}
+			const int bin = polybin->GetBinNumber();
 			++(this->FillCounter2D);
 			// TH2Poly::Fill starts storing the squared weights the first time a weight is not 1
 			if (his->GetSumw2N() == 0 and weight != 1.0 and not his->TestBit(TH1::kIsNotW)) {
 				his->Sumw2();
 			}
-			static_cast<TH2PolyBin*>(his->GetBins()->At(bin - 1))->Fill(weight);
+			polybin->Fill(weight);
 			his->SetBinContentChanged(true);
 			if (his->GetSumw2N() > 0) {
 				// the squared weights of the polygon bins come after the overflow bins

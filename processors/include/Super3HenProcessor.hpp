@@ -11,6 +11,7 @@
 #include "Super3HenStruct.hpp"
 
 class TH2Poly;
+class TH2PolyBin;
 class TGraph;
 
 class Super3HenProcessor : public Processor {
@@ -48,6 +49,8 @@ class Super3HenProcessor : public Processor {
     struct HolePosition {
         double x;
         double y;
+        // the bin of the hole in S3H_100, 101, 102, 110, 111 and 112, nullptr if it wasn't found
+        std::array<TH2PolyBin*, 6> bins;
     };
     struct HoleMultiplicity {
         int bin = 0;

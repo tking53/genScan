@@ -159,26 +159,26 @@ Super3HenProcessor::Super3HenProcessor(const std::string& log)
 
         const auto position = this->MechanicalHolePositions.find(holeID);
         if (!evt->HasTag("U") && position != this->MechanicalHolePositions.end()) {
-            this->S3H_100->Fill(position->second.x, position->second.y, 1.0);
+            hismanager->FillPolyBin(this->S3H_100, position->second.bins[0], position->second.x, position->second.y, 1.0);
             removeEmptyOutline(this->S3H_100, this->EmptyHoleOutlines[0], holeID);
             if (energy >= this->CoarseThreshold) {
-                this->S3H_101->Fill(position->second.x, position->second.y, 1.0);
+                hismanager->FillPolyBin(this->S3H_101, position->second.bins[1], position->second.x, position->second.y, 1.0);
                 removeEmptyOutline(this->S3H_101, this->EmptyHoleOutlines[1], holeID);
             }
             if (energy >= this->PeakThresholdLow && energy <= this->PeakThresholdHigh) {
-                this->S3H_102->Fill(position->second.x, position->second.y, 1.0);
+                hismanager->FillPolyBin(this->S3H_102, position->second.bins[2], position->second.x, position->second.y, 1.0);
                 removeEmptyOutline(this->S3H_102, this->EmptyHoleOutlines[2], holeID);
             }
         }
         if (position != this->MechanicalHolePositions.end()) {
-            this->S3H_110->Fill(position->second.x, position->second.y, 1.0);
+            hismanager->FillPolyBin(this->S3H_110, position->second.bins[3], position->second.x, position->second.y, 1.0);
             removeEmptyOutline(this->S3H_110, this->EmptyHoleOutlines[3], holeID);
             if (energy >= this->CoarseThreshold) {
-                this->S3H_111->Fill(position->second.x, position->second.y, 1.0);
+                hismanager->FillPolyBin(this->S3H_111, position->second.bins[4], position->second.x, position->second.y, 1.0);
                 removeEmptyOutline(this->S3H_111, this->EmptyHoleOutlines[4], holeID);
             }
             if (energy >= this->PeakThresholdLow && energy <= this->PeakThresholdHigh) {
-                this->S3H_112->Fill(position->second.x, position->second.y, 1.0);
+                hismanager->FillPolyBin(this->S3H_112, position->second.bins[5], position->second.x, position->second.y, 1.0);
                 removeEmptyOutline(this->S3H_112, this->EmptyHoleOutlines[5], holeID);
             }
         }
@@ -277,7 +277,7 @@ void Super3HenProcessor::DeclarePlots(PLOTS::PlotRegistry* hismanager) {
             this->S3H_110->AddBin(polygonVertices, polygonX.data(), polygonY.data());
             this->S3H_111->AddBin(polygonVertices, polygonX.data(), polygonY.data());
             this->S3H_112->AddBin(polygonVertices, polygonX.data(), polygonY.data());
-            this->MechanicalHolePositions.emplace(holeID, HolePosition{centerX, row.y});
+            this->MechanicalHolePositions.emplace(holeID, HolePosition{centerX, row.y, {}});
 
             std::array<double, polygonVertices + 1> outlineX{};
             std::array<double, polygonVertices + 1> outlineY{};
@@ -300,6 +300,16 @@ void Super3HenProcessor::DeclarePlots(PLOTS::PlotRegistry* hismanager) {
         }
     }
     
+    // keep the bin of each hole in the six hit maps, so the fills don't search for it every time
+    for (auto& [holeID, position] : this->MechanicalHolePositions) {
+        const int bin = this->S3H_100->FindBin(position.x, position.y);
+        for (size_t plotIndex = 0; plotIndex < spatialMaps.size(); ++plotIndex) {
+            if (bin >= 1 && bin <= spatialMaps[plotIndex]->GetNumberOfBins()) {
+                position.bins[plotIndex] = static_cast<TH2PolyBin*>(spatialMaps[plotIndex]->GetBins()->At(bin - 1));
+            }
+        }
+    }
+
     auto preampPlot = hismanager->GetPlot<TH2*>("S3H_11");
     auto* preampAxis = preampPlot->GetYaxis();
     for (int bin = 1; bin <= 20; ++bin) {
