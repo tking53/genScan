@@ -72,6 +72,9 @@ private:
 	std::shared_ptr<spdlog::logger> console;
 	std::vector<std::shared_ptr<Processor>> known_processors;
 	std::vector<std::shared_ptr<Analyzer>> known_analyzers;
+	// whether each processor / analyzer has a detector type in the current event, set by PreProcess / PreAnalyze
+	std::vector<char> ActiveProcessors;
+	std::vector<char> ActiveAnalyzers;
 
 	std::mt19937_64 randGen;
 	std::uniform_real_distribution<double> randNum;

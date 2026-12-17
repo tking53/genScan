@@ -65,55 +65,61 @@ void ProcessorList::SetRandomSeed(unsigned long long seed) {
 }
 
 void ProcessorList::PreAnalyze(EventHistoryManager* History, PLOTS::PlotRegistry* HistogramManager, CUTS::CutRegistry* CutManager) {
+	// the types of an event don't change while it is processed, so check them once here and keep the answers
 	const auto& knowntypes = History->GetCurrentEventSummary()->GetKnownTypes();
-	for (auto& anal : this->known_analyzers) {
-		if (anal->ContainsAnyType(knowntypes)) {
-			anal->PreProcess(History, HistogramManager, CutManager);
+	this->ActiveAnalyzers.resize(this->known_analyzers.size());
+	for (size_t i = 0; i < this->known_analyzers.size(); ++i) {
+		this->ActiveAnalyzers[i] = this->known_analyzers[i]->ContainsAnyType(knowntypes);
+		if (this->ActiveAnalyzers[i]) {
+			this->known_analyzers[i]->PreProcess(History, HistogramManager, CutManager);
 		}
 	}
 }
 
 void ProcessorList::Analyze(EventHistoryManager* History, PLOTS::PlotRegistry* HistogramManager, CUTS::CutRegistry* CutManager) {
-	const auto& knowntypes = History->GetCurrentEventSummary()->GetKnownTypes();
-	for (auto& anal : this->known_analyzers) {
-		if (anal->ContainsAnyType(knowntypes)) {
-			anal->Process(History, HistogramManager, CutManager);
+	// ActiveAnalyzers was filled for this event by PreAnalyze
+	for (size_t i = 0; i < this->known_analyzers.size(); ++i) {
+		if (this->ActiveAnalyzers[i]) {
+			this->known_analyzers[i]->Process(History, HistogramManager, CutManager);
 		}
 	}
 }
 
 void ProcessorList::PostAnalyze(EventHistoryManager* History, PLOTS::PlotRegistry* HistogramManager, CUTS::CutRegistry* CutManager) {
-	const auto& knowntypes = History->GetCurrentEventSummary()->GetKnownTypes();
-	for (auto& anal : this->known_analyzers) {
-		if (anal->ContainsAnyType(knowntypes)) {
-			anal->PostProcess(History, HistogramManager, CutManager);
+	// ActiveAnalyzers was filled for this event by PreAnalyze
+	for (size_t i = 0; i < this->known_analyzers.size(); ++i) {
+		if (this->ActiveAnalyzers[i]) {
+			this->known_analyzers[i]->PostProcess(History, HistogramManager, CutManager);
 		}
 	}
 }
 
 void ProcessorList::PreProcess(EventHistoryManager* History, PLOTS::PlotRegistry* HistogramManager, CUTS::CutRegistry* CutManager) {
+	// the types of an event don't change while it is processed, so check them once here and keep the answers
 	const auto& knowntypes = History->GetCurrentEventSummary()->GetKnownTypes();
-	for (auto& proc : this->known_processors) {
-		if (proc->ContainsAnyType(knowntypes)) {
-			proc->PreProcess(History, HistogramManager, CutManager);
+	this->ActiveProcessors.resize(this->known_processors.size());
+	for (size_t i = 0; i < this->known_processors.size(); ++i) {
+		this->ActiveProcessors[i] = this->known_processors[i]->ContainsAnyType(knowntypes);
+		if (this->ActiveProcessors[i]) {
+			this->known_processors[i]->PreProcess(History, HistogramManager, CutManager);
 		}
 	}
 }
 
 void ProcessorList::Process(EventHistoryManager* History, PLOTS::PlotRegistry* HistogramManager, CUTS::CutRegistry* CutManager) {
-	const auto& knowntypes = History->GetCurrentEventSummary()->GetKnownTypes();
-	for (auto& proc : this->known_processors) {
-		if (proc->ContainsAnyType(knowntypes)) {
-			proc->Process(History, HistogramManager, CutManager);
+	// ActiveProcessors was filled for this event by PreProcess
+	for (size_t i = 0; i < this->known_processors.size(); ++i) {
+		if (this->ActiveProcessors[i]) {
+			this->known_processors[i]->Process(History, HistogramManager, CutManager);
 		}
 	}
 }
 
 void ProcessorList::PostProcess(EventHistoryManager* History, PLOTS::PlotRegistry* HistogramManager, CUTS::CutRegistry* CutManager) {
-	const auto& knowntypes = History->GetCurrentEventSummary()->GetKnownTypes();
-	for (auto& proc : this->known_processors) {
-		if (proc->ContainsAnyType(knowntypes)) {
-			proc->PostProcess(History, HistogramManager, CutManager);
+	// ActiveProcessors was filled for this event by PreProcess
+	for (size_t i = 0; i < this->known_processors.size(); ++i) {
+		if (this->ActiveProcessors[i]) {
+			this->known_processors[i]->PostProcess(History, HistogramManager, CutManager);
 		}
 	}
 	++(this->EventStamp);
