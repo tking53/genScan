@@ -2,6 +2,7 @@
 #define __EVT_TRANSLATOR_HPP__
 
 #include <string>
+#include <vector>
 
 #include <boost/container/devector.hpp>
 
@@ -13,7 +14,8 @@ class EVTTranslator : public Translator {
 public:
 	EVTTranslator(const std::string&, const std::string&);
 	~EVTTranslator();
-	Translator::TRANSLATORSTATE Parse(boost::container::devector<PhysicsData>&);
+	Translator::TRANSLATORSTATE Parse(boost::container::devector<PhysicsData>&) override;
+	bool OpenNextFile() override;
 
 private:
 	struct EVT_BUILT_INFO {
@@ -28,6 +30,8 @@ private:
 	uint32_t otherWords[12];
 
 	EVT_BUILT_INFO CurrEVTBuiltInfo;
+
+	std::vector<char> ReadBuffer;
 
 	uint64_t PrevTimeStamp;
 

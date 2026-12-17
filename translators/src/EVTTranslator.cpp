@@ -1,4 +1,5 @@
 #include <stdexcept>
+#include <utility>
 
 #include "BitDecoder.hpp"
 #include "EVTTranslator.hpp"
@@ -9,12 +10,22 @@ EVTTranslator::EVTTranslator(const std::string& log, const std::string& translat
 	this->CurrEVTBuiltInfo = {.rib_size = 0, .ri_size = 0, .ri_type = 0};
 	this->PrevTimeStamp = 0;
 	this->LastReadEvtWithin = true;
+	this->ReadBuffer.resize(1024 * 1024);
 }
 
 EVTTranslator::~EVTTranslator() {
 	if (not this->Leftovers.empty()) {
 		this->console->error("Still have data left in the queue");
 	}
+}
+
+bool EVTTranslator::OpenNextFile() {
+	const bool opened = Translator::OpenNextFile();
+	if (opened) {
+		// has to be set again for every file, libc++ falls back to a tiny buffer once a file has been closed
+		this->CurrentFile.rdbuf()->pubsetbuf(this->ReadBuffer.data(), this->ReadBuffer.size());
+	}
+	return opened;
 }
 
 Translator::TRANSLATORSTATE EVTTranslator::Parse(boost::container::devector<PhysicsData>& RawEvents) {
@@ -26,9 +37,9 @@ Translator::TRANSLATORSTATE EVTTranslator::Parse(boost::container::devector<Phys
 	do {
 		if (not this->Leftovers.empty()) {
 			// this->console->info("leftovers push size of rawevts {}, leftovers {}",RawEvents.size(),this->Leftovers.size());
-			RawEvents.push_back(this->Leftovers.back());
+			RawEvents.push_back(std::move(this->Leftovers.back()));
 			this->Leftovers.pop_back();
-			auto evt = RawEvents.back();
+			const auto& evt = RawEvents.back();
 			// make sure correlator is clear
 			this->correlator->Clear();
 			this->LastReadEvtWithin = this->correlator->IsWithinCorrelationWindow(evt.GetTimeStamp(), evt.GetCrate(), evt.GetModule(), evt.GetChannel());
@@ -40,7 +51,7 @@ Translator::TRANSLATORSTATE EVTTranslator::Parse(boost::container::devector<Phys
 #endif
 			if (not this->LastReadEvtWithin) {
 				// this->console->info("raw push size of rawevts {}, leftovers {}",RawEvents.size(),this->Leftovers.size());
-				this->Leftovers.push_back(RawEvents.back());
+				this->Leftovers.push_back(std::move(RawEvents.back()));
 				RawEvents.pop_back();
 				// this->correlator->Pop();
 				this->correlator->Clear();
@@ -255,7 +266,11 @@ int EVTTranslator::FindNextFragment() {
 
 int EVTTranslator::ReadNextFragment() {
 	if (CurrEVTBuiltInfo.rib_size > 48) {
-		this->CurrentFile.seekg(48, std::ios::cur);
+		// read and ignore these bytes, a seekg here would throw away the read buffer for every hit
+		char skipped[48];
+		if (!this->CurrentFile.read(skipped, sizeof(skipped))) {
+			return -1;
+		}
 		uint32_t frag_size;
 		uint32_t dev_info;
 		if (!this->CurrentFile.read(reinterpret_cast<char*>(&frag_size), sizeof(int))) {
