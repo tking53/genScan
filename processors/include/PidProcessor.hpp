@@ -43,7 +43,7 @@ private:
 	ProcessorStruct::DBOX db5;
 	ProcessorStruct::FP fp1;
 	ProcessorStruct::FP fp2;
-	double currRF;
+	double currRF = -999; // also the value CleanupTree resets it to
 
 	void FillStruct(PhysicsData* data, ProcessorStruct::PidDet& det);
 
