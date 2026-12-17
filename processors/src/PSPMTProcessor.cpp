@@ -412,6 +412,8 @@ void PSPMTProcessor::Init(const pugi::xml_node& config) {
 		this->NumRequiredLowAnodes = lg.attribute("numanodes").as_int(4);
 		this->lgDynodeECuts.first = lg.attribute("dyLowE").as_float(0.0);
 	}
+
+	this->LoadHistogramSettings(config);
 }
 
 void PSPMTProcessor::Finalize() {
