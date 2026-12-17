@@ -29,6 +29,8 @@ private:
 	double GetCloverLength(const int& cloveridx);
 
 	std::vector<ProcessorStruct::Clover> CloverDataVec;
+	// 1 for each clover with a hit in the current event, so the others can be skipped
+	std::vector<char> CloverHit;
 	int NumClover;
 	int LeavesPerClover = 4;
 };

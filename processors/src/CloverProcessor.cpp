@@ -44,6 +44,7 @@ CloverProcessor::CloverProcessor(const std::string& log)
 			this->console->warn("Unknown leaf {} for Clover {}", leaf, cloverNum);
 			throw std::runtime_error("Unknown Clover:Leaf Specificiation. XML error");
 		};
+		this->CloverHit[cloveridx] = 1;
 	};
 
 	auto CLOVER_100 = hismanager->GetPlot<TH2*>("CLOVER_100");
@@ -51,6 +52,10 @@ CloverProcessor::CloverProcessor(const std::string& log)
 	auto CLOVER_102 = hismanager->GetPlot<TH2*>("CLOVER_102");
 
 	for (int i = 0; i < this->CloverDataVec.size(); ++i) {
+		if (this->CloverHit[i] == 0) {
+			// nothing to add back, every leaf of this clover is still at its default
+			continue;
+		}
 		auto& clover = this->CloverDataVec[i];
 		// This is a very simple in clover addback.
 		if (clover.U.energy > 0.0 && !clover.U.pileup && !clover.U.saturation) {
@@ -123,6 +128,7 @@ void CloverProcessor::Init(const pugi::xml_node& config) {
 
 	// FDSi Clovers are 1 counting. Im going to handle that during PreProcess so hopefully its blind
 	CloverDataVec = std::vector<ProcessorStruct::Clover>(this->NumClover, ProcessorStruct::DEFAULT_CLOVER_STRUCT);
+	this->CloverHit = std::vector<char>(this->NumClover, 0);
 
 	this->LoadHistogramSettings(config);
 	this->LoadCustomCuts(config);
@@ -155,8 +161,12 @@ void CloverProcessor::RegisterTree([[maybe_unused]] std::unordered_map<std::stri
 }
 
 void CloverProcessor::CleanupTree() {
-	for (auto& it : CloverDataVec) {
-		it = ProcessorStruct::DEFAULT_CLOVER_STRUCT;
+	// only the clovers hit in this event were changed, so only those are reset
+	for (size_t i = 0; i < this->CloverDataVec.size(); ++i) {
+		if (this->CloverHit[i] != 0) {
+			this->CloverDataVec[i] = ProcessorStruct::DEFAULT_CLOVER_STRUCT;
+			this->CloverHit[i] = 0;
+		}
 	}
 }
 

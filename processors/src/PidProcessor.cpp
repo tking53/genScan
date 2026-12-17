@@ -3,6 +3,7 @@
 #include "EventSummary.hpp"
 #include "HistogramManager.hpp"
 #include <TTree.h>
+#include <algorithm>
 #include <limits>
 #include <stdexcept>
 #include <string>
@@ -755,8 +756,11 @@ void PidProcessor::CleanupTree() {
 	this->db3 = ProcessorStruct::DEFAULT_DBOX_STRUCT;
 	this->db4 = ProcessorStruct::DEFAULT_DBOX_STRUCT;
 	this->db5 = ProcessorStruct::DEFAULT_DBOX_STRUCT;
-	this->fp1 = ProcessorStruct::DEFAULT_FP_STRUCT;
-	this->fp2 = ProcessorStruct::DEFAULT_FP_STRUCT;
+	// reset in place, copying DEFAULT_FP_STRUCT would copy its vectors every event
+	for (auto* fp : {&this->fp1, &this->fp2}) {
+		std::fill(fp->xplas.begin(), fp->xplas.end(), ProcessorStruct::DEFAULT_PIDDET_STRUCT);
+		std::fill(fp->pin.begin(), fp->pin.end(), ProcessorStruct::DEFAULT_PIDDET_STRUCT);
+	}
 	for (auto& iter : fp1Tofs) {
 		iter = std::numeric_limits<double>::max();
 	}
