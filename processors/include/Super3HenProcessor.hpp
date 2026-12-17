@@ -135,6 +135,8 @@ class Super3HenProcessor : public Processor {
         {TwoInBinCapacity + VPMCBinCapacity + TenAtmShortBinCapacity, FRIBBinCapacity}
     }};
     std::array<std::map<std::string, HoleMultiplicity>, 4> HoleMultiplicitiesByType;
+    // plot bin and counts of the holes hit in the current event, pointing into HoleMultiplicitiesByType
+    std::vector<std::pair<int, HoleMultiplicity*>> HolesHit;
     std::map<std::string, HolePosition> MechanicalHolePositions;
     std::array<int, TubeTypeCount> HoleBinCounts{};
     TH2Poly* S3H_100 = nullptr;

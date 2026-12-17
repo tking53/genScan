@@ -143,6 +143,10 @@ Super3HenProcessor::Super3HenProcessor(const std::string& log)
             }
             if (hole != holes.end()) {
                 HoleMultiplicity& multiplicity = hole->second;
+                if (multiplicity.ungated == 0) {
+                    // first hit of this hole in the event
+                    this->HolesHit.emplace_back(this->HoleTypeBinRanges[holeTypeIndex].offset + multiplicity.bin, &multiplicity);
+                }
                 ++multiplicity.ungated;
                 if (energy >= this->CoarseThreshold) {
                     ++multiplicity.coarse;
@@ -184,25 +188,21 @@ Super3HenProcessor::Super3HenProcessor(const std::string& log)
     }
     
     S3H_02->Fill(this->SummaryData.size());
-    for (size_t holeTypeIndex = 0; holeTypeIndex < this->HoleMultiplicitiesByType.size(); ++holeTypeIndex) {
-        const int offset = this->HoleTypeBinRanges[holeTypeIndex].offset;
-        for (auto& [holeID, multiplicity] : this->HoleMultiplicitiesByType[holeTypeIndex]) {
-             const int flatBin = offset + multiplicity.bin;
-            if (multiplicity.ungated != 0) {
-                S3H_13->Fill(flatBin, multiplicity.ungated);
-            }
-            if (multiplicity.coarse != 0) {
-                S3H_14->Fill(flatBin, multiplicity.coarse);
-            }
-            if (multiplicity.peak != 0) {
-                S3H_15->Fill(flatBin, multiplicity.peak);
-            }
-            multiplicity.ungated = 0;
-            multiplicity.coarse = 0;
-            multiplicity.peak = 0;
+    // only the holes hit in this event, going through every known hole is slow
+    for (auto& [flatBin, multiplicity] : this->HolesHit) {
+        S3H_13->Fill(flatBin, multiplicity->ungated);
+        if (multiplicity->coarse != 0) {
+            S3H_14->Fill(flatBin, multiplicity->coarse);
         }
+        if (multiplicity->peak != 0) {
+            S3H_15->Fill(flatBin, multiplicity->peak);
+        }
+        multiplicity->ungated = 0;
+        multiplicity->coarse = 0;
+        multiplicity->peak = 0;
     }
-    this->EndProcess();
+    this->HolesHit.clear();
+    Processor::EndProcess();
     return true;
 }
 
