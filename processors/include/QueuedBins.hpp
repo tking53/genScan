@@ -47,6 +47,12 @@ namespace PLOTS {
 			return (it == this->carries.end()) ? 0 : it->second;
 		}
 
+		/// whether any of the n bins that start at first has a carry
+		bool HasCarries(const int* first, int n) const {
+			auto it = this->carries.lower_bound(first);
+			return it != this->carries.end() and it->first < first + n;
+		}
+
 		/// forget the carries of the n bins that start at first, because they are set again or deleted
 		void ClearCarries(const int* first, int n) {
 			if (this->carries.empty() or std::this_thread::get_id() != this->owner) [[likely]] {
@@ -79,10 +85,17 @@ namespace PLOTS {
 
 		static void AddTo(int* bin, long long weight, Carries& carries) {
 			const long long sum = *bin + weight;
-			*bin = static_cast<int>(sum);
-			if (*bin != sum) [[unlikely]] {
-				carries[bin] += sum - *bin;
+			if (static_cast<int>(sum) != sum) [[unlikely]] {
+				AddWithCarry(bin, sum, carries);
+				return;
 			}
+			*bin = static_cast<int>(sum);
+		}
+
+		/// kept out of AddTo, which is called for every fill and stays small that way
+		[[gnu::noinline, gnu::cold]] static void AddWithCarry(int* bin, long long sum, Carries& carries) {
+			*bin = static_cast<int>(sum);
+			carries[bin] += sum - *bin;
 		}
 
 		template<typename B>
@@ -97,14 +110,16 @@ namespace PLOTS {
 			template<typename... Extra>
 			void Add(B* bin, W weight, Extra&... extra) {
 				__builtin_prefetch(bin, 1);
-				auto& oldest = this->entries[this->next];
+				auto& entry = this->entries[this->next];
+				const Entry oldest = entry;
+				entry.bin = bin;
+				entry.weight = weight;
 				this->next = (this->next + 1) % LENGTH;
+				this->empty = false;
+				// last, so that the compiler needs to keep nothing across a call for the rare carry
 				if (oldest.bin != nullptr) [[likely]] {
 					AddTo(oldest.bin, oldest.weight, extra...);
 				}
-				oldest.bin = bin;
-				oldest.weight = weight;
-				this->empty = false;
 			}
 
 			template<typename... Extra>
@@ -214,12 +229,24 @@ namespace PLOTS {
 			T::Copy(*his);
 			this->fNcells = ncells;
 			his->SetBinsLength(ncells);
-			rounded = 0;
-			for (int bin = 0; bin < ncells; ++bin) {
-				const long long content = this->fArray[bin] + this->queue->GetCarry(this->fArray + bin);
-				his->fArray[bin] = static_cast<Bin>(content);
-				rounded += (static_cast<long long>(his->fArray[bin]) != content);
+			const bool carried = this->queue->HasCarries(this->fArray, ncells);
+			const int* from = this->fArray;
+			Bin* to = his->fArray;
+			size_t inexact = 0;
+			if (not carried) [[likely]] {
+				// a simple loop that the compiler turns into vector instructions, there are billions of bins
+				for (int bin = 0; bin < ncells; ++bin) {
+					to[bin] = static_cast<Bin>(from[bin]);
+					inexact += (static_cast<double>(to[bin]) != static_cast<double>(from[bin]));
+				}
+			} else {
+				for (int bin = 0; bin < ncells; ++bin) {
+					const long long content = from[bin] + this->queue->GetCarry(from + bin);
+					to[bin] = static_cast<Bin>(content);
+					inexact += (static_cast<long long>(to[bin]) != content);
+				}
 			}
+			rounded = inexact;
 			return his;
 		}
 
