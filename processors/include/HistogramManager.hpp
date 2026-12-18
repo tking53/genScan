@@ -874,6 +874,7 @@ class PlotRegistry {
 			// std::sort(this->PlotIDs.begin(),this->PlotIDs.end());
 			size_t made = 0;
 			size_t madebytes = 0;
+			size_t usedbytes = 0;
 			std::vector<std::string_view> empty;
 			for (auto& name : this->PlotIDs) {
 				auto it = this->Plots_2D.find(name);
@@ -887,17 +888,18 @@ class PlotRegistry {
 					++made;
 					madebytes += plot.BinBytes();
 				}
-				size_t rounded = 0;
-				auto his = plot.TakeForWriting(rounded);
+				BinUse use;
+				auto his = plot.TakeForWriting(use);
+				usedbytes += use.usedbytes;
 				if (his->GetEntries() == 0.0) {
 					empty.push_back(name);
 				}
-				if (rounded > 0) {
-					this->console->warn("{} has {} bin(s) above 2^24 that a {} only holds rounded, register it as TH2D to keep exact counts", name, rounded, plot.ClassName());
+				if (use.rounded > 0) {
+					this->console->warn("{} has {} bin(s) above 2^24 that a {} only holds rounded, register it as TH2D to keep exact counts", name, use.rounded, plot.ClassName());
 				}
 				his->Write(0, 2, 0);
 			}
-			this->console->info("{} of {} 2D plots were allocated ({:.1f} GB), {} were never filled and are written empty (names in the debug log)", made, this->Plots_2D.size(), madebytes / (1024.0 * 1024.0 * 1024.0), empty.size());
+			this->console->info("{} of {} 2D plots were allocated ({:.1f} GB, {:.1f} GB of it really used), {} were never filled and are written empty (names in the debug log)", made, this->Plots_2D.size(), madebytes / (1024.0 * 1024.0 * 1024.0), usedbytes / (1024.0 * 1024.0 * 1024.0), empty.size());
 			for (const auto& name : empty) {
 				this->console->debug("Never filled, written empty : {}", name);
 			}

@@ -83,16 +83,17 @@ namespace PLOTS {
 		}
 
 		/// Hands over the finished plot as the type it was registered as, empty if nothing was ever filled, and frees
-		/// the one used for the scan. rounded is the number of bins whose count does not fit that type exactly.
-		std::unique_ptr<TH2> TakeForWriting(size_t& rounded) {
-			rounded = 0;
+		/// the one used for the scan.
+		std::unique_ptr<TH2> TakeForWriting(BinUse& use) {
+			use = BinUse();
 			std::unique_ptr<TH2> his(this->plot.exchange(nullptr));
 			if (his == nullptr) {
 				return std::unique_ptr<TH2>(this->makedeclared(*this));
 			}
 			if (this->convert != nullptr) {
-				return std::unique_ptr<TH2>(this->convert(his.get(), rounded));
+				return std::unique_ptr<TH2>(this->convert(his.get(), use));
 			}
+			use.usedbytes = this->BinBytes();
 			return his;
 		}
 
@@ -134,8 +135,8 @@ namespace PLOTS {
 		}
 
 		template<typename T>
-		static TH2* Convert(TH2* his, size_t& rounded) {
-			return static_cast<QueuedPlot<TH2I>*>(his)->template ConvertTo<T>(rounded);
+		static TH2* Convert(TH2* his, BinUse& use) {
+			return static_cast<QueuedPlot<TH2I>*>(his)->template ConvertTo<T>(use);
 		}
 
 		std::string name;
@@ -150,7 +151,7 @@ namespace PLOTS {
 		size_t perbin = 0;
 		TH2* (*make)(const LazyPlot2D&) = nullptr;         ///< the plot used during the scan
 		TH2* (*makedeclared)(const LazyPlot2D&) = nullptr; ///< an empty one of the registered type
-		TH2* (*convert)(TH2*, size_t&) = nullptr;          ///< from the first to the second, nullptr if they are the same
+		TH2* (*convert)(TH2*, BinUse&) = nullptr;          ///< from the first to the second, nullptr if they are the same
 		std::shared_ptr<BinQueue> queue;
 		std::atomic<TH2*> plot{nullptr};
 	};

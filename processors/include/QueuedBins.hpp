@@ -1,6 +1,7 @@
 #ifndef __QUEUED_BINS_HPP__
 #define __QUEUED_BINS_HPP__
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -11,6 +12,9 @@
 #include <thread>
 #include <type_traits>
 #include <utility>
+
+#include <sys/mman.h>
+#include <unistd.h>
 
 #include "TH2.h"
 
@@ -156,6 +160,12 @@ namespace PLOTS {
 		Carries carries;
 	};
 
+	/// what QueuedPlot::ConvertTo found out about the bins
+	struct BinUse {
+		size_t rounded = 0;   ///< bins that the new type cannot hold exactly
+		size_t usedbytes = 0; ///< memory that the bins really took
+	};
+
 	/// A TH2F, TH2D or TH2I that adds to its bins through a BinQueue. Everything in ROOT that reads, sets or moves the bins
 	/// one way or another goes through the functions below, they apply the waiting fills first. So the plot is used
 	/// like any other one, with one exception: GetArray() gives the bins without the waiting fills, use GetBinContent.
@@ -163,19 +173,35 @@ namespace PLOTS {
 	///
 	/// The TH2I holds the plots that only get whole number weights, a TH2F/TH2D is made from it for writing (see
 	/// LazyPlot.hpp). Unlike ROOT's it counts past 2^31 and throws for a weight that is not a whole number.
+	///
+	/// The bins of a large TH2I come straight from the operating system (mmap) instead of from ROOT. They read as 0
+	/// without taking memory, only the pages (4 to 64 kB) in which something is filled do. ROOT would write zeros to
+	/// all of them first. Nothing else changes: the bins are one normal array that never moves.
 	template<typename T>
 	class QueuedPlot : public T {
 		static constexpr bool ISINT = std::is_same_v<T, TH2I>;
+		static constexpr size_t MINMAPBYTES = 1024 * 1024; ///< smaller plots have little to gain
 
 	public:
-		template<typename... Args>
-		explicit QueuedPlot(std::shared_ptr<BinQueue> q, Args&&... args)
-			: T(std::forward<Args>(args)...)
-			, queue(std::move(q)) {}
+		QueuedPlot(std::shared_ptr<BinQueue> q, const char* name, const char* title, int nbinsx, double xmin, double xmax, int nbinsy, double ymin, double ymax)
+			// made with a single bin if the real ones are mapped below
+			: T(name, title, UseMap(nbinsx, xmin, xmax, nbinsy, ymin, ymax) ? 1 : nbinsx, xmin, xmax, UseMap(nbinsx, xmin, xmax, nbinsy, ymin, ymax) ? 1 : nbinsy, ymin, ymax)
+			, queue(std::move(q)) {
+			if (UseMap(nbinsx, xmin, xmax, nbinsy, ymin, ymax)) {
+				this->fXaxis.Set(nbinsx, xmin, xmax);
+				this->fYaxis.Set(nbinsy, ymin, ymax);
+				this->MapBins();
+			}
+		}
 
 		~QueuedPlot() override {
 			this->queue->Flush();
 			this->ClearCarries();
+			if (this->mapped) {
+				munmap(this->fArray, this->MapBytes());
+				this->fArray = nullptr; // ROOT deletes what is left here
+				this->fN = 0;
+			}
 		}
 
 		QueuedPlot(const QueuedPlot&) = delete;
@@ -209,13 +235,24 @@ namespace PLOTS {
 		void SetBinsLength(Int_t n = -1) override {
 			this->queue->Flush();
 			this->ClearCarries();
+			this->GiveBinsToROOT();
 			T::SetBinsLength(n);
 		}
 
+		using T::Set;
+
+		/// called by ROOT when another histogram is copied into this one
+		void Set(Int_t n) override {
+			this->queue->Flush();
+			this->ClearCarries();
+			this->GiveBinsToROOT();
+			T::Set(n);
+		}
+
 		/// a new TH2F/TH2D (D) with everything this plot has, only the bins are of another type. It takes the place of
-		/// this one in the current directory. rounded is the number of bins that D cannot hold exactly.
+		/// this one in the current directory.
 		template<typename D>
-		D* ConvertTo(size_t& rounded) requires(ISINT) {
+		D* ConvertTo(BinUse& use) requires(ISINT) {
 			using Bin = std::remove_pointer_t<decltype(D::fArray)>;
 			if (this->fBuffer != nullptr) {
 				this->BufferEmpty(1);
@@ -232,21 +269,39 @@ namespace PLOTS {
 			const bool carried = this->queue->HasCarries(this->fArray, ncells);
 			const int* from = this->fArray;
 			Bin* to = his->fArray;
-			size_t inexact = 0;
-			if (not carried) [[likely]] {
-				// a simple loop that the compiler turns into vector instructions, there are billions of bins
-				for (int bin = 0; bin < ncells; ++bin) {
-					to[bin] = static_cast<Bin>(from[bin]);
-					inexact += (static_cast<double>(to[bin]) != static_cast<double>(from[bin]));
+			use = BinUse();
+			// page by page, an empty one has nothing to convert
+			const int pagebins = static_cast<int>(sysconf(_SC_PAGESIZE) / sizeof(Int_t));
+			for (int first = 0; first < ncells; first += pagebins) {
+				const int last = std::min(first + pagebins, ncells);
+				int any = 0;
+				for (int bin = first; bin < last; ++bin) {
+					any |= from[bin];
 				}
-			} else {
-				for (int bin = 0; bin < ncells; ++bin) {
-					const long long content = from[bin] + this->queue->GetCarry(from + bin);
-					to[bin] = static_cast<Bin>(content);
-					inexact += (static_cast<long long>(to[bin]) != content);
+				if (any != 0) {
+					use.usedbytes += (last - first) * sizeof(Int_t);
+				} else if (not carried) {
+					continue;
 				}
+				size_t inexact = 0;
+				if (not carried) [[likely]] {
+					// a simple loop that the compiler turns into vector instructions, there are billions of bins
+					for (int bin = first; bin < last; ++bin) {
+						to[bin] = static_cast<Bin>(from[bin]);
+						inexact += (static_cast<double>(to[bin]) != static_cast<double>(from[bin]));
+					}
+				} else {
+					for (int bin = first; bin < last; ++bin) {
+						const long long content = from[bin] + this->queue->GetCarry(from + bin);
+						to[bin] = static_cast<Bin>(content);
+						inexact += (static_cast<long long>(to[bin]) != content);
+					}
+				}
+				use.rounded += inexact;
 			}
-			rounded = inexact;
+			if (not this->mapped) {
+				use.usedbytes = static_cast<size_t>(ncells) * sizeof(Int_t);
+			}
 			return his;
 		}
 
@@ -282,6 +337,52 @@ namespace PLOTS {
 			throw std::runtime_error("Plot " + std::string(this->GetName()) + " keeps whole numbers but was given " + std::to_string(value) + ", add PLOTS::FractionalWeights to its RegisterPlot call");
 		}
 
+		/// whether a plot with these bins gets them from the operating system
+		static bool UseMap(int nbinsx, double xmin, double xmax, int nbinsy, double ymin, double ymax) {
+			if constexpr (ISINT) {
+				// without a range ROOT finds one from the first fills and resizes the plot
+				return nbinsx > 0 and nbinsy > 0 and xmin < xmax and ymin < ymax and not TH1::GetDefaultSumw2()
+				       and (nbinsx + 2.0) * (nbinsy + 2.0) * sizeof(Int_t) >= MINMAPBYTES;
+			}
+			return false;
+		}
+
+		size_t MapBytes() const {
+			return static_cast<size_t>(this->fN) * sizeof(*(this->fArray));
+		}
+
+		/// replaces the array that ROOT made for the single bin by one for the bins of the axes
+		void MapBins() {
+			const int ncells = (this->fXaxis.GetNbins() + 2) * (this->fYaxis.GetNbins() + 2);
+			const size_t bytes = static_cast<size_t>(ncells) * sizeof(*(this->fArray));
+			void* bins = mmap(nullptr, bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+			if (bins == MAP_FAILED) {
+				T::SetBinsLength(ncells); // ROOT's normal array
+				return;
+			}
+#ifdef MADV_NOHUGEPAGE
+			// Linux may use pages of 2 MB, then a single count takes that much
+			madvise(bins, bytes, MADV_NOHUGEPAGE);
+#endif
+			delete[] this->fArray;
+			this->fArray = static_cast<decltype(this->fArray)>(bins);
+			this->fN = ncells;
+			this->fNcells = ncells;
+			this->mapped = true;
+		}
+
+		/// ROOT is about to resize or delete the array, for that it has to be one that ROOT could have made
+		void GiveBinsToROOT() {
+			if (not this->mapped) {
+				return;
+			}
+			auto* bins = new std::remove_pointer_t<decltype(this->fArray)>[this->fN];
+			std::copy(this->fArray, this->fArray + this->fN, bins);
+			munmap(this->fArray, this->MapBytes());
+			this->fArray = bins;
+			this->mapped = false;
+		}
+
 		void ClearCarries() {
 			if constexpr (ISINT) {
 				this->queue->ClearCarries(this->fArray, this->fN);
@@ -289,6 +390,7 @@ namespace PLOTS {
 		}
 
 		std::shared_ptr<BinQueue> queue;
+		bool mapped = false; ///< the bins are from mmap
 	};
 }
 
