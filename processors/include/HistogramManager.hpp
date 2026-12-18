@@ -298,8 +298,8 @@ class PlotRegistry {
 		}
 
 		template<typename T>
-		void RegisterPlot(std::string name, std::string title, const HisHelper2D& h) {
-			this->RegisterPlot<T>(name, title, h.nbinsx, h.xlow, h.xhigh, h.nbinsy, h.ylow, h.yhigh);
+		void RegisterPlot(std::string name, std::string title, const HisHelper2D& h, PlotWeights weights = WholeWeights) {
+			this->RegisterPlot<T>(name, title, h.nbinsx, h.xlow, h.xhigh, h.nbinsy, h.ylow, h.yhigh, weights);
 		}
 
 		[[nodiscard]] TH2Poly* RegisterPlot(std::string name, std::string title) {
@@ -346,12 +346,13 @@ class PlotRegistry {
 			}
 		}
 
+		/// weights : add FractionalWeights if the plot gets weights that are not whole numbers, see LazyPlot.hpp
 		template<typename T>
-		void RegisterPlot(std::string name, std::string title, int nbinsx, double xmin, double xmax, int nbinsy, double ymin, double ymax) {
+		void RegisterPlot(std::string name, std::string title, int nbinsx, double xmin, double xmax, int nbinsy, double ymin, double ymax, PlotWeights weights = WholeWeights) {
 			static_assert(std::is_base_of<TH2, T>::value, "T must inherit from TH2");
 			if (not PlotExist(name)) {
 				// the histogram itself is made when it is first filled, see LazyPlot.hpp
-				this->Plots_2D[name].template Declare<T>(this->Queue, name, title, nbinsx, xmin, xmax, nbinsy, ymin, ymax);
+				this->Plots_2D[name].template Declare<T>(this->Queue, name, title, nbinsx, xmin, xmax, nbinsy, ymin, ymax, weights);
 				// this->console->debug("2D plots load factor : {}, bucket counts : {} after adding {}",this->Plots_2D.load_factor(),this->Plots_2D.bucket_count(),name);
 				this->PlotIDs.push_back(name);
 			} else {
@@ -764,7 +765,8 @@ class PlotRegistry {
 		/// A TH1F/TH2F bin is a 32 bit float: once it reaches 2^24 (16777216), adding 1 rounds back to the
 		/// same value, so every later unit fill of that bin is lost without any warning. This goes over all
 		/// float plots (in parallel, CheckThreads threads) and reports each bin that reached that point.
-		/// Plots that get there should be registered as TH1D/TH2D instead.
+		/// Plots that get there should be registered as TH1D/TH2D instead. 2D plots kept as integers during the scan do
+		/// not lose counts, WriteAllPlots warns if a TH2F has to round them.
 		void CheckFloatSaturation() {
 			constexpr float limit = 16777216.0f;
 			constexpr size_t maxlisted = 20;
@@ -874,23 +876,26 @@ class PlotRegistry {
 			size_t madebytes = 0;
 			std::vector<std::string_view> empty;
 			for (auto& name : this->PlotIDs) {
-				if (auto it = this->Plots_2D.find(name); it != this->Plots_2D.end()) {
-					auto& plot = it->second;
-					if (plot.Peek() == nullptr) {
-						// never filled: make it only for writing, so that it still is in the file
-						plot.Get();
-						Write(name);
-						plot.Release();
-						empty.push_back(name);
-						continue;
-					}
+				auto it = this->Plots_2D.find(name);
+				if (it == this->Plots_2D.end()) {
+					Write(name);
+					continue;
+				}
+				// one at a time, so that only one plot needs the memory of the type it is written as
+				auto& plot = it->second;
+				if (plot.Peek() != nullptr) {
 					++made;
 					madebytes += plot.BinBytes();
-					if (plot.Peek()->GetEntries() == 0.0) {
-						empty.push_back(name);
-					}
 				}
-				Write(name);
+				size_t rounded = 0;
+				auto his = plot.TakeForWriting(rounded);
+				if (his->GetEntries() == 0.0) {
+					empty.push_back(name);
+				}
+				if (rounded > 0) {
+					this->console->warn("{} has {} bin(s) above 2^24 that a {} only holds rounded, register it as TH2D to keep exact counts", name, rounded, plot.ClassName());
+				}
+				his->Write(0, 2, 0);
 			}
 			this->console->info("{} of {} 2D plots were allocated ({:.1f} GB), {} were never filled and are written empty (names in the debug log)", made, this->Plots_2D.size(), madebytes / (1024.0 * 1024.0 * 1024.0), empty.size());
 			for (const auto& name : empty) {
@@ -1049,8 +1054,6 @@ class PlotRegistry {
 			if (Plot1DExist(name)) {
 				// this->Plots_1D[name]->SetLineColor(GetCurrColor());
 				this->Plots_1D[name]->Write(0, 2, 0);
-			} else if (Plot2DExist(name)) {
-				this->Plots_2D[name].Get()->Write(0, 2, 0);
 			} else if (Plot2DPolyExist(name)) {
 				this->Plots_2DPoly[name]->Write(0, 2, 0);
 			} else {
