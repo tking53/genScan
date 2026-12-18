@@ -321,29 +321,29 @@ void ProcessorList::CacheRawPlots(PLOTS::PlotRegistry* HistogramManager) {
 	this->RawPlots.Event_Delta = HistogramManager->GetPlot<TH1*>("Event_Delta");
 	this->RawPlots.Event_Spacing = HistogramManager->GetPlot<TH1*>("Event_Spacing");
 	this->RawPlots.History_Width = HistogramManager->GetPlot<TH1*>("History_Width");
-	this->RawPlots.Event_Scale = HistogramManager->GetPlot<TH2*>("Event_Scale");
-	this->RawPlots.Raw = HistogramManager->GetPlot<TH2*>("Raw");
-	this->RawPlots.InternalRaw = HistogramManager->GetPlot<TH2*>("InternalRaw");
-	this->RawPlots.IntegralRaw = HistogramManager->GetPlot<TH2*>("IntegralRaw");
-	this->RawPlots.Scalar = HistogramManager->GetPlot<TH2*>("Scalar");
-	this->RawPlots.Scalar_M = HistogramManager->GetPlot<TH2*>("Scalar_M");
-	this->RawPlots.Scalar_5M = HistogramManager->GetPlot<TH2*>("Scalar_5M");
-	this->RawPlots.Cal = HistogramManager->GetPlot<TH2*>("Cal");
-	this->RawPlots.InternalCal = HistogramManager->GetPlot<TH2*>("InternalCal");
-	this->RawPlots.IntegralCal = HistogramManager->GetPlot<TH2*>("IntegralCal");
-	this->RawPlots.Event_Mult = HistogramManager->GetPlot<TH2*>("Event_Mult");
-	this->RawPlots.Event_TDiff = HistogramManager->GetPlot<TH2*>("Event_TDiff");
-	this->RawPlots.Trace_Size = HistogramManager->GetPlot<TH2*>("Trace_Size");
-	this->RawPlots.Total_Rate = HistogramManager->GetPlot<TH2*>("Total_Rate");
-	this->RawPlots.Total_Rate_M = HistogramManager->GetPlot<TH2*>("Total_Rate_M");
-	this->RawPlots.Total_Rate_5M = HistogramManager->GetPlot<TH2*>("Total_Rate_5M");
-	this->RawPlots.Total_Pileup = HistogramManager->GetPlot<TH2*>("Total_Pileup");
-	this->RawPlots.Total_Saturate = HistogramManager->GetPlot<TH2*>("Total_Saturate");
-	this->RawPlots.Total_Hits = HistogramManager->GetPlot<TH2*>("Total_Hits");
-	this->RawPlots.Channel_Hits = HistogramManager->GetPlot<TH2*>("Channel_Hits");
+	this->RawPlots.Event_Scale = HistogramManager->GetLazyPlot("Event_Scale");
+	this->RawPlots.Raw = HistogramManager->GetLazyPlot("Raw");
+	this->RawPlots.InternalRaw = HistogramManager->GetLazyPlot("InternalRaw");
+	this->RawPlots.IntegralRaw = HistogramManager->GetLazyPlot("IntegralRaw");
+	this->RawPlots.Scalar = HistogramManager->GetLazyPlot("Scalar");
+	this->RawPlots.Scalar_M = HistogramManager->GetLazyPlot("Scalar_M");
+	this->RawPlots.Scalar_5M = HistogramManager->GetLazyPlot("Scalar_5M");
+	this->RawPlots.Cal = HistogramManager->GetLazyPlot("Cal");
+	this->RawPlots.InternalCal = HistogramManager->GetLazyPlot("InternalCal");
+	this->RawPlots.IntegralCal = HistogramManager->GetLazyPlot("IntegralCal");
+	this->RawPlots.Event_Mult = HistogramManager->GetLazyPlot("Event_Mult");
+	this->RawPlots.Event_TDiff = HistogramManager->GetLazyPlot("Event_TDiff");
+	this->RawPlots.Trace_Size = HistogramManager->GetLazyPlot("Trace_Size");
+	this->RawPlots.Total_Rate = HistogramManager->GetLazyPlot("Total_Rate");
+	this->RawPlots.Total_Rate_M = HistogramManager->GetLazyPlot("Total_Rate_M");
+	this->RawPlots.Total_Rate_5M = HistogramManager->GetLazyPlot("Total_Rate_5M");
+	this->RawPlots.Total_Pileup = HistogramManager->GetLazyPlot("Total_Pileup");
+	this->RawPlots.Total_Saturate = HistogramManager->GetLazyPlot("Total_Saturate");
+	this->RawPlots.Total_Hits = HistogramManager->GetLazyPlot("Total_Hits");
+	this->RawPlots.Channel_Hits = HistogramManager->GetLazyPlot("Channel_Hits");
 	this->RawPlots.QDCs.clear();
 	for (const auto& name : this->QDCHisNames) {
-		this->RawPlots.QDCs.push_back(HistogramManager->GetPlot<TH2*>(name));
+		this->RawPlots.QDCs.push_back(HistogramManager->GetLazyPlot(name));
 	}
 	this->RawPlotsCached = true;
 }
@@ -380,7 +380,7 @@ void ProcessorList::ProcessRaw(EventHistoryManager* History, PLOTS::PlotRegistry
 
 	HistogramManager->Fill(this->RawPlots.Event_Size, evtsize);
 	HistogramManager->Fill(this->RawPlots.Event_Width, deltats);
-	HistogramManager->Fill(this->RawPlots.Event_Scale, deltats, evtsize);
+	HistogramManager->Fill(this->RawPlots.Event_Scale->Get(), deltats, evtsize);
 	HistogramManager->Fill(this->RawPlots.Event_Delta, historydelta);
 	HistogramManager->Fill(this->RawPlots.Event_Spacing, historyspacing);
 	HistogramManager->Fill(this->RawPlots.History_Width, historyts * 1.0e-3);
@@ -433,41 +433,41 @@ void ProcessorList::ProcessRaw(EventHistoryManager* History, PLOTS::PlotRegistry
 		int rate_5m_y = scalartime_5m / scalarsize;
 		int rate_5m_x = static_cast<int>(scalartime_5m) % scalarsize;
 
-		Raw->Fill(evt.GetRawEnergyWRandom(), gChanID);
-		InternalRaw->Fill(evt.GetInternalFilterRaw(), gChanID);
-		IntegralRaw->Fill(evt.GetInternalIntegralRaw(), gChanID);
+		Raw->Get()->Fill(evt.GetRawEnergyWRandom(), gChanID);
+		InternalRaw->Get()->Fill(evt.GetInternalFilterRaw(), gChanID);
+		IntegralRaw->Get()->Fill(evt.GetInternalIntegralRaw(), gChanID);
 
-		Scalar->Fill(scalartime, gChanID);
-		Scalar_M->Fill(scalartime_m, gChanID);
-		Scalar_5M->Fill(scalartime_5m, gChanID);
+		Scalar->Get()->Fill(scalartime, gChanID);
+		Scalar_M->Get()->Fill(scalartime_m, gChanID);
+		Scalar_5M->Get()->Fill(scalartime_5m, gChanID);
 
-		Event_TDiff->Fill(gChanID, evt.GetTimeStamp() - RawEvents.front().GetTimeStamp());
+		Event_TDiff->Get()->Fill(gChanID, evt.GetTimeStamp() - RawEvents.front().GetTimeStamp());
 
-		Cal->Fill(evt.GetEnergy(), gChanID);
-		InternalCal->Fill(evt.GetInternalFilterEnergy(), gChanID);
-		IntegralCal->Fill(evt.GetInternalIntegralEnergy(), gChanID);
+		Cal->Get()->Fill(evt.GetEnergy(), gChanID);
+		InternalCal->Get()->Fill(evt.GetInternalFilterEnergy(), gChanID);
+		IntegralCal->Get()->Fill(evt.GetInternalIntegralEnergy(), gChanID);
 
-		Event_Mult->Fill(gChanID, evtsize);
+		Event_Mult->Get()->Fill(gChanID, evtsize);
 
-		Trace_Size->Fill(gChanID, evt.GetRawTrace().size());
+		Trace_Size->Get()->Fill(gChanID, evt.GetRawTrace().size());
 
-		Total_Rate->Fill(rate_x, rate_y);
-		Total_Rate_M->Fill(rate_m_x, rate_m_y);
-		Total_Rate_5M->Fill(rate_5m_x, rate_5m_y);
+		Total_Rate->Get()->Fill(rate_x, rate_y);
+		Total_Rate_M->Get()->Fill(rate_m_x, rate_m_y);
+		Total_Rate_5M->Get()->Fill(rate_5m_x, rate_5m_y);
 
 		if (evt.GetPileup()) {
-			Total_Pileup->Fill(gBoardID, evt.GetChannel());
+			Total_Pileup->Get()->Fill(gBoardID, evt.GetChannel());
 		}
 
 		if (evt.GetSaturation()) {
-			Total_Saturate->Fill(gBoardID, evt.GetChannel());
+			Total_Saturate->Get()->Fill(gBoardID, evt.GetChannel());
 		}
 
-		Total_Hits->Fill(gBoardID, evt.GetChannel());
+		Total_Hits->Get()->Fill(gBoardID, evt.GetChannel());
 
 		const auto& qdcs = evt.GetRawQDCSums();
 		for (size_t ii = 0; ii < qdcs.size(); ++ii) {
-			QDCs[ii]->Fill(qdcs[ii], gChanID);
+			QDCs[ii]->Get()->Fill(qdcs[ii], gChanID);
 		}
 	}
 
@@ -476,7 +476,7 @@ void ProcessorList::ProcessRaw(EventHistoryManager* History, PLOTS::PlotRegistry
 	// one ROOT fill per channel in the map per event)
 	auto Channel_Hits = this->RawPlots.Channel_Hits;
 	for (const auto& gcid : this->HitChannels) {
-		Channel_Hits->Fill(gcid, this->Hits[gcid]);
+		Channel_Hits->Get()->Fill(gcid, this->Hits[gcid]);
 		++(this->EventsWithHits[gcid]);
 	}
 	++(this->RawEventCount);

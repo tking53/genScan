@@ -10,6 +10,8 @@
 #include "TAxis.h"
 #include "TArrayD.h"
 
+#include "LazyPlot.hpp"
+
 namespace PLOTS {
 	/// Unit weight fills of one histogram that repeat the same point over and over, e.g. a crystal energy of 0 for
 	/// every event in which the crystal did not fire. Instead of one ROOT fill per event, consecutive fills of the same
@@ -27,13 +29,16 @@ namespace PLOTS {
 	class RepeatedFills {
 	public:
 		RepeatedFills(TH1* h, size_t npoints)
-			: his(h)
-			, is2d(h->GetDimension() == 2)
+			: is2d(h->GetDimension() == 2)
 			, points(npoints) {
-			// a histogram with a fill buffer or axes that grow is always filled one by one
-			this->bulk = (h->GetBuffer() == nullptr) and not h->GetXaxis()->CanExtend()
-			             and not(this->is2d and h->GetYaxis()->CanExtend());
+			this->SetHistogram(h);
 		}
+
+		/// for a 2D plot that may not be made yet, that happens when the first counted fills are applied
+		RepeatedFills(LazyPlot2D* p, size_t npoints)
+			: lazy(p)
+			, is2d(true)
+			, points(npoints) {}
 
 		/// make room for at least npoints different points
 		void Resize(size_t npoints) {
@@ -85,10 +90,6 @@ namespace PLOTS {
 			this->pendingentries = 0.0;
 		}
 
-		TH1* GetHistogram() const {
-			return this->his;
-		}
-
 	private:
 		static constexpr int NSTAT = 7;
 
@@ -99,13 +100,23 @@ namespace PLOTS {
 		};
 
 		[[noreturn]] void BadIndex() const {
-			throw std::runtime_error(std::string("RepeatedFills index out of range for ") + this->his->GetName());
+			throw std::runtime_error("RepeatedFills index out of range for " + (this->lazy != nullptr ? this->lazy->GetName() : std::string(this->his->GetName())));
+		}
+
+		void SetHistogram(TH1* h) {
+			this->his = h;
+			// a histogram with a fill buffer or axes that grow is always filled one by one
+			this->bulk = (h->GetBuffer() == nullptr) and not h->GetXaxis()->CanExtend()
+			             and not(this->is2d and h->GetYaxis()->CanExtend());
 		}
 
 		/// apply the counted fills of one point
 		void Flush(Point& p) {
 			if (p.count == 0) {
 				return;
+			}
+			if (this->his == nullptr) [[unlikely]] {
+				this->SetHistogram(this->lazy->Get());
 			}
 			if (p.count == 1 or not this->bulk or not this->FillN(p.x, p.y, static_cast<double>(p.count))) {
 				for (unsigned long long ii = 0; ii < p.count; ++ii) {
@@ -152,9 +163,10 @@ namespace PLOTS {
 			return true;
 		}
 
-		TH1* his;
+		TH1* his = nullptr;         ///< nullptr until the first fills of a LazyPlot2D are applied
+		LazyPlot2D* lazy = nullptr; ///< only set for 2D plots
 		bool is2d;
-		bool bulk;
+		bool bulk = false;
 		std::vector<Point> points;
 		double pendingentries = 0.0;
 		double pendingstats[NSTAT] = {0.0};

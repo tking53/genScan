@@ -50,6 +50,7 @@
 #include "TROOT.h"
 #include "TColor.h"
 
+#include "LazyPlot.hpp"
 #include "QueuedBins.hpp"
 #include "RepeatedFills.hpp"
 
@@ -212,8 +213,13 @@ class PlotRegistry {
 				std::string hisname(request);
 				if (Plot1DExist(hisname)) {
 					answer.WriteObject(this->Plots_1D[hisname]);
-				} else if (Plot2DExist(hisname)) {
-					answer.WriteObject(this->Plots_2D[hisname]);
+				} else if (auto it = this->Plots_2D.find(hisname); it != this->Plots_2D.end()) {
+					if (TH2* his = it->second.Peek(); his != nullptr) {
+						answer.WriteObject(his);
+					} else {
+						// nothing filled yet. Only the scanning thread may make the plot itself, so send an empty copy
+						answer.WriteObject(it->second.MakeDetached().get());
+					}
 				} else {
 					Error("SpyServ::HandleSocket", "unexpected message");
 				}
@@ -344,19 +350,8 @@ class PlotRegistry {
 		void RegisterPlot(std::string name, std::string title, int nbinsx, double xmin, double xmax, int nbinsy, double ymin, double ymax) {
 			static_assert(std::is_base_of<TH2, T>::value, "T must inherit from TH2");
 			if (not PlotExist(name)) {
-				if constexpr (std::is_same<T, TH2F>::value or std::is_same<T, TH2D>::value) {
-					// still a TH2F/TH2D for everyone else, see QueuedBins.hpp
-					this->Plots_2D[name] = new QueuedPlot<T>(this->Queue, name.c_str(), title.c_str(), nbinsx, xmin, xmax, nbinsy, ymin, ymax);
-				} else {
-					this->Plots_2D[name] = new T(name.c_str(), title.c_str(), nbinsx, xmin, xmax, nbinsy, ymin, ymax);
-				}
-				this->Plots_2D[name]->GetXaxis()->SetTitleSize(0.04);
-				this->Plots_2D[name]->GetXaxis()->SetLabelSize(0.04);
-				this->Plots_2D[name]->GetXaxis()->CenterTitle(true);
-				this->Plots_2D[name]->GetYaxis()->SetTitleSize(0.04);
-				this->Plots_2D[name]->GetYaxis()->SetTitleOffset(1.375);
-				this->Plots_2D[name]->GetYaxis()->SetLabelSize(0.04);
-				this->Plots_2D[name]->GetYaxis()->CenterTitle(true);
+				// the histogram itself is made when it is first filled, see LazyPlot.hpp
+				this->Plots_2D[name].template Declare<T>(this->Queue, name, title, nbinsx, xmin, xmax, nbinsy, ymin, ymax);
 				// this->console->debug("2D plots load factor : {}, bucket counts : {} after adding {}",this->Plots_2D.load_factor(),this->Plots_2D.bucket_count(),name);
 				this->PlotIDs.push_back(name);
 			} else {
@@ -383,10 +378,22 @@ class PlotRegistry {
 					this->console->error("{}", mess);
 					throw mess;
 				}
-				return it->second;
+				return it->second.Get();
 			} else {
 				static_assert(sizeof(T) == 0, "Unsupported type");
 			}
+		}
+
+		/// a 2D plot by name without making it yet, for code that keeps the pointer but may never fill the plot.
+		/// Fill it with p->Get()->Fill(x, y)
+		LazyPlot2D* GetLazyPlot(PlotName name) {
+			auto it = Plots_2D.find(name);
+			if (it == Plots_2D.end()) {
+				std::string mess = "2D Plot : " + std::string(name) + " does not exist";
+				this->console->error("{}", mess);
+				throw mess;
+			}
+			return &(it->second);
 		}
 
 		bool PlotExist(PlotName name) {
@@ -530,7 +537,7 @@ class PlotRegistry {
 			auto test = this->Plots_2D.find(name);
 			if (test != this->Plots_2D.end()) {
 				++(this->FillCounter2D);
-				test->second->Fill(xval, yval);
+				test->second.Get()->Fill(xval, yval);
 			} else {
 				std::string mess = "Plot : " + std::string(name) + " does not exist as a 2D plot";
 				this->console->error("{}", mess);
@@ -553,7 +560,7 @@ class PlotRegistry {
 			auto test = this->Plots_2D.find(name);
 			if (test != this->Plots_2D.end()) {
 				++(this->FillCounter2D);
-				test->second->Fill(xval, yval, weight);
+				test->second.Get()->Fill(xval, yval, weight);
 			} else {
 				std::string mess = "Plot : " + std::string(name) + " does not exist as a 2D plot";
 				this->console->error("{}", mess);
@@ -576,7 +583,7 @@ class PlotRegistry {
 			auto test = this->Plots_2D.find(name);
 			if (test != this->Plots_2D.end()) {
 				++(this->FillCounter2D);
-				test->second->FillN(n, xval, yval, weight, stride);
+				test->second.Get()->FillN(n, xval, yval, weight, stride);
 			} else {
 				std::string mess = "Plot : " + std::string(name) + " does not exist as a 2D plot";
 				this->console->error("{}", mess);
@@ -598,12 +605,12 @@ class PlotRegistry {
 		void IncrementBin(PlotName name, int binx, int biny, int count, bool calcerr) {
 			auto test = this->Plots_2D.find(name);
 			if (test != this->Plots_2D.end()) {
-				auto currcount = test->second->GetBinContent(binx, biny) + count;
-				test->second->SetBinContent(binx, biny, currcount);
+				auto currcount = test->second.Get()->GetBinContent(binx, biny) + count;
+				test->second.Get()->SetBinContent(binx, biny, currcount);
 				if (not calcerr) {
-					test->second->SetBinError(binx, biny, 0.0);
+					test->second.Get()->SetBinError(binx, biny, 0.0);
 				} else {
-					test->second->SetBinError(binx, biny, std::sqrt(currcount));
+					test->second.Get()->SetBinError(binx, biny, std::sqrt(currcount));
 				}
 			} else {
 				std::string mess = "Plot : " + std::string(name) + " does not exist as a 2D plot";
@@ -631,11 +638,11 @@ class PlotRegistry {
 		void SetBin(PlotName name, int binx, int biny, int count, bool calcerr) {
 			auto test = this->Plots_2D.find(name);
 			if (test != this->Plots_2D.end()) {
-				test->second->SetBinContent(binx, biny, count);
+				test->second.Get()->SetBinContent(binx, biny, count);
 				if (not calcerr) {
-					test->second->SetBinError(binx, biny, 0.0);
+					test->second.Get()->SetBinError(binx, biny, 0.0);
 				} else {
-					test->second->SetBinError(binx, biny, std::sqrt(count));
+					test->second.Get()->SetBinError(binx, biny, std::sqrt(count));
 				}
 			} else {
 				std::string mess = "Plot : " + std::string(name) + " does not exist as a 2D plot";
@@ -666,17 +673,15 @@ class PlotRegistry {
 		RepeatedFills* GetRepeated(PlotName name, size_t npoints = 1) {
 			auto it = this->Repeated.find(name);
 			if (it == this->Repeated.end()) {
-				TH1* his = nullptr;
-				if (Plot1DExist(name)) {
-					his = this->Plots_1D.find(name)->second;
-				} else if (Plot2DExist(name)) {
-					his = this->Plots_2D.find(name)->second;
+				if (auto it1 = this->Plots_1D.find(name); it1 != this->Plots_1D.end()) {
+					it = this->Repeated.emplace(std::string(name), RepeatedFills(it1->second, npoints)).first;
+				} else if (auto it2 = this->Plots_2D.find(name); it2 != this->Plots_2D.end()) {
+					it = this->Repeated.emplace(std::string(name), RepeatedFills(&(it2->second), npoints)).first;
 				} else {
 					std::string mess = "Plot : " + std::string(name) + " does not exist as a 1D or 2D plot";
 					this->console->error("{}", mess);
 					throw mess;
 				}
-				it = this->Repeated.emplace(std::string(name), RepeatedFills(his, npoints)).first;
 			} else {
 				it->second.Resize(npoints);
 			}
@@ -771,7 +776,7 @@ class PlotRegistry {
 				if (auto it = this->Plots_1D.find(name); it != this->Plots_1D.end()) {
 					his = it->second;
 				} else if (auto it2 = this->Plots_2D.find(name); it2 != this->Plots_2D.end()) {
-					his = it2->second;
+					his = it2->second.Peek(); // nullptr if it was never filled
 				}
 				if (his != nullptr and dynamic_cast<const TArrayF*>(his) != nullptr) {
 					plots.push_back(his);
@@ -865,8 +870,31 @@ class PlotRegistry {
 			this->CheckFloatSaturation();
 			boost::sort::spreadsort::string_sort(this->PlotIDs.begin(), this->PlotIDs.end());
 			// std::sort(this->PlotIDs.begin(),this->PlotIDs.end());
+			size_t made = 0;
+			size_t madebytes = 0;
+			std::vector<std::string_view> empty;
 			for (auto& name : this->PlotIDs) {
+				if (auto it = this->Plots_2D.find(name); it != this->Plots_2D.end()) {
+					auto& plot = it->second;
+					if (plot.Peek() == nullptr) {
+						// never filled: make it only for writing, so that it still is in the file
+						plot.Get();
+						Write(name);
+						plot.Release();
+						empty.push_back(name);
+						continue;
+					}
+					++made;
+					madebytes += plot.BinBytes();
+					if (plot.Peek()->GetEntries() == 0.0) {
+						empty.push_back(name);
+					}
+				}
 				Write(name);
+			}
+			this->console->info("{} of {} 2D plots were allocated ({:.1f} GB), {} were never filled and are written empty (names in the debug log)", made, this->Plots_2D.size(), madebytes / (1024.0 * 1024.0 * 1024.0), empty.size());
+			for (const auto& name : empty) {
+				this->console->debug("Never filled, written empty : {}", name);
 			}
 		}
 
@@ -878,21 +906,26 @@ class PlotRegistry {
 			constexpr double MB = 1024.0 * 1024.0;
 			constexpr size_t maxlisted = 10;
 
-			std::vector<std::pair<size_t, const TH1*>> sizes;
+			struct PlotSize {
+				size_t bytes;
+				std::string_view name;
+				const char* classname;
+				int nbinsx;
+				int nbinsy; // 0 for a 1D plot
+			};
+			std::vector<PlotSize> sizes;
 			size_t total = 0;
 			for (const auto& name : this->PlotIDs) {
-				const TH1* his = nullptr;
 				if (auto it = this->Plots_1D.find(name); it != this->Plots_1D.end()) {
-					his = it->second;
+					const TH1* his = it->second;
+					sizes.push_back({PlotBinBytes(his), name, his->ClassName(), his->GetNbinsX(), 0});
 				} else if (auto it2 = this->Plots_2D.find(name); it2 != this->Plots_2D.end()) {
-					his = it2->second;
-				}
-				if (his == nullptr) {
+					const auto& plot = it2->second;
+					sizes.push_back({plot.BinBytes(), name, plot.ClassName(), plot.GetNbinsX(), plot.GetNbinsY()});
+				} else {
 					continue;
 				}
-				const size_t bytes = PlotBinBytes(his);
-				total += bytes;
-				sizes.emplace_back(bytes, his);
+				total += sizes.back().bytes;
 			}
 
 			const long pages = sysconf(_SC_PHYS_PAGES);
@@ -907,17 +940,14 @@ class PlotRegistry {
 
 			// largest first, plots of the same size in name order so the list is the same every run
 			std::sort(sizes.begin(), sizes.end(), [](const auto& a, const auto& b) {
-				if (a.first != b.first) {
-					return a.first > b.first;
-				}
-				return std::string_view(a.second->GetName()) < std::string_view(b.second->GetName());
+				return (a.bytes != b.bytes) ? (a.bytes > b.bytes) : (a.name < b.name);
 			});
 			for (size_t ii = 0; ii < std::min(sizes.size(), maxlisted); ++ii) {
-				const TH1* his = sizes[ii].second;
-				if (his->GetDimension() == 2) {
-					this->console->debug("Plot memory {:8.1f} MB : {} ({}, {} x {} bins)", sizes[ii].first / MB, his->GetName(), his->ClassName(), his->GetNbinsX(), his->GetNbinsY());
+				const auto& p = sizes[ii];
+				if (p.nbinsy > 0) {
+					this->console->debug("Plot memory {:8.1f} MB : {} ({}, {} x {} bins)", p.bytes / MB, p.name, p.classname, p.nbinsx, p.nbinsy);
 				} else {
-					this->console->debug("Plot memory {:8.1f} MB : {} ({}, {} bins)", sizes[ii].first / MB, his->GetName(), his->ClassName(), his->GetNbinsX());
+					this->console->debug("Plot memory {:8.1f} MB : {} ({}, {} bins)", p.bytes / MB, p.name, p.classname, p.nbinsx);
 				}
 			}
 		}
@@ -925,6 +955,7 @@ class PlotRegistry {
 		void WriteInfo() {
 			std::ofstream output(this->outputprefix + ".list");
 			output << "name \t title \t nbinsx \t xmin \t xmax \t nbinsy \t ymin \t ymax" << std::endl;
+			TH1C titles;
 			for (auto& name : PlotIDs) {
 				output << name << '\t';
 				if (Plot1DExist(name)) {
@@ -932,14 +963,17 @@ class PlotRegistry {
 					       << this->Plots_1D[name]->GetNbinsX() << '\t'
 					       << this->Plots_1D[name]->GetXaxis()->GetXmin() << '\t'
 					       << this->Plots_1D[name]->GetXaxis()->GetXmax() << std::endl;
-				} else if (Plot2DExist(name)) {
-					output << this->Plots_2D[name]->GetTitle() << '\t'
-					       << this->Plots_2D[name]->GetNbinsX() << '\t'
-					       << this->Plots_2D[name]->GetXaxis()->GetXmin() << '\t'
-					       << this->Plots_2D[name]->GetXaxis()->GetXmax() << '\t'
-					       << this->Plots_2D[name]->GetNbinsY() << '\t'
-					       << this->Plots_2D[name]->GetYaxis()->GetXmin() << '\t'
-					       << this->Plots_2D[name]->GetYaxis()->GetXmax() << std::endl;
+				} else if (auto it = this->Plots_2D.find(name); it != this->Plots_2D.end()) {
+					const auto& plot = it->second;
+					// ROOT splits the axis titles off the title
+					titles.SetTitle(plot.GetTitle().c_str());
+					output << titles.GetTitle() << '\t'
+					       << plot.GetNbinsX() << '\t'
+					       << plot.GetXmin() << '\t'
+					       << plot.GetXmax() << '\t'
+					       << plot.GetNbinsY() << '\t'
+					       << plot.GetYmin() << '\t'
+					       << plot.GetYmax() << std::endl;
 				} else {
 					output << this->Plots_2DPoly[name]->GetTitle() << std::endl;
 				}
@@ -1018,7 +1052,7 @@ class PlotRegistry {
 				// this->Plots_1D[name]->SetLineColor(GetCurrColor());
 				this->Plots_1D[name]->Write(0, 2, 0);
 			} else if (Plot2DExist(name)) {
-				this->Plots_2D[name]->Write(0, 2, 0);
+				this->Plots_2D[name].Get()->Write(0, 2, 0);
 			} else if (Plot2DPolyExist(name)) {
 				this->Plots_2DPoly[name]->Write(0, 2, 0);
 			} else {
@@ -1048,7 +1082,7 @@ class PlotRegistry {
 
 		std::vector<std::string> PlotIDs;
 		NameMap<TH1*> Plots_1D;
-		NameMap<TH2*> Plots_2D;
+		NameMap<LazyPlot2D> Plots_2D;
 		NameMap<TH2Poly*> Plots_2DPoly;
 		NameMap<RepeatedFills> Repeated;
 		/// fills of the 2D plots that wait for their bin to be loaded, see QueuedBins.hpp
