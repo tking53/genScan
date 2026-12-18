@@ -4,11 +4,35 @@
 #include "HistogramManager.hpp"
 #include <TTree.h>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <stdexcept>
 #include <string>
 #include <vector>
+
+// names of the per-crystal center position plots, the hashes are worked out when compiling
+// so the event loop doesn't build and hash a new string for each fill
+namespace {
+	constexpr std::array<PLOTS::PlotName, 6> MTAS_326X_F = {
+		"MTAS_3260_F", "MTAS_3261_F", "MTAS_3262_F", "MTAS_3263_F", "MTAS_3264_F", "MTAS_3265_F"};
+	constexpr std::array<PLOTS::PlotName, 6> MTAS_326X_B = {
+		"MTAS_3260_B", "MTAS_3261_B", "MTAS_3262_B", "MTAS_3263_B", "MTAS_3264_B", "MTAS_3265_B"};
+	constexpr std::array<PLOTS::PlotName, 6> MTAS_326X = {
+		"MTAS_3260", "MTAS_3261", "MTAS_3262", "MTAS_3263", "MTAS_3264", "MTAS_3265"};
+	constexpr std::array<PLOTS::PlotName, 6> MTAS_336X_F = {
+		"MTAS_3360_F", "MTAS_3361_F", "MTAS_3362_F", "MTAS_3363_F", "MTAS_3364_F", "MTAS_3365_F"};
+	constexpr std::array<PLOTS::PlotName, 6> MTAS_336X_B = {
+		"MTAS_3360_B", "MTAS_3361_B", "MTAS_3362_B", "MTAS_3363_B", "MTAS_3364_B", "MTAS_3365_B"};
+	constexpr std::array<PLOTS::PlotName, 6> MTAS_336X = {
+		"MTAS_3360", "MTAS_3361", "MTAS_3362", "MTAS_3363", "MTAS_3364", "MTAS_3365"};
+	constexpr std::array<PLOTS::PlotName, 6> MTAS_316X_F = {
+		"MTAS_3160_F", "MTAS_3161_F", "MTAS_3162_F", "MTAS_3163_F", "MTAS_3164_F", "MTAS_3165_F"};
+	constexpr std::array<PLOTS::PlotName, 6> MTAS_316X_B = {
+		"MTAS_3160_B", "MTAS_3161_B", "MTAS_3162_B", "MTAS_3163_B", "MTAS_3164_B", "MTAS_3165_B"};
+	constexpr std::array<PLOTS::PlotName, 6> MTAS_316X = {
+		"MTAS_3160", "MTAS_3161", "MTAS_3162", "MTAS_3163", "MTAS_3164", "MTAS_3165"};
+} // namespace
 
 MtasProcessor::MtasProcessor(const std::string& log)
 	: Processor(log, "MtasProcessor", {"mtas"}) {
@@ -801,16 +825,11 @@ MtasProcessor::MtasProcessor(const std::string& log)
 		auto MTAS_3255 = hismanager->GetRepeated("MTAS_3255", 1);
 		auto MTAS_32558 = hismanager->GetRepeated("MTAS_32558", 1);
 		for (int ii = 0; ii < 6; ++ii) {
-			std::string id = std::to_string(ii);
+			hismanager->RepeatedFill(MTAS_326X_F[ii], this->Position[ii], this->RawCenter[2 * ii]);
 
-			std::string name = "MTAS_326" + id + "_F";
-			hismanager->RepeatedFill(name, this->Position[ii], this->RawCenter[2 * ii]);
+			hismanager->RepeatedFill(MTAS_326X_B[ii], this->Position[ii], this->RawCenter[2 * ii + 1]);
 
-			name = "MTAS_326" + id + "_B";
-			hismanager->RepeatedFill(name, this->Position[ii], this->RawCenter[2 * ii + 1]);
-
-			name = "MTAS_326" + id;
-			hismanager->RepeatedFill(name, this->Position[ii], (this->RawCenter[2 * ii] + this->RawCenter[2 * ii + 1]) / 2.0);
+			hismanager->RepeatedFill(MTAS_326X[ii], this->Position[ii], (this->RawCenter[2 * ii] + this->RawCenter[2 * ii + 1]) / 2.0);
 
 			MTAS_3215->Fill(ii, this->CrystalEnergy[ii]);
 			MTAS_3225->Fill(ii, this->CrystalEnergy[ii + 6]);
@@ -1899,16 +1918,11 @@ void MtasProcessor::FillBetaPlots(PLOTS::PlotRegistry* hismanager) {
 		auto MTAS_3355 = hismanager->GetRepeated("MTAS_3355", 1);
 		auto MTAS_33558 = hismanager->GetRepeated("MTAS_33558", 1);
 		for (int ii = 0; ii < 6; ++ii) {
-			std::string id = std::to_string(ii);
+			hismanager->RepeatedFill(MTAS_336X_F[ii], this->Position[ii], this->RawCenter[2 * ii]);
 
-			std::string name = "MTAS_336" + id + "_F";
-			hismanager->RepeatedFill(name, this->Position[ii], this->RawCenter[2 * ii]);
+			hismanager->RepeatedFill(MTAS_336X_B[ii], this->Position[ii], this->RawCenter[2 * ii + 1]);
 
-			name = "MTAS_336" + id + "_B";
-			hismanager->RepeatedFill(name, this->Position[ii], this->RawCenter[2 * ii + 1]);
-
-			name = "MTAS_336" + id;
-			hismanager->RepeatedFill(name, this->Position[ii], (this->RawCenter[2 * ii] + this->RawCenter[2 * ii + 1]) / 2.0);
+			hismanager->RepeatedFill(MTAS_336X[ii], this->Position[ii], (this->RawCenter[2 * ii] + this->RawCenter[2 * ii + 1]) / 2.0);
 
 			MTAS_3315->Fill(ii, this->CrystalEnergy[ii]);
 			MTAS_3325->Fill(ii, this->CrystalEnergy[ii + 6]);
@@ -2192,16 +2206,11 @@ void MtasProcessor::FillNonBetaPlots(PLOTS::PlotRegistry* hismanager) {
 		auto MTAS_3155 = hismanager->GetRepeated("MTAS_3155", 1);
 		auto MTAS_31558 = hismanager->GetRepeated("MTAS_31558", 1);
 		for (int ii = 0; ii < 6; ++ii) {
-			std::string id = std::to_string(ii);
+			hismanager->RepeatedFill(MTAS_316X_F[ii], this->Position[ii], this->RawCenter[2 * ii]);
 
-			std::string name = "MTAS_316" + id + "_F";
-			hismanager->RepeatedFill(name, this->Position[ii], this->RawCenter[2 * ii]);
+			hismanager->RepeatedFill(MTAS_316X_B[ii], this->Position[ii], this->RawCenter[2 * ii + 1]);
 
-			name = "MTAS_316" + id + "_B";
-			hismanager->RepeatedFill(name, this->Position[ii], this->RawCenter[2 * ii + 1]);
-
-			name = "MTAS_316" + id;
-			hismanager->RepeatedFill(name, this->Position[ii], (this->RawCenter[2 * ii] + this->RawCenter[2 * ii + 1]) / 2.0);
+			hismanager->RepeatedFill(MTAS_316X[ii], this->Position[ii], (this->RawCenter[2 * ii] + this->RawCenter[2 * ii + 1]) / 2.0);
 
 			MTAS_3115->Fill(ii, this->CrystalEnergy[ii]);
 			MTAS_3125->Fill(ii, this->CrystalEnergy[ii + 6]);
