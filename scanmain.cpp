@@ -70,6 +70,7 @@ int main(int argc, char* argv[]) {
 	int limit;
 	long long seed;
 	int checkthreads;
+	int compression;
 	int reportinterval;
 	std::string dataformat;
 	std::string searchpath;
@@ -113,6 +114,17 @@ int main(int argc, char* argv[]) {
 				"threads used to check float (TH1F/TH2F) histograms for bins that stopped counting at 2^24 before writing, less than 1 uses half the hardware threads")
 		("report_interval", boost::program_options::value<int>(&reportinterval)->default_value(60),
 				"seconds between progress reports (total events and events/s), less than 1 disables them")
+		("compression", boost::program_options::value<int>(&compression)->default_value(501),
+				"ROOT compression of the output file,\n"
+				"100 x algorithm + level, level 1 is\n"
+				"fastest and 9 smallest:\n"
+				"  0    none, very large files\n"
+				"  101  zlib, any ROOT can read it\n"
+				"  207  LZMA, smallest, very slow\n"
+				"  404  LZ4, needs ROOT 6.12+ to read\n"
+				"  501  ZSTD, fast and small,\n"
+				"       needs ROOT 6.20+ to read\n"
+				"  505  ZSTD, ROOT's general setting")
 		("format,x", boost::program_options::value<std::string>(&dataformat)->default_value("null"),
 				"[file_format] format of the data file (evt,evt_to,evt-presort,ldf,pacman_ldf,pld,caen_root,caen_bin_single_file,caen_bin_time_sorted,caen_bin_single_channel)")
 		("version", "print version number and exit")
@@ -176,6 +188,12 @@ int main(int argc, char* argv[]) {
 
 	if (MAX_CHANNELS_PER_BOARD != 16 and MAX_CHANNELS_PER_BOARD != 32 and MAX_CHANNELS_PER_BOARD != 8 and MAX_CHANNELS_PER_BOARD != 4 and MAX_CHANNELS_PER_BOARD != 64) {
 		spdlog::error("Can only have either 4, 8, 16, 32, or 64 channels per board, supplied with {} max_channels option", MAX_CHANNELS_PER_BOARD);
+		exit(EXIT_FAILURE);
+	}
+
+	// algorithm (1 zlib, 2 LZMA, 3 old ROOT zlib, 4 LZ4, 5 ZSTD) times 100 plus a level from 1 to 9, or 0 for none
+	if (compression != 0 and (compression < 101 or compression > 509 or compression % 100 == 0 or compression % 100 > 9)) {
+		spdlog::error("Unknown compression setting {}, use 0 or 100 x algorithm (1 to 5) + level (1 to 9), see --help", compression);
 		exit(EXIT_FAILURE);
 	}
 
@@ -317,7 +335,7 @@ int main(int argc, char* argv[]) {
 	std::shared_ptr<PLOTS::PlotRegistry> HistogramManager(new PLOTS::PlotRegistry(logname, StringManip::StripFileExtension(outputfile), port));
 	HistogramManager->SetCheckThreads(checkthreads);
 
-	std::shared_ptr<RootFileManager> RootManager(new RootFileManager(logname, StringManip::StripFileExtension(outputfile), enabletree));
+	std::shared_ptr<RootFileManager> RootManager(new RootFileManager(logname, StringManip::StripFileExtension(outputfile), enabletree, compression));
 	console->info("Created Root File Manager");
 
 	auto ebins = PLOTS::SG;
