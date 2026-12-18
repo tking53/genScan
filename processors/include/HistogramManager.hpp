@@ -900,11 +900,10 @@ class PlotRegistry {
 
 		/// Logs how much memory the bins of every registered 1D and 2D plot take once they all exist (TH2Poly not
 		/// counted, those are small), compared with the memory of the machine. Call it once all processors have
-		/// declared their plots. The largest plots are listed in the debug log, so their owners know what to rebin.
+		/// declared their plots. The debug log lists all of them, largest first, so their owners know what to rebin.
 		void ReportPlotMemory() {
 			constexpr double GB = 1024.0 * 1024.0 * 1024.0;
 			constexpr double MB = 1024.0 * 1024.0;
-			constexpr size_t maxlisted = 10;
 
 			struct PlotSize {
 				size_t bytes;
@@ -935,15 +934,14 @@ class PlotRegistry {
 			this->console->info("Plot memory once every registered plot is filled : {:.1f} GB in {} plots (TH2Poly not counted), machine memory {:.1f} GB", total / GB, sizes.size(), machine / GB);
 			this->console->info("That is the plot bins only, the rest of the scan (event buffers, ROOT, ...) comes on top");
 			if (machine > 0.0 and total > 0.75 * machine) {
-				this->console->warn("The plots alone need {:.0f}% of the machine memory, the scan may swap and run slowly. The largest plots are listed in the debug log", 100.0 * total / machine);
+				this->console->warn("The plots alone need {:.0f}% of the machine memory, the scan may swap and run slowly. The debug log lists every plot, largest first", 100.0 * total / machine);
 			}
 
 			// largest first, plots of the same size in name order so the list is the same every run
 			std::sort(sizes.begin(), sizes.end(), [](const auto& a, const auto& b) {
 				return (a.bytes != b.bytes) ? (a.bytes > b.bytes) : (a.name < b.name);
 			});
-			for (size_t ii = 0; ii < std::min(sizes.size(), maxlisted); ++ii) {
-				const auto& p = sizes[ii];
+			for (const auto& p : sizes) {
 				if (p.nbinsy > 0) {
 					this->console->debug("Plot memory {:8.1f} MB : {} ({}, {} x {} bins)", p.bytes / MB, p.name, p.classname, p.nbinsx, p.nbinsy);
 				} else {
