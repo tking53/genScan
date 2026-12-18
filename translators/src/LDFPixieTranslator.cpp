@@ -442,10 +442,11 @@ int LDFPixieTranslator::UnpackData(unsigned int& nBytes, bool& full_spill, bool&
 					TimeStamp = TimeStamp << 32;
 					TimeStamp += TimeStampLow;
 					double TimeStampInNS = TimeStamp * (this->CMap->GetModuleClockTicksToNS(CrateNumber, ModuleNumber));
-					this->CustomLeftovers[ModuleNumber].push_back(PhysicsData(CurrHeaderLength, EventLength, CrateNumber, ModuleNumber, ChannelNumber,
+					// built directly in the list, a temporary PhysicsData would have to be moved in
+					this->CustomLeftovers[ModuleNumber].emplace_back(CurrHeaderLength, EventLength, CrateNumber, ModuleNumber, ChannelNumber,
 												  this->CMap->GetGlobalBoardID(CrateNumber, ModuleNumber),
 												  this->CMap->GetGlobalChanID(CrateNumber, ModuleNumber, ChannelNumber),
-												  EventEnergy, TimeStamp));
+												  EventEnergy, TimeStamp);
 					entriesread[ModuleNumber] = true;
 					this->CustomLeftovers[ModuleNumber].back().SetPileup(FinishCode);
 					this->CustomLeftovers[ModuleNumber].back().SetSaturation(OutOfRange);

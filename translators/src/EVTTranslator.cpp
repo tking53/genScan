@@ -128,10 +128,11 @@ int EVTTranslator::ReadHeader(boost::container::devector<PhysicsData>& RawEvents
 	// them anymore
 
 	// this->LastReadEvtWithin = this->correlator->IsWithinCorrelationWindow(TimeStampInNS,CrateNumber,ModuleNumber,ChannelNumber);
-	RawEvents.push_back(PhysicsData(CurrHeaderLength, EventLength, CrateNumber, ModuleNumber, ChannelNumber,
+	// built directly in the list, a temporary PhysicsData would have to be moved in
+	RawEvents.emplace_back(CurrHeaderLength, EventLength, CrateNumber, ModuleNumber, ChannelNumber,
 					this->CMap->GetGlobalBoardID(CrateNumber, ModuleNumber),
 					this->CMap->GetGlobalChanID(CrateNumber, ModuleNumber, ChannelNumber),
-					EventEnergy, TimeStamp));
+					EventEnergy, TimeStamp);
 	RawEvents.back().SetPileup(FinishCode);
 	RawEvents.back().SetSaturation(OutOfRange);
 
