@@ -1,6 +1,7 @@
 #ifndef __TRANSLATOR_HPP__
 #define __TRANSLATOR_HPP__
 
+#include <chrono>
 #include <memory>
 #include <string>
 #include <fstream>
@@ -53,6 +54,8 @@ protected:
 	size_t NumFilesRemaining;
 	size_t CurrentFileIndex;
 	bool FinishedCurrentFile;
+	/// when the first file was opened, for the files/min rate and the time remaining
+	std::chrono::steady_clock::time_point FirstFileStart;
 
 	bool LastReadEvtWithin;
 	boost::container::devector<PhysicsData> Leftovers;
