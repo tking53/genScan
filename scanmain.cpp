@@ -374,6 +374,7 @@ int main(int argc, char* argv[]) {
 
 	console->info("Generating {}.list file that contains all the declared histograms", StringManip::GetFileBaseName(outputfile));
 	HistogramManager->WriteInfo();
+	HistogramManager->ReportPlotMemory();
 
 	console->info("Generating Statistics Manager");
 	std::shared_ptr<StatsTracker> StatsManager(new StatsTracker(logname));

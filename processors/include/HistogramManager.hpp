@@ -12,7 +12,10 @@
 #include <fstream>
 #include <thread>
 #include <type_traits>
+#include <utility>
 #include <vector>
+
+#include <unistd.h>
 
 #include <spdlog/common.h>
 #include <spdlog/spdlog.h>
@@ -27,7 +30,11 @@
 // #include <boost/unordered_map.hpp>
 #include <boost/unordered/unordered_node_map.hpp>
 
+#include "TArrayC.h"
+#include "TArrayD.h"
 #include "TArrayF.h"
+#include "TArrayI.h"
+#include "TArrayS.h"
 #include "TH1.h"
 #include "TH2.h"
 #include "TH2Poly.h"
@@ -863,6 +870,58 @@ class PlotRegistry {
 			}
 		}
 
+		/// Logs how much memory the bins of every registered 1D and 2D plot take once they all exist (TH2Poly not
+		/// counted, those are small), compared with the memory of the machine. Call it once all processors have
+		/// declared their plots. The largest plots are listed in the debug log, so their owners know what to rebin.
+		void ReportPlotMemory() {
+			constexpr double GB = 1024.0 * 1024.0 * 1024.0;
+			constexpr double MB = 1024.0 * 1024.0;
+			constexpr size_t maxlisted = 10;
+
+			std::vector<std::pair<size_t, const TH1*>> sizes;
+			size_t total = 0;
+			for (const auto& name : this->PlotIDs) {
+				const TH1* his = nullptr;
+				if (auto it = this->Plots_1D.find(name); it != this->Plots_1D.end()) {
+					his = it->second;
+				} else if (auto it2 = this->Plots_2D.find(name); it2 != this->Plots_2D.end()) {
+					his = it2->second;
+				}
+				if (his == nullptr) {
+					continue;
+				}
+				const size_t bytes = PlotBinBytes(his);
+				total += bytes;
+				sizes.emplace_back(bytes, his);
+			}
+
+			const long pages = sysconf(_SC_PHYS_PAGES);
+			const long pagesize = sysconf(_SC_PAGESIZE);
+			const double machine = (pages > 0 and pagesize > 0) ? static_cast<double>(pages) * static_cast<double>(pagesize) : 0.0;
+
+			this->console->info("Plot memory once every registered plot is filled : {:.1f} GB in {} plots (TH2Poly not counted), machine memory {:.1f} GB", total / GB, sizes.size(), machine / GB);
+			this->console->info("That is the plot bins only, the rest of the scan (event buffers, ROOT, ...) comes on top");
+			if (machine > 0.0 and total > 0.75 * machine) {
+				this->console->warn("The plots alone need {:.0f}% of the machine memory, the scan may swap and run slowly. The largest plots are listed in the debug log", 100.0 * total / machine);
+			}
+
+			// largest first, plots of the same size in name order so the list is the same every run
+			std::sort(sizes.begin(), sizes.end(), [](const auto& a, const auto& b) {
+				if (a.first != b.first) {
+					return a.first > b.first;
+				}
+				return std::string_view(a.second->GetName()) < std::string_view(b.second->GetName());
+			});
+			for (size_t ii = 0; ii < std::min(sizes.size(), maxlisted); ++ii) {
+				const TH1* his = sizes[ii].second;
+				if (his->GetDimension() == 2) {
+					this->console->debug("Plot memory {:8.1f} MB : {} ({}, {} x {} bins)", sizes[ii].first / MB, his->GetName(), his->ClassName(), his->GetNbinsX(), his->GetNbinsY());
+				} else {
+					this->console->debug("Plot memory {:8.1f} MB : {} ({}, {} bins)", sizes[ii].first / MB, his->GetName(), his->ClassName(), his->GetNbinsX());
+				}
+			}
+		}
+
 		void WriteInfo() {
 			std::ofstream output(this->outputprefix + ".list");
 			output << "name \t title \t nbinsx \t xmin \t xmax \t nbinsy \t ymin \t ymax" << std::endl;
@@ -925,6 +984,22 @@ class PlotRegistry {
 		//	std::vector<double> binxcoords;
 		//	std::vector<double> binycoords;
 		// };
+
+		/// bytes of the bin contents (under/overflow included) and of the squared weights, if kept, of a plot
+		static size_t PlotBinBytes(const TH1* his) {
+			size_t perbin = sizeof(Double_t);
+			if (dynamic_cast<const TArrayF*>(his) != nullptr) {
+				perbin = sizeof(Float_t);
+			} else if (dynamic_cast<const TArrayI*>(his) != nullptr) {
+				perbin = sizeof(Int_t);
+			} else if (dynamic_cast<const TArrayS*>(his) != nullptr) {
+				perbin = sizeof(Short_t);
+			} else if (dynamic_cast<const TArrayC*>(his) != nullptr) {
+				perbin = sizeof(Char_t);
+			}
+			const size_t ncells = static_cast<size_t>(his->GetNcells());
+			return ncells * perbin + static_cast<size_t>(his->GetSumw2N()) * sizeof(Double_t);
+		}
 
 		bool Plot1DExist(PlotName name) {
 			return this->Plots_1D.find(name) != this->Plots_1D.end();
