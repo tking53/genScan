@@ -80,7 +80,28 @@ namespace PLOTS {
 		double yhigh;
 	};
 
-	class PlotRegistry {
+		/// FNV-1a hash of a plot name; the plot maps and PlotName must use the same one
+	constexpr size_t PlotNameHash(std::string_view name) noexcept {
+		uint64_t hash = 14695981039346656037ULL;
+		for (char c : name) {
+			hash ^= static_cast<unsigned char>(c);
+			hash *= 1099511628211ULL;
+		}
+		return static_cast<size_t>(hash);
+	}
+
+	/// a plot name with its hash; for a string literal the hash is worked out when compiling (consteval)
+	struct PlotName {
+		std::string_view name;
+		size_t hash;
+		template<size_t N>
+		consteval PlotName(const char (&literal)[N]) : name(literal, N - 1), hash(PlotNameHash(name)) {}
+		PlotName(const std::string& s) : name(s), hash(PlotNameHash(name)) {}
+		PlotName(std::string_view s) : name(s), hash(PlotNameHash(name)) {}
+		operator std::string_view() const noexcept { return this->name; }
+	};
+
+class PlotRegistry {
 	public:
 		PlotRegistry(const std::string& log, const std::string oup, int PORT = 9090) {
 			this->LogName = log;
@@ -339,7 +360,7 @@ namespace PLOTS {
 		}
 
 		template<class T>
-		T GetPlot(std::string_view name) {
+		T GetPlot(PlotName name) {
 			if constexpr (std::is_same_v<T, TH1*>) {
 				auto it = Plots_1D.find(name);
 				if (it == Plots_1D.end()) {
@@ -361,11 +382,11 @@ namespace PLOTS {
 			}
 		}
 
-		bool PlotExist(std::string_view name) {
+		bool PlotExist(PlotName name) {
 			return Plot1DExist(name) or Plot2DExist(name) or Plot2DPolyExist(name);
 		}
 
-		void Fill(std::string_view name, double xval) {
+		void Fill(PlotName name, double xval) {
 			auto test = this->Plots_1D.find(name);
 			if (test != this->Plots_1D.end()) {
 				++(this->FillCounter1D);
@@ -388,7 +409,7 @@ namespace PLOTS {
 			}
 		}
 
-		void WeightedFill(std::string_view name, double xval, double weight) {
+		void WeightedFill(PlotName name, double xval, double weight) {
 			auto test = this->Plots_1D.find(name);
 			if (test != this->Plots_1D.end()) {
 				++(this->FillCounter1D);
@@ -411,7 +432,7 @@ namespace PLOTS {
 			}
 		}
 
-		void FillN(std::string_view name, int n, double* xval, double* weight, int stride = 1) {
+		void FillN(PlotName name, int n, double* xval, double* weight, int stride = 1) {
 			auto test = this->Plots_1D.find(name);
 			if (test != this->Plots_1D.end()) {
 				++(this->FillCounter1D);
@@ -434,7 +455,7 @@ namespace PLOTS {
 			}
 		}
 
-		void IncrementBin(std::string_view name, int binx, int count, bool calcerr) {
+		void IncrementBin(PlotName name, int binx, int count, bool calcerr) {
 			auto test = this->Plots_1D.find(name);
 			if (test != this->Plots_1D.end()) {
 				auto currcount = test->second->GetBinContent(binx) + count;
@@ -467,7 +488,7 @@ namespace PLOTS {
 			}
 		}
 
-		void SetBin(std::string_view name, int binx, int count, bool calcerr) {
+		void SetBin(PlotName name, int binx, int count, bool calcerr) {
 			auto test = this->Plots_1D.find(name);
 			if (test != this->Plots_1D.end()) {
 				test->second->SetBinContent(binx, count);
@@ -498,7 +519,7 @@ namespace PLOTS {
 			}
 		}
 
-		void Fill(std::string_view name, double xval, double yval) {
+		void Fill(PlotName name, double xval, double yval) {
 			auto test = this->Plots_2D.find(name);
 			if (test != this->Plots_2D.end()) {
 				++(this->FillCounter2D);
@@ -521,7 +542,7 @@ namespace PLOTS {
 			}
 		}
 
-		void WeightedFill(std::string_view name, double xval, double yval, double weight) {
+		void WeightedFill(PlotName name, double xval, double yval, double weight) {
 			auto test = this->Plots_2D.find(name);
 			if (test != this->Plots_2D.end()) {
 				++(this->FillCounter2D);
@@ -544,7 +565,7 @@ namespace PLOTS {
 			}
 		}
 
-		void FillN(std::string_view name, int n, double* xval, double* yval, double* weight, int stride = 1) {
+		void FillN(PlotName name, int n, double* xval, double* yval, double* weight, int stride = 1) {
 			auto test = this->Plots_2D.find(name);
 			if (test != this->Plots_2D.end()) {
 				++(this->FillCounter2D);
@@ -567,7 +588,7 @@ namespace PLOTS {
 			}
 		}
 
-		void IncrementBin(std::string_view name, int binx, int biny, int count, bool calcerr) {
+		void IncrementBin(PlotName name, int binx, int biny, int count, bool calcerr) {
 			auto test = this->Plots_2D.find(name);
 			if (test != this->Plots_2D.end()) {
 				auto currcount = test->second->GetBinContent(binx, biny) + count;
@@ -600,7 +621,7 @@ namespace PLOTS {
 			}
 		}
 
-		void SetBin(std::string_view name, int binx, int biny, int count, bool calcerr) {
+		void SetBin(PlotName name, int binx, int biny, int count, bool calcerr) {
 			auto test = this->Plots_2D.find(name);
 			if (test != this->Plots_2D.end()) {
 				test->second->SetBinContent(binx, biny, count);
@@ -635,7 +656,7 @@ namespace PLOTS {
 		/// and applied in one go, see RepeatedFills.hpp. npoints is the number of different points filled per event,
 		/// the caller passes an index in [0, npoints) with each fill. The plot must already be registered.
 		/// These fills lag in the live view: they only show up in full after ApplyRepeatedFills, see RepeatedFills.hpp.
-		RepeatedFills* GetRepeated(std::string_view name, size_t npoints = 1) {
+		RepeatedFills* GetRepeated(PlotName name, size_t npoints = 1) {
 			auto it = this->Repeated.find(name);
 			if (it == this->Repeated.end()) {
 				TH1* his = nullptr;
@@ -656,13 +677,13 @@ namespace PLOTS {
 		}
 
 		/// same as Fill(name, x), counted when the same x repeats
-		void RepeatedFill(std::string_view name, double xval) {
+		void RepeatedFill(PlotName name, double xval) {
 			++(this->FillCounter1D);
 			this->GetRepeated(name)->Fill(0, xval);
 		}
 
 		/// same as Fill(name, x, y), counted when the same (x, y) repeats
-		void RepeatedFill(std::string_view name, double xval, double yval) {
+		void RepeatedFill(PlotName name, double xval, double yval) {
 			++(this->FillCounter2D);
 			this->GetRepeated(name)->Fill(0, xval, yval);
 		}
@@ -905,15 +926,15 @@ namespace PLOTS {
 		//	std::vector<double> binycoords;
 		// };
 
-		bool Plot1DExist(std::string_view name) {
+		bool Plot1DExist(PlotName name) {
 			return this->Plots_1D.find(name) != this->Plots_1D.end();
 		}
 
-		bool Plot2DExist(std::string_view name) {
+		bool Plot2DExist(PlotName name) {
 			return this->Plots_2D.find(name) != this->Plots_2D.end();
 		}
 
-		bool Plot2DPolyExist(std::string_view name) {
+		bool Plot2DPolyExist(PlotName name) {
 			return this->Plots_2DPoly.find(name) != this->Plots_2DPoly.end();
 		}
 
@@ -932,16 +953,23 @@ namespace PLOTS {
 			}
 		}
 
-		/// hash for the plot maps that accepts a std::string_view, so a lookup by a string literal
-		/// (hismanager->Fill("NAME",...)) doesn't build a std::string first
+		/// hash for the plot maps, the same FNV-1a as PlotName so a PlotName lookup uses its stored hash
 		struct NameHash {
 			using is_transparent = void;
-			size_t operator()(std::string_view name) const noexcept {
-				return std::hash<std::string_view>{}(name);
-			}
+			size_t operator()(std::string_view name) const noexcept { return PlotNameHash(name); }
+			size_t operator()(const std::string& name) const noexcept { return PlotNameHash(name); }
+			size_t operator()(const PlotName& name) const noexcept { return name.hash; }
+		};
+		struct NameEqual {
+			using is_transparent = void;
+			bool operator()(const std::string& a, const std::string& b) const noexcept { return a == b; }
+			bool operator()(const PlotName& a, const std::string& b) const noexcept { return a.name == b; }
+			bool operator()(const std::string& a, const PlotName& b) const noexcept { return a == b.name; }
+			bool operator()(std::string_view a, const std::string& b) const noexcept { return a == b; }
+			bool operator()(const std::string& a, std::string_view b) const noexcept { return a == b; }
 		};
 		template<class V>
-		using NameMap = boost::unordered_node_map<std::string, V, NameHash, std::equal_to<>>;
+		using NameMap = boost::unordered_node_map<std::string, V, NameHash, NameEqual>;
 
 		std::vector<std::string> PlotIDs;
 		NameMap<TH1*> Plots_1D;
