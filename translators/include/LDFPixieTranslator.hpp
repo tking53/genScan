@@ -87,7 +87,14 @@ private:
 	int UnpackData(unsigned int&, bool&, bool&, std::vector<bool>&);
 	int CountBuffersWithData() const;
 
+	// the chunks of the spill that is being read
 	std::vector<unsigned int> databuffer;
+
+	// The file can stop in the middle of a spill, which then goes on after the next header or in the next file
+	bool SpillIsOpen = false;
+	unsigned int OpenSpillChunk = 0;
+	unsigned int OpenSpillTotal = 0;
+	void KeepSpillOpen(unsigned int, unsigned int);
 
 	unsigned int CurrHeaderLength;
 	unsigned int CurrTraceLength;

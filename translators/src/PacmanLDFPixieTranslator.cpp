@@ -124,7 +124,8 @@ Translator::TRANSLATORSTATE PacmanLDFPixieTranslator::Parse(boost::container::de
 		//		this->FinishedReadingFiles = true;
 		//	}
 		// }
-		if (full_spill and retval != 2) {
+		// 0 is only returned after the last chunk of a spill, anything else is incomplete and can't be unpacked
+		if (full_spill and retval == 0) {
 			this->UnpackData(nBytes, full_spill, bad_spill, entriesread);
 		}
 	}
@@ -258,6 +259,12 @@ int PacmanLDFPixieTranslator::ParseHeadBuffer() {
 	return 0;
 }
 
+void PacmanLDFPixieTranslator::KeepSpillOpen(unsigned int chunk, unsigned int total) {
+	this->SpillIsOpen = true;
+	this->OpenSpillChunk = chunk;
+	this->OpenSpillTotal = total;
+}
+
 int PacmanLDFPixieTranslator::ParseDataBuffer(unsigned int& nBytes, bool& full_spill, bool& bad_spill) {
 	bool first_chunk = true;
 	bad_spill = false;
@@ -266,7 +273,19 @@ int PacmanLDFPixieTranslator::ParseDataBuffer(unsigned int& nBytes, bool& full_s
 	unsigned int current_chunk_num = 0;
 	unsigned int prev_chunk_num;
 	unsigned int prev_num_chunks;
-	nBytes = 0;
+
+	// go on with the spill that was open when the last data stopped, or start a new one
+	bool continues_spill = this->SpillIsOpen;
+	this->SpillIsOpen = false;
+	if (continues_spill) {
+		first_chunk = false;
+		full_spill = true;
+		current_chunk_num = this->OpenSpillChunk;
+		total_num_chunks = this->OpenSpillTotal;
+	} else {
+		this->databuffer.clear();
+	}
+	nBytes = this->databuffer.size() * sizeof(unsigned int);
 
 	while (true) {
 		if (this->ReadNextBuffer() == -1 and (this->CurrDataBuff.buffhead != HRIBF_TYPES::ENDFILE)) {
@@ -275,6 +294,9 @@ int PacmanLDFPixieTranslator::ParseDataBuffer(unsigned int& nBytes, bool& full_s
 		}
 		// this->ReadNextBuffer(true);
 		if (this->CurrDataBuff.buffhead == HRIBF_TYPES::ENDFILE) {
+			if (not first_chunk and full_spill) {
+				this->KeepSpillOpen(current_chunk_num, total_num_chunks);
+			}
 			if (this->CurrDataBuff.nextbuffhead == HRIBF_TYPES::ENDFILE) {
 				this->console->info("Read double EOF");
 				if (not this->CurrentFile.eof()) {
@@ -293,6 +315,15 @@ int PacmanLDFPixieTranslator::ParseDataBuffer(unsigned int& nBytes, bool& full_s
 			this_chunk_sizeB = this->CurrDataBuff.currbuffer->at(this->CurrDataBuff.buffpos++);
 			total_num_chunks = this->CurrDataBuff.currbuffer->at(this->CurrDataBuff.buffpos++);
 			current_chunk_num = this->CurrDataBuff.currbuffer->at(this->CurrDataBuff.buffpos++);
+
+			if (continues_spill and (current_chunk_num != prev_chunk_num + 1 or total_num_chunks != prev_num_chunks)) {
+				this->console->critical("Spill {} was cut off after chunk {} of {}", this->CurrSpillID, prev_chunk_num, prev_num_chunks);
+				this->CurrDataBuff.missingchunks += (prev_num_chunks - 1) - prev_chunk_num;
+				this->databuffer.clear();
+				nBytes = 0;
+				first_chunk = true;
+			}
+			continues_spill = false;
 
 			if (first_chunk) {
 				if (current_chunk_num != 0) {
