@@ -1123,10 +1123,10 @@ void MtasProcessor::DeclarePlots(PLOTS::PlotRegistry* hismanager) {
 	hismanager->RegisterPlot<TH1D>("MTAS_3220", "Mtas Inner Sum; Energy (keV)", this->h1dsettings.at(3220));
 	hismanager->RegisterPlot<TH1D>("MTAS_3225", "Mtas Inner Stack; Energy (keV)", this->h1dsettings.at(3225));
 
-	hismanager->RegisterPlot<TH1F>("MTAS_3230", "Mtas Middle Sum; Energy (keV)", this->h1dsettings.at(3230));
+	hismanager->RegisterPlot<TH1D>("MTAS_3230", "Mtas Middle Sum; Energy (keV)", this->h1dsettings.at(3230));
 	hismanager->RegisterPlot<TH1D>("MTAS_3235", "Mtas Middle Stack; Energy (keV)", this->h1dsettings.at(3235));
 
-	hismanager->RegisterPlot<TH1F>("MTAS_3240", "Mtas Outer Sum; Energy (keV)", this->h1dsettings.at(3240));
+	hismanager->RegisterPlot<TH1D>("MTAS_3240", "Mtas Outer Sum; Energy (keV)", this->h1dsettings.at(3240));
 	hismanager->RegisterPlot<TH1D>("MTAS_3245", "Mtas Outer Stack; Energy (keV)", this->h1dsettings.at(3245));
 
 	hismanager->RegisterPlot<TH2D>("MTAS_3250", "I,M,O vs Mtas Total; Energy (keV); Energy (keV)", this->h2dsettings.at(3250));
@@ -1287,21 +1287,21 @@ void MtasProcessor::DeclareBetaPlots(PLOTS::PlotRegistry* hismanager) {
 	hismanager->RegisterPlot<TH1F>("MTAS_3371", "Mtas Total Scalar Rate #beta-gated (min); Time (min)", this->h1dsettings.at(3371));
 	hismanager->RegisterPlot<TH1F>("MTAS_3372", "Mtas Total Scalar Rate #beta-gated (hr); Time (hr)", this->h1dsettings.at(3372));
 
-	hismanager->RegisterPlot<TH1F>("MTAS_3300", "Mtas Total #beta-gated; Energy (keV)", this->h1dsettings.at(3300));
+	hismanager->RegisterPlot<TH1D>("MTAS_3300", "Mtas Total #beta-gated; Energy (keV)", this->h1dsettings.at(3300));
 	hismanager->RegisterPlot<TH2F>("MTAS_3301", "Sum F+B #beta-gated; Energy (keV); F+B Pair (arb.)", this->h2dsettings.at(3301));
 	hismanager->RegisterPlot<TH2F>("MTAS_3302", "Individual PMT #beta-gated; Channel (arb.); PMT Number (arb.)", this->h2dsettings.at(3302));
 	hismanager->RegisterPlot<TH2F>("MTAS_3303", "Individual PMT #beta-gated; Energy (keV); PMT Number (arb.)", this->h2dsettings.at(3303));
 
-	hismanager->RegisterPlot<TH1F>("MTAS_3310", "Mtas Center Sum #beta-gated; Energy (keV)", this->h1dsettings.at(3310));
+	hismanager->RegisterPlot<TH1D>("MTAS_3310", "Mtas Center Sum #beta-gated; Energy (keV)", this->h1dsettings.at(3310));
 	hismanager->RegisterPlot<TH1D>("MTAS_3315", "Mtas Center Stack #beta-gated; Energy (keV)", this->h1dsettings.at(3315));
 
-	hismanager->RegisterPlot<TH1F>("MTAS_3320", "Mtas Inner Sum #beta-gated; Energy (keV)", this->h1dsettings.at(3320));
+	hismanager->RegisterPlot<TH1D>("MTAS_3320", "Mtas Inner Sum #beta-gated; Energy (keV)", this->h1dsettings.at(3320));
 	hismanager->RegisterPlot<TH1D>("MTAS_3325", "Mtas Inner Stack #beta-gated; Energy (keV)", this->h1dsettings.at(3325));
 
-	hismanager->RegisterPlot<TH1F>("MTAS_3330", "Mtas Middle Sum #beta-gated; Energy (keV)", this->h1dsettings.at(3330));
+	hismanager->RegisterPlot<TH1D>("MTAS_3330", "Mtas Middle Sum #beta-gated; Energy (keV)", this->h1dsettings.at(3330));
 	hismanager->RegisterPlot<TH1D>("MTAS_3335", "Mtas Middle Stack #beta-gated; Energy (keV)", this->h1dsettings.at(3335));
 
-	hismanager->RegisterPlot<TH1F>("MTAS_3340", "Mtas Outer Sum #beta-gated; Energy (keV)", this->h1dsettings.at(3340));
+	hismanager->RegisterPlot<TH1D>("MTAS_3340", "Mtas Outer Sum #beta-gated; Energy (keV)", this->h1dsettings.at(3340));
 	hismanager->RegisterPlot<TH1D>("MTAS_3345", "Mtas Outer Stack #beta-gated; Energy (keV)", this->h1dsettings.at(3345));
 
 	hismanager->RegisterPlot<TH2D>("MTAS_3350", "I,M,O vs Mtas Total #beta-gated; Energy (keV); Energy (keV)", this->h2dsettings.at(3350));
@@ -1372,7 +1372,7 @@ void MtasProcessor::DeclareAntiBetaPlots(PLOTS::PlotRegistry* hismanager) {
 	hismanager->RegisterPlot<TH1F>("MTAS_3171", "Mtas Total Scalar Rate anti-#beta-gated (min); Time (min)", this->h1dsettings.at(3171));
 	hismanager->RegisterPlot<TH1F>("MTAS_3172", "Mtas Total Scalar Rate anti-#beta-gated (hr); Time (hr)", this->h1dsettings.at(3172));
 
-	hismanager->RegisterPlot<TH1F>("MTAS_3100", "Mtas Total anti-#beta-gated; Energy (keV)", this->h1dsettings.at(3100));
+	hismanager->RegisterPlot<TH1D>("MTAS_3100", "Mtas Total anti-#beta-gated; Energy (keV)", this->h1dsettings.at(3100));
 	hismanager->RegisterPlot<TH2D>("MTAS_3101", "Sum F+B anti-#beta-gated; Energy (keV); F+B Pair (arb.)", this->h2dsettings.at(3101));
 	hismanager->RegisterPlot<TH2D>("MTAS_3102", "Individual PMT anti-#beta-gated; Channel (arb.); PMT Number (arb.)", this->h2dsettings.at(3102));
 	hismanager->RegisterPlot<TH2D>("MTAS_3103", "Individual PMT anti-#beta-gated; Energy (keV); PMT Number (arb.)", this->h2dsettings.at(3103));
@@ -1386,7 +1386,7 @@ void MtasProcessor::DeclareAntiBetaPlots(PLOTS::PlotRegistry* hismanager) {
 	hismanager->RegisterPlot<TH1D>("MTAS_3130", "Mtas Middle Sum anti-#beta-gated; Energy (keV)", this->h1dsettings.at(3130));
 	hismanager->RegisterPlot<TH1D>("MTAS_3135", "Mtas Middle Stack anti-#beta-gated; Energy (keV)", this->h1dsettings.at(3135));
 
-	hismanager->RegisterPlot<TH1F>("MTAS_3140", "Mtas Outer Sum anti-#beta-gated; Energy (keV)", this->h1dsettings.at(3140));
+	hismanager->RegisterPlot<TH1D>("MTAS_3140", "Mtas Outer Sum anti-#beta-gated; Energy (keV)", this->h1dsettings.at(3140));
 	hismanager->RegisterPlot<TH1D>("MTAS_3145", "Mtas Outer Stack anti-#beta-gated; Energy (keV)", this->h1dsettings.at(3145));
 
 	hismanager->RegisterPlot<TH2D>("MTAS_3150", "I,M,O vs Mtas Total anti-#beta-gated; Energy (keV); Energy (keV)", this->h2dsettings.at(3150));

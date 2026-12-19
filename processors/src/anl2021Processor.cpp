@@ -740,8 +740,8 @@ void anl2021Processor::DeclarePlots(PLOTS::PlotRegistry* hismanager) {
 	hismanager->RegisterPlot<TH2F>("MEASURE_36508", "Si Max vs Mtas Total; Mtas Total Energy (8 keV/bin); Si Max (8 keV/bin)", this->h2dsettings.at(36508));
 
 	hismanager->RegisterPlot<TH1D>("CYCLE_1000", "Cycle Time; Cycle Time (ms);", this->h1dsettings.at(1000));
-	hismanager->RegisterPlot<TH1F>("CYCLE_1001", "Cycle Time; Cycle Time (s);", this->h1dsettings.at(1001));
-	hismanager->RegisterPlot<TH1F>("CYCLE_1002", "Cycle Time; Cycle Time (min);", this->h1dsettings.at(1002));
+	hismanager->RegisterPlot<TH1D>("CYCLE_1001", "Cycle Time; Cycle Time (s);", this->h1dsettings.at(1001));
+	hismanager->RegisterPlot<TH1D>("CYCLE_1002", "Cycle Time; Cycle Time (min);", this->h1dsettings.at(1002));
 	hismanager->RegisterPlot<TH1D>("CYCLE_1003", "Cycle Time; Cycle Time (hr);", this->h1dsettings.at(1003));
 
 	hismanager->RegisterPlot<TH1D>("EARLY_1010", "Early Cycle Gate; Value (arb.)", this->h1dsettings.at(1010));
