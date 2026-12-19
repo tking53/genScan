@@ -214,12 +214,7 @@ class PlotRegistry {
 				if (Plot1DExist(hisname)) {
 					answer.WriteObject(this->Plots_1D[hisname]);
 				} else if (auto it = this->Plots_2D.find(hisname); it != this->Plots_2D.end()) {
-					if (TH2* his = it->second.Peek(); his != nullptr) {
-						answer.WriteObject(his);
-					} else {
-						// nothing filled yet. Only the scanning thread may make the plot itself, so send an empty copy
-						answer.WriteObject(it->second.MakeDetached().get());
-					}
+					answer.WriteObject(it->second.MakeLiveCopy().get());
 				} else {
 					Error("SpyServ::HandleSocket", "unexpected message");
 				}

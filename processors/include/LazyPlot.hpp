@@ -28,7 +28,7 @@ namespace PLOTS {
 	/// asked for (name, title, bins), the ROOT histogram is made the first time Get() is called. A plot that is never
 	/// filled is still written to the file, empty (see PlotRegistry::WriteAllPlots).
 	///
-	/// Only the scanning thread may call Get(). Any other thread (the live view) uses Peek() and MakeDetached().
+	/// Only the scanning thread may call Get(). Any other thread (the live view) uses Peek() and MakeLiveCopy().
 	class LazyPlot2D {
 	public:
 		LazyPlot2D() = default;
@@ -55,6 +55,7 @@ namespace PLOTS {
 					this->perbin = sizeof(Int_t);
 					this->make = &LazyPlot2D::Make<T, TH2I>;
 					this->convert = &LazyPlot2D::Convert<T>;
+					this->copylive = &LazyPlot2D::CopyLive<T>;
 				}
 			}
 		}
@@ -76,10 +77,19 @@ namespace PLOTS {
 			return this->plot.load(std::memory_order_acquire);
 		}
 
-		/// an empty copy that belongs to no file and is independent of the plot itself
-		std::unique_ptr<TH2> MakeDetached() const {
+		/// For the live view, which runs in its own thread: the plot as it is now, as the type it was registered as. It
+		/// belongs to no file and the scan goes on filling the plot itself.
+		std::unique_ptr<TH2> MakeLiveCopy() const {
 			TDirectory::TContext nodirectory(nullptr);
-			return std::unique_ptr<TH2>(this->makedeclared(*this));
+			const TH2* his = this->Peek();
+			if (his != nullptr and this->copylive == nullptr) {
+				return std::unique_ptr<TH2>(static_cast<TH2*>(his->Clone()));
+			}
+			std::unique_ptr<TH2> copy(this->makedeclared(*this));
+			if (his != nullptr) {
+				this->copylive(his, copy.get());
+			}
+			return copy; // empty if nothing was filled so far
 		}
 
 		/// Hands over the finished plot as the type it was registered as, empty if nothing was ever filled, and frees
@@ -139,6 +149,11 @@ namespace PLOTS {
 			return static_cast<QueuedPlot<TH2I>*>(his)->template ConvertTo<T>(use);
 		}
 
+		template<typename T>
+		static void CopyLive(const TH2* his, TH2* copy) {
+			static_cast<const QueuedPlot<TH2I>*>(his)->CopyTo(*static_cast<T*>(copy));
+		}
+
 		std::string name;
 		std::string title;
 		int nbinsx = 0;
@@ -152,6 +167,7 @@ namespace PLOTS {
 		TH2* (*make)(const LazyPlot2D&) = nullptr;         ///< the plot used during the scan
 		TH2* (*makedeclared)(const LazyPlot2D&) = nullptr; ///< an empty one of the registered type
 		TH2* (*convert)(TH2*, BinUse&) = nullptr;          ///< from the first to the second, nullptr if they are the same
+		void (*copylive)(const TH2*, TH2*) = nullptr;      ///< fills the second with what the first has, nullptr like convert
 		std::shared_ptr<BinQueue> queue;
 		std::atomic<TH2*> plot{nullptr};
 	};

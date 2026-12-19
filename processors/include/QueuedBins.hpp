@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -42,34 +43,45 @@ namespace PLOTS {
 			this->ints.Add(bin, weight, this->carries);
 		}
 
-		/// what a bin holds on top of its int, see Carries. Like Flush() only for the thread that made the queue
+		/// what a bin holds on top of its int, see Carries
 		long long GetCarry(const int* bin) const {
-			if (this->carries.empty() or std::this_thread::get_id() != this->owner) [[likely]] {
-				return 0;
-			}
-			auto it = this->carries.find(bin);
-			return (it == this->carries.end()) ? 0 : it->second;
+			const auto lock = this->LockCarries(std::this_thread::get_id() != this->owner);
+			auto it = this->carries.bins.find(bin);
+			return (it == this->carries.bins.end()) ? 0 : it->second;
 		}
 
-		/// whether any of the n bins that start at first has a carry
-		bool HasCarries(const int* first, int n) const {
-			auto it = this->carries.lower_bound(first);
-			return it != this->carries.end() and it->first < first + n;
+		/// calls function(index, carry) for those of the n bins starting at first that have a carry
+		template<typename F>
+		void ForEachCarry(const int* first, int n, F&& function) const {
+			for (auto it = this->carries.bins.lower_bound(first); it != this->carries.bins.end() and it->first < first + n; ++it) {
+				function(static_cast<int>(it->first - first), it->second);
+			}
+		}
+
+		/// Any thread but the one that made the queue needs this to look at the carries. While it is held no bin can go
+		/// past the end of its int, so an int and its carry that are read now belong together. Hold it only briefly,
+		/// the scan may have to wait for it.
+		std::unique_lock<std::mutex> LockCarries(bool needed = true) const {
+			return needed ? std::unique_lock<std::mutex>(this->carries.mutex) : std::unique_lock<std::mutex>();
 		}
 
 		/// forget the carries of the n bins that start at first, because they are set again or deleted
 		void ClearCarries(const int* first, int n) {
-			if (this->carries.empty() or std::this_thread::get_id() != this->owner) [[likely]] {
+			if (std::this_thread::get_id() != this->owner or this->carries.bins.empty()) [[likely]] {
 				return;
 			}
-			this->carries.erase(this->carries.lower_bound(first), this->carries.lower_bound(first + n));
+			const auto lock = this->LockCarries();
+			this->carries.bins.erase(this->carries.bins.lower_bound(first), this->carries.bins.lower_bound(first + n));
 		}
 
 		/// same as *bin = content for a content of any size
 		void Set(int* bin, long long content) {
-			this->ClearCarries(bin, 1);
-			*bin = 0;
-			AddTo(bin, content, this->carries);
+			const auto lock = this->LockCarries();
+			this->carries.bins.erase(bin);
+			*bin = static_cast<int>(content);
+			if (*bin != content) {
+				this->carries.bins[bin] = content - *bin;
+			}
 		}
 
 		/// Apply everything that is still waiting. Only the thread that made the queue may do this, for any other one
@@ -85,7 +97,11 @@ namespace PLOTS {
 	private:
 		/// An int bin ends at 2^31. What does not fit is kept here by bin address, so that no count is lost however
 		/// long the scan is: the content of a bin is its int plus its carry. Nearly always empty.
-		using Carries = std::map<const int*, long long>;
+		/// Only the thread that made the queue changes the carries, with the mutex locked because the live view reads them.
+		struct Carries {
+			std::map<const int*, long long> bins;
+			mutable std::mutex mutex;
+		};
 
 		static void AddTo(int* bin, long long weight, Carries& carries) {
 			const long long sum = *bin + weight;
@@ -98,8 +114,9 @@ namespace PLOTS {
 
 		/// kept out of AddTo, which is called for every fill and stays small that way
 		[[gnu::noinline, gnu::cold]] static void AddWithCarry(int* bin, long long sum, Carries& carries) {
+			const std::lock_guard<std::mutex> lock(carries.mutex);
 			*bin = static_cast<int>(sum);
-			carries[bin] += sum - *bin;
+			carries.bins[bin] += sum - *bin;
 		}
 
 		template<typename B>
@@ -253,7 +270,6 @@ namespace PLOTS {
 		/// this one in the current directory.
 		template<typename D>
 		D* ConvertTo(BinUse& use) requires(ISINT) {
-			using Bin = std::remove_pointer_t<decltype(D::fArray)>;
 			if (this->fBuffer != nullptr) {
 				this->BufferEmpty(1);
 			}
@@ -266,43 +282,29 @@ namespace PLOTS {
 			T::Copy(*his);
 			this->fNcells = ncells;
 			his->SetBinsLength(ncells);
-			const bool carried = this->queue->HasCarries(this->fArray, ncells);
-			const int* from = this->fArray;
-			Bin* to = his->fArray;
-			use = BinUse();
-			// page by page, an empty one has nothing to convert
-			const int pagebins = static_cast<int>(sysconf(_SC_PAGESIZE) / sizeof(Int_t));
-			for (int first = 0; first < ncells; first += pagebins) {
-				const int last = std::min(first + pagebins, ncells);
-				int any = 0;
-				for (int bin = first; bin < last; ++bin) {
-					any |= from[bin];
-				}
-				if (any != 0) {
-					use.usedbytes += (last - first) * sizeof(Int_t);
-				} else if (not carried) {
-					continue;
-				}
-				size_t inexact = 0;
-				if (not carried) [[likely]] {
-					// a simple loop that the compiler turns into vector instructions, there are billions of bins
-					for (int bin = first; bin < last; ++bin) {
-						to[bin] = static_cast<Bin>(from[bin]);
-						inexact += (static_cast<double>(to[bin]) != static_cast<double>(from[bin]));
-					}
-				} else {
-					for (int bin = first; bin < last; ++bin) {
-						const long long content = from[bin] + this->queue->GetCarry(from + bin);
-						to[bin] = static_cast<Bin>(content);
-						inexact += (static_cast<long long>(to[bin]) != content);
-					}
-				}
-				use.rounded += inexact;
-			}
-			if (not this->mapped) {
-				use.usedbytes = static_cast<size_t>(ncells) * sizeof(Int_t);
-			}
+			use = this->ConvertBins(his->fArray, false);
 			return his;
+		}
+
+		/// Fills the empty plot his, with the same bins as this one, with what this plot has right now except for the
+		/// last few fills that still wait. For the live view: it may run in another thread than the scan, which goes on.
+		template<typename D>
+		void CopyTo(D& his) const requires(ISINT) {
+			// with the labels, that is not part of the registration
+			this->fXaxis.Copy(*(his.GetXaxis()));
+			his.GetXaxis()->SetParent(&his);
+			this->fYaxis.Copy(*(his.GetYaxis()));
+			his.GetYaxis()->SetParent(&his);
+			if (his.GetNcells() != this->fNcells) {
+				his.SetBinsLength(this->fNcells); // this plot got other bins during the scan
+			}
+			if (this->fSumw2.fN == his.GetNcells()) {
+				this->fSumw2.Copy(*(his.GetSumw2()));
+			}
+			this->ConvertBins(his.fArray, true);
+			double stats[] = {this->fTsumw, this->fTsumw2, this->fTsumwx, this->fTsumwx2, this->fTsumwy, this->fTsumwy2, this->fTsumwxy};
+			his.PutStats(stats);
+			his.SetEntries(this->fEntries);
 		}
 
 	protected:
@@ -325,6 +327,50 @@ namespace PLOTS {
 		}
 
 	private:
+		/// writes the contents of all bins to the array to, which has only zeros so far. With scanning set the scan may
+		/// go on meanwhile in another thread.
+		template<typename B>
+		BinUse ConvertBins(B* to, bool scanning) const {
+			using Bin = std::remove_pointer_t<decltype(this->fArray)>;
+			const Bin* from = this->fArray;
+			const int ncells = this->fNcells;
+			BinUse use;
+			// page by page, an empty one has nothing to convert
+			const int pagebins = static_cast<int>(sysconf(_SC_PAGESIZE) / sizeof(Bin));
+			for (int first = 0; first < ncells; first += pagebins) {
+				const int last = std::min(first + pagebins, ncells);
+				const auto lock = this->queue->LockCarries(scanning);
+				Bin any = 0;
+				for (int bin = first; bin < last; ++bin) {
+					any |= from[bin];
+				}
+				size_t inexact = 0;
+				if (any != 0) {
+					// a simple loop that the compiler turns into vector instructions, there are billions of bins
+					for (int bin = first; bin < last; ++bin) {
+						to[bin] = static_cast<B>(from[bin]);
+						inexact += (static_cast<double>(to[bin]) != static_cast<double>(from[bin]));
+					}
+				}
+				this->queue->ForEachCarry(from + first, last - first, [&](int index, long long carry) {
+					const int bin = first + index;
+					const long long content = from[bin] + carry;
+					inexact -= (static_cast<double>(to[bin]) != static_cast<double>(from[bin]));
+					to[bin] = static_cast<B>(content);
+					inexact += (static_cast<long long>(to[bin]) != content);
+					any = 1;
+				});
+				if (any != 0) {
+					use.usedbytes += (last - first) * sizeof(Bin);
+				}
+				use.rounded += inexact;
+			}
+			if (not this->mapped) {
+				use.usedbytes = static_cast<size_t>(ncells) * sizeof(Bin);
+			}
+			return use;
+		}
+
 		long long WholeNumber(double value) const {
 			const long long whole = (std::fabs(value) < 9.0e15) ? static_cast<long long>(value) : 0;
 			if (static_cast<double>(whole) != value) [[unlikely]] {
