@@ -333,7 +333,7 @@ namespace PLOTS {
 			return whole;
 		}
 
-		[[noreturn]] void NotWhole(double value) const {
+		[[noreturn, gnu::noinline, gnu::cold]] void NotWhole(double value) const {
 			throw std::runtime_error("Plot " + std::string(this->GetName()) + " keeps whole numbers but was given " + std::to_string(value) + ", add PLOTS::FractionalWeights to its RegisterPlot call");
 		}
 

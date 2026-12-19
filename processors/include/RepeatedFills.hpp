@@ -99,7 +99,7 @@ namespace PLOTS {
 			unsigned long long count = 0;
 		};
 
-		[[noreturn]] void BadIndex() const {
+		[[noreturn, gnu::noinline, gnu::cold]] void BadIndex() const {
 			throw std::runtime_error("RepeatedFills index out of range for " + (this->lazy != nullptr ? this->lazy->GetName() : std::string(this->his->GetName())));
 		}
 

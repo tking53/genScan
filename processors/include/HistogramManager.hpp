@@ -317,9 +317,7 @@ class PlotRegistry {
 				this->PlotIDs.push_back(name);
 				return this->Plots_2DPoly[name];
 			} else {
-				std::string mess = "Unable to register plot " + std::string(name) + " as it already exists";
-				this->console->error("{}", mess);
-				throw mess;
+				this->PlotError("Unable to register plot ", name, " as it already exists");
 			}
 		}
 
@@ -340,9 +338,7 @@ class PlotRegistry {
 				this->ShiftLineColor();
 				this->PlotIDs.push_back(name);
 			} else {
-				std::string mess = "Unable to register plot " + std::string(name) + " as it already exists";
-				this->console->error("{}", mess);
-				throw mess;
+				this->PlotError("Unable to register plot ", name, " as it already exists");
 			}
 		}
 
@@ -356,9 +352,7 @@ class PlotRegistry {
 				// this->console->debug("2D plots load factor : {}, bucket counts : {} after adding {}",this->Plots_2D.load_factor(),this->Plots_2D.bucket_count(),name);
 				this->PlotIDs.push_back(name);
 			} else {
-				std::string mess = "Unable to register plot " + std::string(name) + " as it already exists";
-				this->console->error("{}", mess);
-				throw mess;
+				this->PlotError("Unable to register plot ", name, " as it already exists");
 			}
 		}
 
@@ -367,17 +361,13 @@ class PlotRegistry {
 			if constexpr (std::is_same_v<T, TH1*>) {
 				auto it = Plots_1D.find(name);
 				if (it == Plots_1D.end()) {
-					std::string mess = "1D Plot : " + std::string(name) + " does not exist";
-					this->console->error("{}", mess);
-					throw mess;
+					this->PlotError("1D Plot : ", name, " does not exist");
 				}
 				return it->second;
 			} else if constexpr (std::is_same_v<T, TH2*>) {
 				auto it = Plots_2D.find(name);
 				if (it == Plots_2D.end()) {
-					std::string mess = "2D Plot : " + std::string(name) + " does not exist";
-					this->console->error("{}", mess);
-					throw mess;
+					this->PlotError("2D Plot : ", name, " does not exist");
 				}
 				return it->second.Get();
 			} else {
@@ -390,9 +380,7 @@ class PlotRegistry {
 		LazyPlot2D* GetLazyPlot(PlotName name) {
 			auto it = Plots_2D.find(name);
 			if (it == Plots_2D.end()) {
-				std::string mess = "2D Plot : " + std::string(name) + " does not exist";
-				this->console->error("{}", mess);
-				throw mess;
+				this->PlotError("2D Plot : ", name, " does not exist");
 			}
 			return &(it->second);
 		}
@@ -407,9 +395,7 @@ class PlotRegistry {
 				++(this->FillCounter1D);
 				test->second->Fill(xval);
 			} else {
-				std::string mess = "Plot : " + std::string(name) + " does not exist as a 1D plot";
-				this->console->error("{}", mess);
-				throw mess;
+				this->PlotError("Plot : ", name, " does not exist as a 1D plot");
 			}
 		}
 
@@ -418,9 +404,7 @@ class PlotRegistry {
 				++(this->FillCounter1D);
 				his->Fill(xval);
 			} else {
-				std::string mess = "Passed nullptr histogram to 1D Fill()";
-				this->console->error("{}", mess);
-				throw mess;
+				this->PlotError("Passed nullptr histogram to 1D Fill()");
 			}
 		}
 
@@ -430,9 +414,7 @@ class PlotRegistry {
 				++(this->FillCounter1D);
 				test->second->Fill(xval, weight);
 			} else {
-				std::string mess = "Plot : " + std::string(name) + " does not exist as a 1D plot";
-				this->console->error("{}", mess);
-				throw mess;
+				this->PlotError("Plot : ", name, " does not exist as a 1D plot");
 			}
 		}
 
@@ -441,9 +423,7 @@ class PlotRegistry {
 				++(this->FillCounter1D);
 				his->Fill(xval, weight);
 			} else {
-				std::string mess = "Passed nullptr histogram to 1D WeightedFill()";
-				this->console->error("{}", mess);
-				throw mess;
+				this->PlotError("Passed nullptr histogram to 1D WeightedFill()");
 			}
 		}
 
@@ -453,9 +433,7 @@ class PlotRegistry {
 				++(this->FillCounter1D);
 				test->second->FillN(n, xval, weight, stride);
 			} else {
-				std::string mess = "Plot : " + std::string(name) + " does not exist as a 1D plot";
-				this->console->error("{}", mess);
-				throw mess;
+				this->PlotError("Plot : ", name, " does not exist as a 1D plot");
 			}
 		}
 
@@ -464,9 +442,7 @@ class PlotRegistry {
 				++(this->FillCounter1D);
 				his->FillN(n, xval, weight, stride);
 			} else {
-				std::string mess = "Passed nullptr histogram to 1D FillN";
-				this->console->error("{}", mess);
-				throw mess;
+				this->PlotError("Passed nullptr histogram to 1D FillN");
 			}
 		}
 
@@ -481,9 +457,7 @@ class PlotRegistry {
 					test->second->SetBinError(binx, std::sqrt(currcount));
 				}
 			} else {
-				std::string mess = "Plot : " + std::string(name) + " does not exist as a 1D plot";
-				this->console->error("{}", mess);
-				throw mess;
+				this->PlotError("Plot : ", name, " does not exist as a 1D plot");
 			}
 		}
 
@@ -497,9 +471,7 @@ class PlotRegistry {
 					his->SetBinError(binx, std::sqrt(currcount));
 				}
 			} else {
-				std::string mess = "Passed nullptr histogram to 1D IncrementBin";
-				this->console->error("{}", mess);
-				throw mess;
+				this->PlotError("Passed nullptr histogram to 1D IncrementBin");
 			}
 		}
 
@@ -513,9 +485,7 @@ class PlotRegistry {
 					test->second->SetBinError(binx, std::sqrt(count));
 				}
 			} else {
-				std::string mess = "Plot : " + std::string(name) + " does not exist as a 1D plot";
-				this->console->error("{}", mess);
-				throw mess;
+				this->PlotError("Plot : ", name, " does not exist as a 1D plot");
 			}
 		}
 
@@ -528,9 +498,7 @@ class PlotRegistry {
 					his->SetBinError(binx, std::sqrt(count));
 				}
 			} else {
-				std::string mess = "Passed nullptr histogram to 1D SetBin";
-				this->console->error("{}", mess);
-				throw mess;
+				this->PlotError("Passed nullptr histogram to 1D SetBin");
 			}
 		}
 
@@ -540,9 +508,7 @@ class PlotRegistry {
 				++(this->FillCounter2D);
 				test->second.Get()->Fill(xval, yval);
 			} else {
-				std::string mess = "Plot : " + std::string(name) + " does not exist as a 2D plot";
-				this->console->error("{}", mess);
-				throw mess;
+				this->PlotError("Plot : ", name, " does not exist as a 2D plot");
 			}
 		}
 
@@ -551,9 +517,7 @@ class PlotRegistry {
 				++(this->FillCounter2D);
 				his->Fill(xval, yval);
 			} else {
-				std::string mess = "Passed nullptr histogram to 2D Fill()";
-				this->console->error("{}", mess);
-				throw mess;
+				this->PlotError("Passed nullptr histogram to 2D Fill()");
 			}
 		}
 
@@ -563,9 +527,7 @@ class PlotRegistry {
 				++(this->FillCounter2D);
 				test->second.Get()->Fill(xval, yval, weight);
 			} else {
-				std::string mess = "Plot : " + std::string(name) + " does not exist as a 2D plot";
-				this->console->error("{}", mess);
-				throw mess;
+				this->PlotError("Plot : ", name, " does not exist as a 2D plot");
 			}
 		}
 
@@ -574,9 +536,7 @@ class PlotRegistry {
 				++(this->FillCounter2D);
 				his->Fill(xval, yval, weight);
 			} else {
-				std::string mess = "Passed nullptr histogram to 2D WeightedFill()";
-				this->console->error("{}", mess);
-				throw mess;
+				this->PlotError("Passed nullptr histogram to 2D WeightedFill()");
 			}
 		}
 
@@ -586,9 +546,7 @@ class PlotRegistry {
 				++(this->FillCounter2D);
 				test->second.Get()->FillN(n, xval, yval, weight, stride);
 			} else {
-				std::string mess = "Plot : " + std::string(name) + " does not exist as a 2D plot";
-				this->console->error("{}", mess);
-				throw mess;
+				this->PlotError("Plot : ", name, " does not exist as a 2D plot");
 			}
 		}
 
@@ -597,9 +555,7 @@ class PlotRegistry {
 				++(this->FillCounter2D);
 				his->FillN(n, xval, yval, weight, stride);
 			} else {
-				std::string mess = "Passed nullptr histogram to 2D FillN";
-				this->console->error("{}", mess);
-				throw mess;
+				this->PlotError("Passed nullptr histogram to 2D FillN");
 			}
 		}
 
@@ -614,9 +570,7 @@ class PlotRegistry {
 					test->second.Get()->SetBinError(binx, biny, std::sqrt(currcount));
 				}
 			} else {
-				std::string mess = "Plot : " + std::string(name) + " does not exist as a 2D plot";
-				this->console->error("{}", mess);
-				throw mess;
+				this->PlotError("Plot : ", name, " does not exist as a 2D plot");
 			}
 		}
 
@@ -630,9 +584,7 @@ class PlotRegistry {
 					his->SetBinError(binx, biny, std::sqrt(currcount));
 				}
 			} else {
-				std::string mess = "Passed nullptr histogram to 2D IncrementBin()";
-				this->console->error("{}", mess);
-				throw mess;
+				this->PlotError("Passed nullptr histogram to 2D IncrementBin()");
 			}
 		}
 
@@ -646,9 +598,7 @@ class PlotRegistry {
 					test->second.Get()->SetBinError(binx, biny, std::sqrt(count));
 				}
 			} else {
-				std::string mess = "Plot : " + std::string(name) + " does not exist as a 2D plot";
-				this->console->error("{}", mess);
-				throw mess;
+				this->PlotError("Plot : ", name, " does not exist as a 2D plot");
 			}
 		}
 
@@ -661,9 +611,7 @@ class PlotRegistry {
 					his->SetBinError(binx, biny, std::sqrt(count));
 				}
 			} else {
-				std::string mess = "Passed nullptr histogram to 2D SetBin()";
-				this->console->error("{}", mess);
-				throw mess;
+				this->PlotError("Passed nullptr histogram to 2D SetBin()");
 			}
 		}
 
@@ -679,9 +627,7 @@ class PlotRegistry {
 				} else if (auto it2 = this->Plots_2D.find(name); it2 != this->Plots_2D.end()) {
 					it = this->Repeated.emplace(std::string(name), RepeatedFills(&(it2->second), npoints)).first;
 				} else {
-					std::string mess = "Plot : " + std::string(name) + " does not exist as a 1D or 2D plot";
-					this->console->error("{}", mess);
-					throw mess;
+					this->PlotError("Plot : ", name, " does not exist as a 1D or 2D plot");
 				}
 			} else {
 				it->second.Resize(npoints);
@@ -1011,6 +957,14 @@ class PlotRegistry {
 		}
 
 	private:
+		/// every error of this class ends here : logs the message and throws it. Kept out of the functions that call it,
+		/// the fills are compiled into every processor and stay small that way
+		[[noreturn, gnu::noinline, gnu::cold]] void PlotError(std::string_view before, std::string_view name = "", std::string_view after = "") const {
+			std::string mess = std::string(before) + std::string(name) + std::string(after);
+			this->console->error("{}", mess);
+			throw mess;
+		}
+
 		// template<class T>
 		// struct InternalHisInfo{
 		//	std::string name;
@@ -1059,9 +1013,7 @@ class PlotRegistry {
 			} else if (Plot2DPolyExist(name)) {
 				this->Plots_2DPoly[name]->Write(0, 2, 0);
 			} else {
-				std::string mess = "Unable to write plot " + std::string(name) + " as it doesn't exist";
-				this->console->error("{}", mess);
-				throw mess;
+				this->PlotError("Unable to write plot ", name, " as it doesn't exist");
 			}
 		}
 
