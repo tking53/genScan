@@ -124,14 +124,14 @@ void SingleGroverProcessor::Finalize() {
 
 void SingleGroverProcessor::DeclarePlots(PLOTS::PlotRegistry* hismanager) {
 	// SingleGrover diagnostic plots, always want these no matter what
-	hismanager->RegisterPlot<TH2F>("HPGE_1000", "Low Gain Energies; Energy (keV); Leaf (arb.)", this->h2dsettings.at(1000));
-	hismanager->RegisterPlot<TH2F>("HPGE_1001", "High Gain Energies; Energy (keV); Leaf (arb.)", this->h2dsettings.at(1001));
+	hismanager->RegisterPlot<TH2D>("HPGE_1000", "Low Gain Energies; Energy (keV); Leaf (arb.)", this->h2dsettings.at(1000));
+	hismanager->RegisterPlot<TH2D>("HPGE_1001", "High Gain Energies; Energy (keV); Leaf (arb.)", this->h2dsettings.at(1001));
 
-	hismanager->RegisterPlot<TH2F>("HPGE_2000", "Low Gain #gamma-#gamma Matrix; Energy (keV); Energy (keV)", this->h2dsettings.at(2000));
-	hismanager->RegisterPlot<TH2F>("HPGE_20008", "Low Gain #gamma-#gamma Matrix; Energy (8 keV/bin); Energy (8 keV/bin)", this->h2dsettings.at(20008));
+	hismanager->RegisterPlot<TH2D>("HPGE_2000", "Low Gain #gamma-#gamma Matrix; Energy (keV); Energy (keV)", this->h2dsettings.at(2000));
+	hismanager->RegisterPlot<TH2D>("HPGE_20008", "Low Gain #gamma-#gamma Matrix; Energy (8 keV/bin); Energy (8 keV/bin)", this->h2dsettings.at(20008));
 
-	hismanager->RegisterPlot<TH2F>("HPGE_2001", "High Gain #gamma-#gamma Matrix; Energy (keV); Energy (keV)", this->h2dsettings.at(2000));
-	hismanager->RegisterPlot<TH2F>("HPGE_20018", "High Gain #gamma-#gamma Matrix; Energy (8 keV/bin); Energy (8 keV/bin)", this->h2dsettings.at(20008));
+	hismanager->RegisterPlot<TH2D>("HPGE_2001", "High Gain #gamma-#gamma Matrix; Energy (keV); Energy (keV)", this->h2dsettings.at(2000));
+	hismanager->RegisterPlot<TH2D>("HPGE_20018", "High Gain #gamma-#gamma Matrix; Energy (8 keV/bin); Energy (8 keV/bin)", this->h2dsettings.at(20008));
 	this->console->info("Finished Declaring Plots");
 }
 

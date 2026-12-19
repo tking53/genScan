@@ -136,16 +136,16 @@ void VetoProcessor::Finalize() {
 }
 
 void VetoProcessor::DeclarePlots(PLOTS::PlotRegistry* hismanager) {
-	hismanager->RegisterPlot<TH1F>("VETO_1000", "Max Front Veto; Energy (arb.);", this->h1dsettings.at(1000));
-	hismanager->RegisterPlot<TH1F>("VETO_1010", "Max Front Veto; Energy (arb.);", this->h1dsettings.at(1010));
+	hismanager->RegisterPlot<TH1D>("VETO_1000", "Max Front Veto; Energy (arb.);", this->h1dsettings.at(1000));
+	hismanager->RegisterPlot<TH1D>("VETO_1010", "Max Front Veto; Energy (arb.);", this->h1dsettings.at(1010));
 
-	hismanager->RegisterPlot<TH1F>("VETO_2000", "Max Rear Veto; Energy (arb.);", this->h1dsettings.at(2000));
-	hismanager->RegisterPlot<TH1F>("VETO_2010", "Max Rear Veto; Energy (arb.);", this->h1dsettings.at(2010));
+	hismanager->RegisterPlot<TH1D>("VETO_2000", "Max Rear Veto; Energy (arb.);", this->h1dsettings.at(2000));
+	hismanager->RegisterPlot<TH1D>("VETO_2010", "Max Rear Veto; Energy (arb.);", this->h1dsettings.at(2010));
 
-	hismanager->RegisterPlot<TH2F>("VETO_3000", "Max Front Veto vs Max Rear Veto; Energy (arb.); Energy (arb.)", this->h2dsettings.at(3000));
-	hismanager->RegisterPlot<TH2F>("VETO_30008", "Max Front Veto vs Max Rear Veto; Energy (arb.); Energy (arb.)", this->h2dsettings.at(30008));
+	hismanager->RegisterPlot<TH2D>("VETO_3000", "Max Front Veto vs Max Rear Veto; Energy (arb.); Energy (arb.)", this->h2dsettings.at(3000));
+	hismanager->RegisterPlot<TH2D>("VETO_30008", "Max Front Veto vs Max Rear Veto; Energy (arb.); Energy (arb.)", this->h2dsettings.at(30008));
 
-	hismanager->RegisterPlot<TH2F>("VETO_4000", "Max Rear Veto PSD; Energy (arb.); PSD (arb.);", this->h2dsettings.at(4000));
+	hismanager->RegisterPlot<TH2D>("VETO_4000", "Max Rear Veto PSD; Energy (arb.); PSD (arb.);", this->h2dsettings.at(4000));
 
 	this->console->info("Finished Declaring Plots");
 }

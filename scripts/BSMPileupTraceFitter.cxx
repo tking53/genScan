@@ -77,7 +77,7 @@ void BSMPileupTraceFitter(const std::string& filename, const std::string& oup, c
 
 	auto fit_pulse = [&](const unsigned int& thread_id, const ROOT::RVec<ProcessorStruct::BSMSingle>& f) {
 		if (histos[thread_id] == nullptr) {
-			histos[thread_id] = new TH1F(("h" + std::to_string(thread_id)).c_str(), "", f[0].trace.size(), 0, f[0].trace.size());
+			histos[thread_id] = new TH1D(("h" + std::to_string(thread_id)).c_str(), "", f[0].trace.size(), 0, f[0].trace.size());
 		}
 		for (size_t ii = 0; ii < f[0].trace.size(); ++ii) {
 			histos[thread_id]->SetBinContent(ii, f[0].trace[ii]);

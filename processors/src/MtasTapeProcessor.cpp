@@ -188,10 +188,10 @@ void MtasTapeProcessor::Finalize() {
 
 void MtasTapeProcessor::DeclarePlots(PLOTS::PlotRegistry* hismanager) {
 	// MtasTape diagnostic plots, always want these no matter what
-	hismanager->RegisterPlot<TH2F>("TAPE_1000", "Cycle Number vs Logic Signals; Logic Value (arb.); Cycle Number (arb.)", this->h2dsettings.at(1000));
-	hismanager->RegisterPlot<TH2F>("TAPE_2000", "Cycle Number ; Cycle Number (arb.); Cycle Roll (arb.)", this->h2dsettings.at(2000));
+	hismanager->RegisterPlot<TH2D>("TAPE_1000", "Cycle Number vs Logic Signals; Logic Value (arb.); Cycle Number (arb.)", this->h2dsettings.at(1000));
+	hismanager->RegisterPlot<TH2D>("TAPE_2000", "Cycle Number ; Cycle Number (arb.); Cycle Roll (arb.)", this->h2dsettings.at(2000));
 
-	hismanager->RegisterPlot<TH1F>("TAPE_3000", "Logic Signals; Logic Value (arb.)", this->h1dsettings.at(3000));
+	hismanager->RegisterPlot<TH1D>("TAPE_3000", "Logic Signals; Logic Value (arb.)", this->h1dsettings.at(3000));
 	this->console->info("Finished Declaring Plots");
 }
 

@@ -421,59 +421,59 @@ void PSPMTProcessor::Finalize() {
 }
 
 void PSPMTProcessor::DeclarePlots(PLOTS::PlotRegistry* hismanager) {
-	hismanager->RegisterPlot<TH2F>("PSPMT_1901", "Low Gain Image; Position (arb.); Position (arb.)", this->h2dsettings.at(1901));
-	hismanager->RegisterPlot<TH2F>("PSPMT_1902", "High Gain Image; Position (arb.); Position (arb.)", this->h2dsettings.at(1902));
-	hismanager->RegisterPlot<TH2F>("PSPMT_1903", "Low Gain QDC::Image; Position (arb.); Position (arb.)", this->h2dsettings.at(1903));
-	hismanager->RegisterPlot<TH2F>("PSPMT_1904", "High Gain QDC::Image; Position (arb.); Position (arb.)", this->h2dsettings.at(1904));
+	hismanager->RegisterPlot<TH2D>("PSPMT_1901", "Low Gain Image; Position (arb.); Position (arb.)", this->h2dsettings.at(1901));
+	hismanager->RegisterPlot<TH2D>("PSPMT_1902", "High Gain Image; Position (arb.); Position (arb.)", this->h2dsettings.at(1902));
+	hismanager->RegisterPlot<TH2D>("PSPMT_1903", "Low Gain QDC::Image; Position (arb.); Position (arb.)", this->h2dsettings.at(1903));
+	hismanager->RegisterPlot<TH2D>("PSPMT_1904", "High Gain QDC::Image; Position (arb.); Position (arb.)", this->h2dsettings.at(1904));
 
-	hismanager->RegisterPlot<TH2F>("PSPMT_1901_U", "Low Gain Image : Ungated; Position (arb.); Position (arb.)", this->h2dsettings.at(1901));
-	hismanager->RegisterPlot<TH2F>("PSPMT_1902_U", "High Gain Image : Ungated; Position (arb.); Position (arb.)", this->h2dsettings.at(1902));
-	hismanager->RegisterPlot<TH2F>("PSPMT_1903_U", "Low Gain QDC::Image : Ungated; Position (arb.); Position (arb.)", this->h2dsettings.at(1903));
-	hismanager->RegisterPlot<TH2F>("PSPMT_1904_U", "High Gain QDC::Image : Ungated; Position (arb.); Position (arb.)", this->h2dsettings.at(1904));
+	hismanager->RegisterPlot<TH2D>("PSPMT_1901_U", "Low Gain Image : Ungated; Position (arb.); Position (arb.)", this->h2dsettings.at(1901));
+	hismanager->RegisterPlot<TH2D>("PSPMT_1902_U", "High Gain Image : Ungated; Position (arb.); Position (arb.)", this->h2dsettings.at(1902));
+	hismanager->RegisterPlot<TH2D>("PSPMT_1903_U", "Low Gain QDC::Image : Ungated; Position (arb.); Position (arb.)", this->h2dsettings.at(1903));
+	hismanager->RegisterPlot<TH2D>("PSPMT_1904_U", "High Gain QDC::Image : Ungated; Position (arb.); Position (arb.)", this->h2dsettings.at(1904));
 
-	hismanager->RegisterPlot<TH1F>("PSPMT_2001", "Low Gain Dynode; Energy (arb.)", this->h1dsettings.at(2001));
-	hismanager->RegisterPlot<TH1F>("PSPMT_2002", "High Gain Dynode; Energy (arb.)", this->h1dsettings.at(2002));
-	hismanager->RegisterPlot<TH2F>("PSPMT_2003", "Low Gain Multiplicities (Dynode, xa, xb, ya, yb); Multiplicity (arb.)", this->h2dsettings.at(2003));
-	hismanager->RegisterPlot<TH2F>("PSPMT_2004", "High Gain Multiplicities (Dynode, xa, xb, ya, yb); Multiplicity (arb.)", this->h2dsettings.at(2004));
+	hismanager->RegisterPlot<TH1D>("PSPMT_2001", "Low Gain Dynode; Energy (arb.)", this->h1dsettings.at(2001));
+	hismanager->RegisterPlot<TH1D>("PSPMT_2002", "High Gain Dynode; Energy (arb.)", this->h1dsettings.at(2002));
+	hismanager->RegisterPlot<TH2D>("PSPMT_2003", "Low Gain Multiplicities (Dynode, xa, xb, ya, yb); Multiplicity (arb.)", this->h2dsettings.at(2003));
+	hismanager->RegisterPlot<TH2D>("PSPMT_2004", "High Gain Multiplicities (Dynode, xa, xb, ya, yb); Multiplicity (arb.)", this->h2dsettings.at(2004));
 
-	hismanager->RegisterPlot<TH1F>("PSPMT_2001_U", "Low Gain Dynode: Ungated; Energy (arb.)", this->h1dsettings.at(2001));
-	hismanager->RegisterPlot<TH1F>("PSPMT_2002_U", "High Gain Dynode: Ungated; Energy (arb.)", this->h1dsettings.at(2002));
-	hismanager->RegisterPlot<TH2F>("PSPMT_2003_U", "Low Gain Multiplicities: Ungated (Dynode, xa, xb, ya, yb); Multiplicity (arb.)", this->h2dsettings.at(2003));
-	hismanager->RegisterPlot<TH2F>("PSPMT_2004_U", "High Gain Multiplicities: Ungated (Dynode, xa, xb, ya, yb); Multiplicity (arb.)", this->h2dsettings.at(2004));
+	hismanager->RegisterPlot<TH1D>("PSPMT_2001_U", "Low Gain Dynode: Ungated; Energy (arb.)", this->h1dsettings.at(2001));
+	hismanager->RegisterPlot<TH1D>("PSPMT_2002_U", "High Gain Dynode: Ungated; Energy (arb.)", this->h1dsettings.at(2002));
+	hismanager->RegisterPlot<TH2D>("PSPMT_2003_U", "Low Gain Multiplicities: Ungated (Dynode, xa, xb, ya, yb); Multiplicity (arb.)", this->h2dsettings.at(2003));
+	hismanager->RegisterPlot<TH2D>("PSPMT_2004_U", "High Gain Multiplicities: Ungated (Dynode, xa, xb, ya, yb); Multiplicity (arb.)", this->h2dsettings.at(2004));
 
-	hismanager->RegisterPlot<TH2F>("PSPMT_2101", "Low Gain Anodes vs Low Gain Dynode; Energy (arb.)", this->h2dsettings.at(2101));
-	hismanager->RegisterPlot<TH2F>("PSPMT_2102", "High Gain Anodes vs High Gain Dynode; Energy (arb.)", this->h2dsettings.at(2102));
+	hismanager->RegisterPlot<TH2D>("PSPMT_2101", "Low Gain Anodes vs Low Gain Dynode; Energy (arb.)", this->h2dsettings.at(2101));
+	hismanager->RegisterPlot<TH2D>("PSPMT_2102", "High Gain Anodes vs High Gain Dynode; Energy (arb.)", this->h2dsettings.at(2102));
 
-	hismanager->RegisterPlot<TH2F>("PSPMT_2101_U", "Low Gain Anodes vs Low Gain Dynode: Ungated; Energy (arb.)", this->h2dsettings.at(2101));
-	hismanager->RegisterPlot<TH2F>("PSPMT_2102_U", "High Gain Anodes vs High Gain Dynode: Ungated; Energy (arb.)", this->h2dsettings.at(2102));
+	hismanager->RegisterPlot<TH2D>("PSPMT_2101_U", "Low Gain Anodes vs Low Gain Dynode: Ungated; Energy (arb.)", this->h2dsettings.at(2101));
+	hismanager->RegisterPlot<TH2D>("PSPMT_2102_U", "High Gain Anodes vs High Gain Dynode: Ungated; Energy (arb.)", this->h2dsettings.at(2102));
 
-	hismanager->RegisterPlot<TH2F>("PSPMT_2201", "Inividual Low Gain Anode; Energy (arb.); Position (arb.)", this->h2dsettings.at(2201));
-	hismanager->RegisterPlot<TH2F>("PSPMT_2202", "Inividual High Gain Anode; Energy (arb.); Position (arb.)", this->h2dsettings.at(2201));
+	hismanager->RegisterPlot<TH2D>("PSPMT_2201", "Inividual Low Gain Anode; Energy (arb.); Position (arb.)", this->h2dsettings.at(2201));
+	hismanager->RegisterPlot<TH2D>("PSPMT_2202", "Inividual High Gain Anode; Energy (arb.); Position (arb.)", this->h2dsettings.at(2201));
 
 	// Babel Plots
-	hismanager->RegisterPlot<TH2F>("PSPMT_2203", "Low Gain Dynode vs Low Gain X position; Position (arb.); Energy (arb.)", this->h2dsettings.at(2203));
-	hismanager->RegisterPlot<TH2F>("PSPMT_2204", "Low Gain Dynode vs Low Gain Y position; Position (arb.); Energy (arb.)", this->h2dsettings.at(2204));
-	hismanager->RegisterPlot<TH2F>("PSPMT_2205", "High Gain Dynode vs High Gain X position; Position (arb.); Energy (arb.)", this->h2dsettings.at(2205));
-	hismanager->RegisterPlot<TH2F>("PSPMT_2206", "High Gain Dynode vs High Gain Y position; Position (arb.); Energy (arb.)", this->h2dsettings.at(2206));
+	hismanager->RegisterPlot<TH2D>("PSPMT_2203", "Low Gain Dynode vs Low Gain X position; Position (arb.); Energy (arb.)", this->h2dsettings.at(2203));
+	hismanager->RegisterPlot<TH2D>("PSPMT_2204", "Low Gain Dynode vs Low Gain Y position; Position (arb.); Energy (arb.)", this->h2dsettings.at(2204));
+	hismanager->RegisterPlot<TH2D>("PSPMT_2205", "High Gain Dynode vs High Gain X position; Position (arb.); Energy (arb.)", this->h2dsettings.at(2205));
+	hismanager->RegisterPlot<TH2D>("PSPMT_2206", "High Gain Dynode vs High Gain Y position; Position (arb.); Energy (arb.)", this->h2dsettings.at(2206));
 
-	hismanager->RegisterPlot<TH2F>("PSPMT_2203_U", "Low Gain Dynode vs Low Gain X position: Ungated; Position (arb.); Energy (arb.)", this->h2dsettings.at(2203));
-	hismanager->RegisterPlot<TH2F>("PSPMT_2204_U", "Low Gain Dynode vs Low Gain Y position: Ungated; Position (arb.); Energy (arb.)", this->h2dsettings.at(2204));
-	hismanager->RegisterPlot<TH2F>("PSPMT_2205_U", "High Gain Dynode vs High Gain X position: Ungated; Position (arb.); Energy (arb.)", this->h2dsettings.at(2205));
-	hismanager->RegisterPlot<TH2F>("PSPMT_2206_U", "High Gain Dynode vs High Gain Y position: Ungated; Position (arb.); Energy (arb.)", this->h2dsettings.at(2206));
+	hismanager->RegisterPlot<TH2D>("PSPMT_2203_U", "Low Gain Dynode vs Low Gain X position: Ungated; Position (arb.); Energy (arb.)", this->h2dsettings.at(2203));
+	hismanager->RegisterPlot<TH2D>("PSPMT_2204_U", "Low Gain Dynode vs Low Gain Y position: Ungated; Position (arb.); Energy (arb.)", this->h2dsettings.at(2204));
+	hismanager->RegisterPlot<TH2D>("PSPMT_2205_U", "High Gain Dynode vs High Gain X position: Ungated; Position (arb.); Energy (arb.)", this->h2dsettings.at(2205));
+	hismanager->RegisterPlot<TH2D>("PSPMT_2206_U", "High Gain Dynode vs High Gain Y position: Ungated; Position (arb.); Energy (arb.)", this->h2dsettings.at(2206));
 
 
-	hismanager->RegisterPlot<TH2F>("PSPMT_2211", "Low Gain Num Anodes vs AnodeSum; Energy (arb.); Mult. (arb.)", this->h2dsettings.at(2211));
-	hismanager->RegisterPlot<TH2F>("PSPMT_2212", "High Gain Num Anodes vs AnodeSum; Energy (arb.); Mult. (arb.)", this->h2dsettings.at(2212));
+	hismanager->RegisterPlot<TH2D>("PSPMT_2211", "Low Gain Num Anodes vs AnodeSum; Energy (arb.); Mult. (arb.)", this->h2dsettings.at(2211));
+	hismanager->RegisterPlot<TH2D>("PSPMT_2212", "High Gain Num Anodes vs AnodeSum; Energy (arb.); Mult. (arb.)", this->h2dsettings.at(2212));
 
-	hismanager->RegisterPlot<TH2F>("PSPMT_2301", "Low Gain Anodesum vs Low Gain Dynode; Energy (arb.)", this->h2dsettings.at(2301));
-	hismanager->RegisterPlot<TH2F>("PSPMT_2302", "High Gain Anodesum vs High Gain Dynode; Energy (arb.)", this->h2dsettings.at(2302));
-	hismanager->RegisterPlot<TH2F>("PSPMT_2303", "Low Gain QDC::Anodesum vs Low Gain QDC::Dynode; Energy (arb.)", this->h2dsettings.at(2303));
-	hismanager->RegisterPlot<TH2F>("PSPMT_2304", "High Gain QDC::Anodesum vs High Gain QDC::Dynode; Energy (arb.)", this->h2dsettings.at(2304));
+	hismanager->RegisterPlot<TH2D>("PSPMT_2301", "Low Gain Anodesum vs Low Gain Dynode; Energy (arb.)", this->h2dsettings.at(2301));
+	hismanager->RegisterPlot<TH2D>("PSPMT_2302", "High Gain Anodesum vs High Gain Dynode; Energy (arb.)", this->h2dsettings.at(2302));
+	hismanager->RegisterPlot<TH2D>("PSPMT_2303", "Low Gain QDC::Anodesum vs Low Gain QDC::Dynode; Energy (arb.)", this->h2dsettings.at(2303));
+	hismanager->RegisterPlot<TH2D>("PSPMT_2304", "High Gain QDC::Anodesum vs High Gain QDC::Dynode; Energy (arb.)", this->h2dsettings.at(2304));
 	
-	hismanager->RegisterPlot<TH2F>("PSPMT_2301_U", "Low Gain Anodesum vs Low Gain Dynode: Ungated; Energy (arb.)", this->h2dsettings.at(2301));
-	hismanager->RegisterPlot<TH2F>("PSPMT_2302_U", "High Gain Anodesum vs High Gain Dynode: Ungated; Energy (arb.)", this->h2dsettings.at(2302));
-	hismanager->RegisterPlot<TH2F>("PSPMT_2303_U", "Low Gain QDC::Anodesum vs Low Gain QDC::Dynode: Ungated; Energy (arb.)", this->h2dsettings.at(2303));
-	hismanager->RegisterPlot<TH2F>("PSPMT_2304_U", "High Gain QDC::Anodesum vs High Gain QDC::Dynode: Ungated; Energy (arb.)", this->h2dsettings.at(2304));
+	hismanager->RegisterPlot<TH2D>("PSPMT_2301_U", "Low Gain Anodesum vs Low Gain Dynode: Ungated; Energy (arb.)", this->h2dsettings.at(2301));
+	hismanager->RegisterPlot<TH2D>("PSPMT_2302_U", "High Gain Anodesum vs High Gain Dynode: Ungated; Energy (arb.)", this->h2dsettings.at(2302));
+	hismanager->RegisterPlot<TH2D>("PSPMT_2303_U", "Low Gain QDC::Anodesum vs Low Gain QDC::Dynode: Ungated; Energy (arb.)", this->h2dsettings.at(2303));
+	hismanager->RegisterPlot<TH2D>("PSPMT_2304_U", "High Gain QDC::Anodesum vs High Gain QDC::Dynode: Ungated; Energy (arb.)", this->h2dsettings.at(2304));
 
 	this->console->info("Finished Declaring Plots");
 }

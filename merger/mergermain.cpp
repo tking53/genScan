@@ -454,11 +454,11 @@ int main(int argc, char* argv[]) {
 		HistogramManager->SetCheckThreads(checkthreads);
 
 		for (const auto& kv : His1D) {
-			HistogramManager->RegisterPlot<TH1F>(kv.first, "", kv.second);
+			HistogramManager->RegisterPlot<TH1D>(kv.first, "", kv.second);
 		}
 
 		for (const auto& kv : His2D) {
-			HistogramManager->RegisterPlot<TH2F>(kv.first, "", kv.second);
+			HistogramManager->RegisterPlot<TH2D>(kv.first, "", kv.second);
 		}
 
 		console->info("Generating {}.list file that contains all the declared histograms",

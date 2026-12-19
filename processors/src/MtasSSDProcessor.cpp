@@ -109,10 +109,10 @@ void MtasSSDProcessor::Finalize() {
 
 void MtasSSDProcessor::DeclarePlots(PLOTS::PlotRegistry* hismanager) {
 	// MtasSSD diagnostic plots, always want these no matter what
-	hismanager->RegisterPlot<TH1F>("SILICON_1000", "Max Si Energy; Energy (keV)", this->h1dsettings.at(1000));
-	hismanager->RegisterPlot<TH1F>("SILICON_1500", "Largest Si Position (Top - Bottom); Strip (arb.)", this->h1dsettings.at(1500));
-	hismanager->RegisterPlot<TH2F>("SILICON_2000", "Si Energy; Energy (keV); Strip (arb.)", this->h2dsettings.at(2000));
-	hismanager->RegisterPlot<TH2F>("SILICON_2500", "Max Si Energy; Energy (keV); Strip (arb.)", this->h2dsettings.at(2500));
+	hismanager->RegisterPlot<TH1D>("SILICON_1000", "Max Si Energy; Energy (keV)", this->h1dsettings.at(1000));
+	hismanager->RegisterPlot<TH1D>("SILICON_1500", "Largest Si Position (Top - Bottom); Strip (arb.)", this->h1dsettings.at(1500));
+	hismanager->RegisterPlot<TH2D>("SILICON_2000", "Si Energy; Energy (keV); Strip (arb.)", this->h2dsettings.at(2000));
+	hismanager->RegisterPlot<TH2D>("SILICON_2500", "Max Si Energy; Energy (keV); Strip (arb.)", this->h2dsettings.at(2500));
 	this->console->info("Finished Declaring Plots");
 }
 

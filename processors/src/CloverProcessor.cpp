@@ -140,13 +140,13 @@ void CloverProcessor::Finalize() {
 
 void CloverProcessor::DeclarePlots(PLOTS::PlotRegistry* hismanager) {
 	// Clover diagnostic plots
-	hismanager->RegisterPlot<TH2F>("CLOVER_100", "Clover Energies: Port(UBGR); Energy (keV); Leaf index: (arb.)", 16384, 0, 16384, this->NumClover * LeavesPerClover, 0, this->NumClover * LeavesPerClover);
-	hismanager->RegisterPlot<TH2F>("CLOVER_101", "Clover Energies: Leafs Stacked; Energy (keV); Clover index: (arb.)", 16384, 0, 16384, this->NumClover, 0, this->NumClover);
-	hismanager->RegisterPlot<TH2F>("CLOVER_102", "Clover Energies: In CloverAddback; Energy (keV); Clover index (arb.)", 16384, 0, 16384, this->NumClover, 0, this->NumClover);
+	hismanager->RegisterPlot<TH2D>("CLOVER_100", "Clover Energies: Port(UBGR); Energy (keV); Leaf index: (arb.)", 16384, 0, 16384, this->NumClover * LeavesPerClover, 0, this->NumClover * LeavesPerClover);
+	hismanager->RegisterPlot<TH2D>("CLOVER_101", "Clover Energies: Leafs Stacked; Energy (keV); Clover index: (arb.)", 16384, 0, 16384, this->NumClover, 0, this->NumClover);
+	hismanager->RegisterPlot<TH2D>("CLOVER_102", "Clover Energies: In CloverAddback; Energy (keV); Clover index (arb.)", 16384, 0, 16384, this->NumClover, 0, this->NumClover);
 
 	//! Ideas for later need some clever math to avoid giant if tree of or statments. this is probably fine, but maybe letting the compiler optimize it to a hash table is better?
-	// hismanager->RegisterPlot<TH2F>("CLOVER_103", "2Pi Clover Rings (stacked); Clover Energy (keV); Ring ID (arb.)", 16384, 0, 16384, 8, 0, 8);
-	// hismanager->RegisterPlot<TH2F>("CLOVER_104", "4Pi Clover Rings (stacked); Clover Energy (keV); Ring ID (arb.)", 16384, 0, 16384, 4, 0, 4);
+	// hismanager->RegisterPlot<TH2D>("CLOVER_103", "2Pi Clover Rings (stacked); Clover Energy (keV); Ring ID (arb.)", 16384, 0, 16384, 8, 0, 8);
+	// hismanager->RegisterPlot<TH2D>("CLOVER_104", "4Pi Clover Rings (stacked); Clover Energy (keV); Ring ID (arb.)", 16384, 0, 16384, 4, 0, 4);
 
 	this->console->info("Finished Declaring Plots");
 }

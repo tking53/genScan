@@ -91,13 +91,13 @@ void DeuteratedLiquidScintillatorProcessor::DeclarePlots(PLOTS::PlotRegistry* hi
 	override_settings(this->h2dsettings.at(4000), this->NumScintillator);
 
 	// DeuteratedLiquidScintillator diagnostic plots, always want these no matter what
-	hismanager->RegisterPlot<TH2F>("DLS_1000", "Scintillator Energies; Energy (keV); Scintillator number (arb.)", this->h2dsettings.at(1000));
-	hismanager->RegisterPlot<TH2F>("DLS_2000", "Scintillator PSDs; PSD (arb.); Scintillator number (arb.)", this->h2dsettings.at(2000));
-	hismanager->RegisterPlot<TH2F>("DLS_4000", "Scintillator Trace Max; Trace Max (arb.); Scintillator number (arb.)", this->h2dsettings.at(4000));
+	hismanager->RegisterPlot<TH2D>("DLS_1000", "Scintillator Energies; Energy (keV); Scintillator number (arb.)", this->h2dsettings.at(1000));
+	hismanager->RegisterPlot<TH2D>("DLS_2000", "Scintillator PSDs; PSD (arb.); Scintillator number (arb.)", this->h2dsettings.at(2000));
+	hismanager->RegisterPlot<TH2D>("DLS_4000", "Scintillator Trace Max; Trace Max (arb.); Scintillator number (arb.)", this->h2dsettings.at(4000));
 	for ( int ii = 0; ii < this->NumScintillator; ++ii ) {
 		std::string name = "DLS_3000_"+std::to_string(ii);
 		std::string title = "Scintillator " + std::to_string(ii) + " PSD v Energy; Energy (keV); PSD (arb.)";
-		hismanager->RegisterPlot<TH2F>(name,title,this->h2dsettings.at(3000));
+		hismanager->RegisterPlot<TH2D>(name,title,this->h2dsettings.at(3000));
 	}
 	this->console->info("Finished Declaring Plots");
 }

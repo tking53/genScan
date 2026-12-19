@@ -6,8 +6,6 @@
 #include <TAxis.h>
 #include <TColor.h>
 #include <TGraph.h>
-#include <TH2.h>
-#include <TH2F.h>
 #include <TH2Poly.h>
 #include <TList.h>
 #include <TMath.h>
@@ -193,17 +191,17 @@ void Super3HenProcessor::Finalize() {
 }
 
 void Super3HenProcessor::DeclarePlots(PLOTS::PlotRegistry* hismanager) {
-    hismanager->RegisterPlot<TH1F>("S3H_01", "3Hen energy spectrum; Energy; Counts", this->h1dsettings.at(1));
-    hismanager->RegisterPlot<TH1F>("S3H_02", "3Hen hit multiplicity spectrum; Hits per event; Counts", this->h1dsettings.at(2));
-    hismanager->RegisterPlot<TH1F>("S3H_03", "3Hen energy above coarse neutron threshold; Calibrated energy; Counts", this->h1dsettings.at(3));
-    hismanager->RegisterPlot<TH1F>("S3H_04", "3Hen energy within peak neutron window; Calibrated energy; Counts", this->h1dsettings.at(4));
-    hismanager->RegisterPlot<TH2F>("S3H_10", "3He Energy ; Energy; Hole ID ()", this->h2dsettings.at(10));
-    hismanager->RegisterPlot<TH2F>("S3H_11", "3Hen Energy by preamp; Energy; Preamp", this->h2dsettings.at(11));
-    hismanager->RegisterPlot<TH2F>("S3H_12", "3Hen energy by type;  Energy; Type", this->h2dsettings.at(12));
+    hismanager->RegisterPlot<TH1D>("S3H_01", "3Hen energy spectrum; Energy; Counts", this->h1dsettings.at(1));
+    hismanager->RegisterPlot<TH1D>("S3H_02", "3Hen hit multiplicity spectrum; Hits per event; Counts", this->h1dsettings.at(2));
+    hismanager->RegisterPlot<TH1D>("S3H_03", "3Hen energy above coarse neutron threshold; Calibrated energy; Counts", this->h1dsettings.at(3));
+    hismanager->RegisterPlot<TH1D>("S3H_04", "3Hen energy within peak neutron window; Calibrated energy; Counts", this->h1dsettings.at(4));
+    hismanager->RegisterPlot<TH2D>("S3H_10", "3He Energy ; Energy; Hole ID ()", this->h2dsettings.at(10));
+    hismanager->RegisterPlot<TH2D>("S3H_11", "3Hen Energy by preamp; Energy; Preamp", this->h2dsettings.at(11));
+    hismanager->RegisterPlot<TH2D>("S3H_12", "3Hen energy by type;  Energy; Type", this->h2dsettings.at(12));
 
-    hismanager->RegisterPlot<TH2F>("S3H_13", "3Hen ungated hit multiplicity by moderator hole; Hole ID; Hits per event", this->h2dsettings.at(13));
-    hismanager->RegisterPlot<TH2F>("S3H_14", "3He coarse-threshold hit multiplicity by moderator hole; Hole ID / Direction; Hits per event", this->h2dsettings.at(14));
-    hismanager->RegisterPlot<TH2F>("S3H_15", "3He peak-window hit multiplicity by moderator hole; Hole ID / Direction; Hits per event", this->h2dsettings.at(15));
+    hismanager->RegisterPlot<TH2D>("S3H_13", "3Hen ungated hit multiplicity by moderator hole; Hole ID; Hits per event", this->h2dsettings.at(13));
+    hismanager->RegisterPlot<TH2D>("S3H_14", "3He coarse-threshold hit multiplicity by moderator hole; Hole ID / Direction; Hits per event", this->h2dsettings.at(14));
+    hismanager->RegisterPlot<TH2D>("S3H_15", "3He peak-window hit multiplicity by moderator hole; Hole ID / Direction; Hits per event", this->h2dsettings.at(15));
     
 	
     this->S3H_100 = hismanager->RegisterPlot("S3H_100", "3Hen hit map (Downstream only); X (drawing units); Y (drawing units)");

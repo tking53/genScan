@@ -113,22 +113,22 @@ void PuckProcessor::Finalize() {
 
 void PuckProcessor::DeclarePlots(PLOTS::PlotRegistry* hismanager) {
 	// Puck diagnostic plots, always want these no matter what
-	hismanager->RegisterPlot<TH1F>("Puck_3600", "Puck Total; Energy (keV)", this->h1dsettings.at(3600));
-	hismanager->RegisterPlot<TH1F>("Puck_3601", "Puck Total No MTAS; Energy (keV)", this->h1dsettings.at(3601));
-	hismanager->RegisterPlot<TH1F>("Puck_3602", "Puck Total + MTAS Total; Energy (keV)", this->h1dsettings.at(3602));
-	hismanager->RegisterPlot<TH1F>("Puck_3610", "Puck Total; Energy (keV)", this->h1dsettings.at(3610));
-	hismanager->RegisterPlot<TH1F>("Puck_3611", "Puck Total [MTAS Pileup]; Energy (keV)", this->h1dsettings.at(3611));
-	hismanager->RegisterPlot<TH1F>("Puck_3612", "Puck Total [MTAS Saturate]; Energy (keV)", this->h1dsettings.at(3612));
+	hismanager->RegisterPlot<TH1D>("Puck_3600", "Puck Total; Energy (keV)", this->h1dsettings.at(3600));
+	hismanager->RegisterPlot<TH1D>("Puck_3601", "Puck Total No MTAS; Energy (keV)", this->h1dsettings.at(3601));
+	hismanager->RegisterPlot<TH1D>("Puck_3602", "Puck Total + MTAS Total; Energy (keV)", this->h1dsettings.at(3602));
+	hismanager->RegisterPlot<TH1D>("Puck_3610", "Puck Total; Energy (keV)", this->h1dsettings.at(3610));
+	hismanager->RegisterPlot<TH1D>("Puck_3611", "Puck Total [MTAS Pileup]; Energy (keV)", this->h1dsettings.at(3611));
+	hismanager->RegisterPlot<TH1D>("Puck_3612", "Puck Total [MTAS Saturate]; Energy (keV)", this->h1dsettings.at(3612));
 
-	hismanager->RegisterPlot<TH2F>("Puck_3650", "Puck Total vs MTAS Total; MTAS Total Energy (keV); Puck Energy (keV)", this->h2dsettings.at(3650));
-	hismanager->RegisterPlot<TH2F>("Puck_36508", "Puck Total vs MTAS Total; MTAS Total Energy (8 keV/bin); Puck Energy (8 keV/bin)", this->h2dsettings.at(36508));
-	hismanager->RegisterPlot<TH2F>("Puck_3651", "Puck Front vs MTAS Total; MTAS Total Energy (keV); Puck Energy (keV)", this->h2dsettings.at(3651));
-	hismanager->RegisterPlot<TH2F>("Puck_36518", "Puck Front vs MTAS Total; MTAS Total Energy (8 keV/bin); Puck Energy (8 keV/bin)", this->h2dsettings.at(36518));
-	hismanager->RegisterPlot<TH2F>("Puck_3652", "Puck Back vs MTAS Total; MTAS Total Energy (keV); Puck Energy (keV)", this->h2dsettings.at(3652));
-	hismanager->RegisterPlot<TH2F>("Puck_36528", "Puck Back vs MTAS Total; MTAS Total Energy (8 keV/bin); Puck Energy (8 keV/bin)", this->h2dsettings.at(36528));
+	hismanager->RegisterPlot<TH2D>("Puck_3650", "Puck Total vs MTAS Total; MTAS Total Energy (keV); Puck Energy (keV)", this->h2dsettings.at(3650));
+	hismanager->RegisterPlot<TH2D>("Puck_36508", "Puck Total vs MTAS Total; MTAS Total Energy (8 keV/bin); Puck Energy (8 keV/bin)", this->h2dsettings.at(36508));
+	hismanager->RegisterPlot<TH2D>("Puck_3651", "Puck Front vs MTAS Total; MTAS Total Energy (keV); Puck Energy (keV)", this->h2dsettings.at(3651));
+	hismanager->RegisterPlot<TH2D>("Puck_36518", "Puck Front vs MTAS Total; MTAS Total Energy (8 keV/bin); Puck Energy (8 keV/bin)", this->h2dsettings.at(36518));
+	hismanager->RegisterPlot<TH2D>("Puck_3652", "Puck Back vs MTAS Total; MTAS Total Energy (keV); Puck Energy (keV)", this->h2dsettings.at(3652));
+	hismanager->RegisterPlot<TH2D>("Puck_36528", "Puck Back vs MTAS Total; MTAS Total Energy (8 keV/bin); Puck Energy (8 keV/bin)", this->h2dsettings.at(36528));
 
-	hismanager->RegisterPlot<TH2F>("Puck_3660", "Puck Front vs Puck Back; Puck Back Energy (keV); Puck Front Energy (keV)", this->h2dsettings.at(3660));
-	hismanager->RegisterPlot<TH2F>("Puck_36608", "Puck Front vs Puck Back; Puck Back Energy (8 keV/bin); Puck Front Energy (8 keV/bin)", this->h2dsettings.at(36608));
+	hismanager->RegisterPlot<TH2D>("Puck_3660", "Puck Front vs Puck Back; Puck Back Energy (keV); Puck Front Energy (keV)", this->h2dsettings.at(3660));
+	hismanager->RegisterPlot<TH2D>("Puck_36608", "Puck Front vs Puck Back; Puck Back Energy (8 keV/bin); Puck Front Energy (8 keV/bin)", this->h2dsettings.at(36608));
 
 	this->console->info("Finished Declaring Plots");
 }

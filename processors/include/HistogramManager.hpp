@@ -252,39 +252,39 @@ class PlotRegistry {
 			this->roll_bins = roll_size;
 			// Event_size == size of RawEvent
 			// Width_size == width of the events  in rolling window
-			RegisterPlot<TH2F>("Raw", "Raw Energy; Energy (channel); Channel (arb.);", ergsize, 0.0, ergsize, numchannels, 0, numchannels);
-			RegisterPlot<TH2F>("InternalRaw", "Internal Trapezoid Filter Raw Energy; Energy (channel); Channel (arb.);", ergsize, -0.5 * ergsize, 0.5 * ergsize, numchannels, 0, numchannels);
-			RegisterPlot<TH2F>("IntegralRaw", "Internal Integral Filter Raw Energy; Energy (channel); Channel (arb.);", ergsize, -0.5 * ergsize, 0.5 * ergsize, numchannels, 0, numchannels);
-			RegisterPlot<TH2F>("Scalar", "Scalar Rate; Time (s); Channel (arb.);", scalarsize, 0.0, scalarsize, numchannels, 0, numchannels);
-			RegisterPlot<TH2F>("Scalar_M", "Scalar Rate; Time (min); Channel (arb.);", scalarsize, 0.0, scalarsize, numchannels, 0, numchannels);
-			RegisterPlot<TH2F>("Scalar_5M", "Scalar Rate; Time (5 min); Channel (arb.);", scalarsize, 0.0, scalarsize, numchannels, 0, numchannels);
-			RegisterPlot<TH2F>("Cal", "Cal. Energy; Energy (keV); Channel (arb.);", ergsize, 0.0, ergsize, numchannels, 0, numchannels);
-			RegisterPlot<TH2F>("InternalCal", "Internal Trapezoid Cal. Energy; Energy (keV); Channel (arb.);", ergsize, -0.5 * ergsize, 0.5 * ergsize, numchannels, 0, numchannels);
-			RegisterPlot<TH2F>("IntegralCal", "Internal Integral Cal. Energy; Energy (keV); Channel (arb.);", ergsize, -0.5 * ergsize, 0.5 * ergsize, numchannels, 0, numchannels);
+			RegisterPlot<TH2D>("Raw", "Raw Energy; Energy (channel); Channel (arb.);", ergsize, 0.0, ergsize, numchannels, 0, numchannels);
+			RegisterPlot<TH2D>("InternalRaw", "Internal Trapezoid Filter Raw Energy; Energy (channel); Channel (arb.);", ergsize, -0.5 * ergsize, 0.5 * ergsize, numchannels, 0, numchannels);
+			RegisterPlot<TH2D>("IntegralRaw", "Internal Integral Filter Raw Energy; Energy (channel); Channel (arb.);", ergsize, -0.5 * ergsize, 0.5 * ergsize, numchannels, 0, numchannels);
+			RegisterPlot<TH2D>("Scalar", "Scalar Rate; Time (s); Channel (arb.);", scalarsize, 0.0, scalarsize, numchannels, 0, numchannels);
+			RegisterPlot<TH2D>("Scalar_M", "Scalar Rate; Time (min); Channel (arb.);", scalarsize, 0.0, scalarsize, numchannels, 0, numchannels);
+			RegisterPlot<TH2D>("Scalar_5M", "Scalar Rate; Time (5 min); Channel (arb.);", scalarsize, 0.0, scalarsize, numchannels, 0, numchannels);
+			RegisterPlot<TH2D>("Cal", "Cal. Energy; Energy (keV); Channel (arb.);", ergsize, 0.0, ergsize, numchannels, 0, numchannels);
+			RegisterPlot<TH2D>("InternalCal", "Internal Trapezoid Cal. Energy; Energy (keV); Channel (arb.);", ergsize, -0.5 * ergsize, 0.5 * ergsize, numchannels, 0, numchannels);
+			RegisterPlot<TH2D>("IntegralCal", "Internal Integral Cal. Energy; Energy (keV); Channel (arb.);", ergsize, -0.5 * ergsize, 0.5 * ergsize, numchannels, 0, numchannels);
 			RegisterPlot<TH1D>("Event_Width", "Event Width; Time (ns);", width_size, 0.0, width_size);
 			RegisterPlot<TH1D>("Event_Size", "Num Hits Event; Event Size (arb.);", event_size, 0, event_size);
-			RegisterPlot<TH2F>("Event_Mult", "Event Size vs Channel; Channel (arb.); Event Size (arb.);", numchannels, 0, numchannels, event_size, 0, event_size);
+			RegisterPlot<TH2D>("Event_Mult", "Event Size vs Channel; Channel (arb.); Event Size (arb.);", numchannels, 0, numchannels, event_size, 0, event_size);
 			RegisterPlot<TH2D>("Channel_Hits", "Total Hits per Channel; Channel (arb.); Hits (arb.);", numchannels, 0, numchannels, 10, 0, 10);
-			RegisterPlot<TH2F>("Event_TDiff", "Event TDiff vs Channel; Channel (arb.); TDiff (ns);", numchannels, 0, numchannels, width_size, 0, width_size);
+			RegisterPlot<TH2D>("Event_TDiff", "Event TDiff vs Channel; Channel (arb.); TDiff (ns);", numchannels, 0, numchannels, width_size, 0, width_size);
 			RegisterPlot<TH2D>("Event_Scale", "Event Size vs Event Width; Time (ns); Event Size (arb.);", width_size, 0, width_size, event_size, 0, event_size);
-			RegisterPlot<TH2F>("Total_Rate", "Total Rate of All Channels; Time (s); Rollover (arb.)", scalarsize, 0, scalarsize, roll_size, 0, roll_size);
-			RegisterPlot<TH2F>("Total_Rate_M", "Total Rate of All Channels; Time (min); Rollover (arb.)", scalarsize, 0, scalarsize, roll_size, 0, roll_size);
-			RegisterPlot<TH2F>("Total_Rate_5M", "Total Rate of All Channels; Time (5 min); Rollover (arb.)", scalarsize, 0, scalarsize, roll_size, 0, roll_size);
-			RegisterPlot<TH2F>("Total_Pileup", "Map of Channels that Underwent Pileup; Linearized Mod Num (arb.); Channel Num (arb.)", PLOTS::SA, 0, PLOTS::SA, PLOTS::S6, 0, PLOTS::S6);
-			RegisterPlot<TH2F>("Total_Saturate", "Map of Channels that Saturated; Linearized Mod Num (arb.); Channel Num (arb.)", PLOTS::SA, 0, PLOTS::SA, PLOTS::S6, 0, PLOTS::S6);
-			RegisterPlot<TH2F>("Total_Hits", "Map of Channels that Fired; Linearized Mod Num (arb.); Channel Num (arb.)", PLOTS::SA, 0, PLOTS::SA, PLOTS::S6, 0, PLOTS::S6);
-			RegisterPlot<TH1F>("History_Width", "History Width; Time (us);", 100000, 0, 100000);
+			RegisterPlot<TH2D>("Total_Rate", "Total Rate of All Channels; Time (s); Rollover (arb.)", scalarsize, 0, scalarsize, roll_size, 0, roll_size);
+			RegisterPlot<TH2D>("Total_Rate_M", "Total Rate of All Channels; Time (min); Rollover (arb.)", scalarsize, 0, scalarsize, roll_size, 0, roll_size);
+			RegisterPlot<TH2D>("Total_Rate_5M", "Total Rate of All Channels; Time (5 min); Rollover (arb.)", scalarsize, 0, scalarsize, roll_size, 0, roll_size);
+			RegisterPlot<TH2D>("Total_Pileup", "Map of Channels that Underwent Pileup; Linearized Mod Num (arb.); Channel Num (arb.)", PLOTS::SA, 0, PLOTS::SA, PLOTS::S6, 0, PLOTS::S6);
+			RegisterPlot<TH2D>("Total_Saturate", "Map of Channels that Saturated; Linearized Mod Num (arb.); Channel Num (arb.)", PLOTS::SA, 0, PLOTS::SA, PLOTS::S6, 0, PLOTS::S6);
+			RegisterPlot<TH2D>("Total_Hits", "Map of Channels that Fired; Linearized Mod Num (arb.); Channel Num (arb.)", PLOTS::SA, 0, PLOTS::SA, PLOTS::S6, 0, PLOTS::S6);
+			RegisterPlot<TH1D>("History_Width", "History Width; Time (us);", 100000, 0, 100000);
 			RegisterPlot<TH1D>("Event_Delta", "Time Between Beginning of Consecutive Events; Time (ns);", 100000, 0, 100000);
 			RegisterPlot<TH1D>("Event_Spacing", "Time Between End and Beginning of Consecutive Events; Time (ns);", 100000, 0, 100000);
-			RegisterPlot<TH2F>("Trace_Size", "Trace Size vs Channel; Channel (arb.); EventTrace Size (arb.);", numchannels, 0, numchannels, 500, 0, 500);
-			RegisterPlot<TH2F>("QDC_0", "Channel vs QDC 0; QDC (arb.); Channel (arb.);", ergsize, 0, 32 * ergsize, numchannels, 0, numchannels);
-			RegisterPlot<TH2F>("QDC_1", "Channel vs QDC 1; QDC (arb.); Channel (arb.);", ergsize, 0, 32 * ergsize, numchannels, 0, numchannels);
-			RegisterPlot<TH2F>("QDC_2", "Channel vs QDC 2; QDC (arb.); Channel (arb.);", ergsize, 0, 32 * ergsize, numchannels, 0, numchannels);
-			RegisterPlot<TH2F>("QDC_3", "Channel vs QDC 3; QDC (arb.); Channel (arb.);", ergsize, 0, 32 * ergsize, numchannels, 0, numchannels);
-			RegisterPlot<TH2F>("QDC_4", "Channel vs QDC 4; QDC (arb.); Channel (arb.);", ergsize, 0, 32 * ergsize, numchannels, 0, numchannels);
-			RegisterPlot<TH2F>("QDC_5", "Channel vs QDC 5; QDC (arb.); Channel (arb.);", ergsize, 0, 32 * ergsize, numchannels, 0, numchannels);
-			RegisterPlot<TH2F>("QDC_6", "Channel vs QDC 6; QDC (arb.); Channel (arb.);", ergsize, 0, 32 * ergsize, numchannels, 0, numchannels);
-			RegisterPlot<TH2F>("QDC_7", "Channel vs QDC 7; QDC (arb.); Channel (arb.);", ergsize, 0, 32 * ergsize, numchannels, 0, numchannels);
+			RegisterPlot<TH2D>("Trace_Size", "Trace Size vs Channel; Channel (arb.); EventTrace Size (arb.);", numchannels, 0, numchannels, 500, 0, 500);
+			RegisterPlot<TH2D>("QDC_0", "Channel vs QDC 0; QDC (arb.); Channel (arb.);", ergsize, 0, 32 * ergsize, numchannels, 0, numchannels);
+			RegisterPlot<TH2D>("QDC_1", "Channel vs QDC 1; QDC (arb.); Channel (arb.);", ergsize, 0, 32 * ergsize, numchannels, 0, numchannels);
+			RegisterPlot<TH2D>("QDC_2", "Channel vs QDC 2; QDC (arb.); Channel (arb.);", ergsize, 0, 32 * ergsize, numchannels, 0, numchannels);
+			RegisterPlot<TH2D>("QDC_3", "Channel vs QDC 3; QDC (arb.); Channel (arb.);", ergsize, 0, 32 * ergsize, numchannels, 0, numchannels);
+			RegisterPlot<TH2D>("QDC_4", "Channel vs QDC 4; QDC (arb.); Channel (arb.);", ergsize, 0, 32 * ergsize, numchannels, 0, numchannels);
+			RegisterPlot<TH2D>("QDC_5", "Channel vs QDC 5; QDC (arb.); Channel (arb.);", ergsize, 0, 32 * ergsize, numchannels, 0, numchannels);
+			RegisterPlot<TH2D>("QDC_6", "Channel vs QDC 6; QDC (arb.); Channel (arb.);", ergsize, 0, 32 * ergsize, numchannels, 0, numchannels);
+			RegisterPlot<TH2D>("QDC_7", "Channel vs QDC 7; QDC (arb.); Channel (arb.);", ergsize, 0, 32 * ergsize, numchannels, 0, numchannels);
 		}
 
 		template<typename T>
