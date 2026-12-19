@@ -43,30 +43,36 @@ namespace PLOTS {
 			this->ints.Add(bin, weight, this->carries);
 		}
 
-		/// what a bin holds on top of its int, see Carries
-		long long GetCarry(const int* bin) const {
+		void Add(short* bin, long long weight) {
+			this->shorts.Add(bin, weight, this->carries);
+		}
+
+		/// what a bin holds on top of its int or short, see Carries
+		long long GetCarry(const void* bin) const {
 			const auto lock = this->LockCarries(std::this_thread::get_id() != this->owner);
 			auto it = this->carries.bins.find(bin);
 			return (it == this->carries.bins.end()) ? 0 : it->second;
 		}
 
 		/// calls function(index, carry) for those of the n bins starting at first that have a carry
-		template<typename F>
-		void ForEachCarry(const int* first, int n, F&& function) const {
-			for (auto it = this->carries.bins.lower_bound(first); it != this->carries.bins.end() and it->first < first + n; ++it) {
-				function(static_cast<int>(it->first - first), it->second);
+		template<typename B, typename F>
+		void ForEachCarry(const B* first, int n, F&& function) const {
+			const auto end = this->carries.bins.lower_bound(first + n);
+			for (auto it = this->carries.bins.lower_bound(first); it != end; ++it) {
+				function(static_cast<int>(static_cast<const B*>(it->first) - first), it->second);
 			}
 		}
 
 		/// Any thread but the one that made the queue needs this to look at the carries. While it is held no bin can go
-		/// past the end of its int, so an int and its carry that are read now belong together. Hold it only briefly,
+		/// past the end of its int or short, so a bin and its carry that are read now belong together. Hold it only briefly,
 		/// the scan may have to wait for it.
 		std::unique_lock<std::mutex> LockCarries(bool needed = true) const {
 			return needed ? std::unique_lock<std::mutex>(this->carries.mutex) : std::unique_lock<std::mutex>();
 		}
 
 		/// forget the carries of the n bins that start at first, because they are set again or deleted
-		void ClearCarries(const int* first, int n) {
+		template<typename B>
+		void ClearCarries(const B* first, int n) {
 			if (std::this_thread::get_id() != this->owner or this->carries.bins.empty()) [[likely]] {
 				return;
 			}
@@ -75,10 +81,11 @@ namespace PLOTS {
 		}
 
 		/// same as *bin = content for a content of any size
-		void Set(int* bin, long long content) {
+		template<typename B>
+		void Set(B* bin, long long content) {
 			const auto lock = this->LockCarries();
 			this->carries.bins.erase(bin);
-			*bin = static_cast<int>(content);
+			*bin = static_cast<B>(content);
 			if (*bin != content) {
 				this->carries.bins[bin] = content - *bin;
 			}
@@ -91,31 +98,35 @@ namespace PLOTS {
 				this->floats.Flush();
 				this->doubles.Flush();
 				this->ints.Flush(this->carries);
+				this->shorts.Flush(this->carries);
 			}
 		}
 
 	private:
-		/// An int bin ends at 2^31. What does not fit is kept here by bin address, so that no count is lost however
-		/// long the scan is: the content of a bin is its int plus its carry. Nearly always empty.
+		/// A short bin ends at 2^15, an int bin at 2^31. What does not fit is kept here by bin address, so that no count
+		/// is lost however long the scan is: the content of a bin is its short or int plus its carry. Few bins ever need
+		/// one, and those only touch it once per 65536 counts.
 		/// Only the thread that made the queue changes the carries, with the mutex locked because the live view reads them.
 		struct Carries {
-			std::map<const int*, long long> bins;
+			std::map<const void*, long long> bins;
 			mutable std::mutex mutex;
 		};
 
-		static void AddTo(int* bin, long long weight, Carries& carries) {
+		template<typename B>
+		static void AddTo(B* bin, long long weight, Carries& carries) {
 			const long long sum = *bin + weight;
-			if (static_cast<int>(sum) != sum) [[unlikely]] {
+			if (static_cast<B>(sum) != sum) [[unlikely]] {
 				AddWithCarry(bin, sum, carries);
 				return;
 			}
-			*bin = static_cast<int>(sum);
+			*bin = static_cast<B>(sum);
 		}
 
 		/// kept out of AddTo, which is called for every fill and stays small that way
-		[[gnu::noinline, gnu::cold]] static void AddWithCarry(int* bin, long long sum, Carries& carries) {
+		template<typename B>
+		[[gnu::noinline, gnu::cold]] static void AddWithCarry(B* bin, long long sum, Carries& carries) {
 			const std::lock_guard<std::mutex> lock(carries.mutex);
-			*bin = static_cast<int>(sum);
+			*bin = static_cast<B>(sum);
 			carries.bins[bin] += sum - *bin;
 		}
 
@@ -174,6 +185,7 @@ namespace PLOTS {
 		Ring<float> floats;
 		Ring<double> doubles;
 		Ring<int, long long> ints;
+		Ring<short, long long> shorts;
 		Carries carries;
 	};
 
@@ -183,21 +195,23 @@ namespace PLOTS {
 		size_t usedbytes = 0; ///< memory that the bins really took
 	};
 
-	/// A TH2F, TH2D or TH2I that adds to its bins through a BinQueue. Everything in ROOT that reads, sets or moves the bins
+	/// A TH2F, TH2D, TH2I or TH2S that adds to its bins through a BinQueue. Everything in ROOT that reads, sets or moves the bins
 	/// one way or another goes through the functions below, they apply the waiting fills first. So the plot is used
-	/// like any other one, with one exception: GetArray() gives the bins without the waiting fills, use GetBinContent.
+	/// like any other one, with one exception: GetArray() gives the bins without the waiting fills and without what
+	/// went past the end of a TH2I or TH2S bin, use GetBinContent.
 	/// There is no ClassDef on purpose: for ROOT this still is a T, that is what gets written to the file.
 	///
-	/// The TH2I holds the plots that only get whole number weights, a TH2F/TH2D is made from it for writing (see
-	/// LazyPlot.hpp). Unlike ROOT's it counts past 2^31 and throws for a weight that is not a whole number.
+	/// The TH2I (small plots) and TH2S (large ones) hold the plots that only get whole number weights, a TH2F/TH2D is
+	/// made from them for writing (see LazyPlot.hpp). Unlike ROOT's they count past 2^31 and 2^15, see
+	/// BinQueue::Carries, and throw for a weight that is not a whole number.
 	///
-	/// The bins of a large TH2I come straight from the operating system (mmap) instead of from ROOT. They read as 0
+	/// The bins of a large plot come straight from the operating system (mmap) instead of from ROOT. They read as 0
 	/// without taking memory, only the pages (4 to 64 kB) in which something is filled do. ROOT would write zeros to
 	/// all of them first. Nothing else changes: the bins are one normal array that never moves.
 	template<typename T>
 	class QueuedPlot : public T {
-		static constexpr bool ISINT = std::is_same_v<T, TH2I>;
-		static constexpr size_t MINMAPBYTES = 1024 * 1024; ///< smaller plots have little to gain
+		static constexpr bool ISINT = std::is_same_v<T, TH2I> or std::is_same_v<T, TH2S>;
+		static constexpr size_t MINMAPBYTES = 1024 * 1024; ///< with 4 bytes per bin, smaller plots have little to gain
 
 	public:
 		QueuedPlot(std::shared_ptr<BinQueue> q, const char* name, const char* title, int nbinsx, double xmin, double xmax, int nbinsy, double ymin, double ymax)
@@ -224,6 +238,16 @@ namespace PLOTS {
 		QueuedPlot(const QueuedPlot&) = delete;
 		QueuedPlot& operator=(const QueuedPlot&) = delete;
 
+		/// whether a plot with these bins is large: it gets them from the operating system, and LazyPlot2D makes it a TH2S
+		static bool UseMap(int nbinsx, double xmin, double xmax, int nbinsy, double ymin, double ymax) {
+			if constexpr (ISINT) {
+				// without a range ROOT finds one from the first fills and resizes the plot
+				return nbinsx > 0 and nbinsy > 0 and xmin < xmax and ymin < ymax and not TH1::GetDefaultSumw2()
+				       and (nbinsx + 2.0) * (nbinsy + 2.0) * sizeof(Int_t) >= MINMAPBYTES;
+			}
+			return false;
+		}
+
 		using T::AddBinContent;
 
 		void AddBinContent(Int_t bin) override {
@@ -241,6 +265,19 @@ namespace PLOTS {
 		void Copy(TObject& other) const override {
 			this->queue->Flush();
 			T::Copy(other);
+		}
+
+		/// ROOT would copy only the array, without what went past the end of the bins
+		TObject* Clone(const char* newname = "") const override {
+			if constexpr (std::is_same_v<T, TH2S>) {
+				this->queue->Flush();
+				const char* name = (newname != nullptr and newname[0] != '\0') ? newname : this->GetName();
+				TH2D* his = new TH2D(name, this->GetTitle(), this->GetNbinsX(), this->fXaxis.GetXmin(), this->fXaxis.GetXmax(), this->GetNbinsY(), this->fYaxis.GetXmin(), this->fYaxis.GetXmax());
+				this->CopyTo(*his);
+				return his;
+			} else {
+				return T::Clone(newname);
+			}
 		}
 
 		void Reset(Option_t* option = "") override {
@@ -381,16 +418,6 @@ namespace PLOTS {
 
 		[[noreturn, gnu::noinline, gnu::cold]] void NotWhole(double value) const {
 			throw std::runtime_error("Plot " + std::string(this->GetName()) + " keeps whole numbers but was given " + std::to_string(value) + ", add PLOTS::FractionalWeights to its RegisterPlot call");
-		}
-
-		/// whether a plot with these bins gets them from the operating system
-		static bool UseMap(int nbinsx, double xmin, double xmax, int nbinsy, double ymin, double ymax) {
-			if constexpr (ISINT) {
-				// without a range ROOT finds one from the first fills and resizes the plot
-				return nbinsx > 0 and nbinsy > 0 and xmin < xmax and ymin < ymax and not TH1::GetDefaultSumw2()
-				       and (nbinsx + 2.0) * (nbinsy + 2.0) * sizeof(Int_t) >= MINMAPBYTES;
-			}
-			return false;
 		}
 
 		size_t MapBytes() const {

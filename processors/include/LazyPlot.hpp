@@ -16,7 +16,7 @@
 
 namespace PLOTS {
 	/// Weights a 2D plot is filled with. With whole numbers (every plain Fill, or weights like 2 or -1) a TH2F/TH2D is
-	/// kept as integers during the scan: exact for any number of counts and half the memory of a TH2D. It becomes the
+	/// kept as integers during the scan: exact for any number of counts, and 2 bytes per bin for a large plot or 4 for a small one. It becomes the
 	/// TH2F/TH2D it was registered as when it is written. A plot that is filled with weights like 0.5, or that is
 	/// scaled during the scan, has to be registered with FractionalWeights as last argument.
 	enum PlotWeights {
@@ -52,10 +52,11 @@ namespace PLOTS {
 			this->makedeclared = &LazyPlot2D::Make<T, T>;
 			if constexpr (std::is_same_v<T, TH2F> or std::is_same_v<T, TH2D>) {
 				if (weights == WholeWeights) {
-					this->perbin = sizeof(Int_t);
-					this->make = &LazyPlot2D::Make<T, TH2I>;
-					this->convert = &LazyPlot2D::Convert<T>;
-					this->copylive = &LazyPlot2D::CopyLive<T>;
+					if (QueuedPlot<TH2S>::UseMap(nx, xlow, xhigh, ny, ylow, yhigh)) {
+						this->DeclareWhole<T, TH2S>();
+					} else {
+						this->DeclareWhole<T, TH2I>();
+					}
 				}
 			}
 		}
@@ -126,6 +127,14 @@ namespace PLOTS {
 	private:
 		/// T is the type the plot was registered as, S the one it has during the scan
 		template<typename T, typename S>
+		void DeclareWhole() {
+			this->perbin = sizeof(std::remove_pointer_t<decltype(S::fArray)>);
+			this->make = &LazyPlot2D::Make<T, S>;
+			this->convert = &LazyPlot2D::Convert<T, S>;
+			this->copylive = &LazyPlot2D::CopyLive<T, S>;
+		}
+
+		template<typename T, typename S>
 		static TH2* Make(const LazyPlot2D& p) {
 			TH2* his = nullptr;
 			if constexpr (std::is_same_v<T, TH2F> or std::is_same_v<T, TH2D>) {
@@ -144,14 +153,14 @@ namespace PLOTS {
 			return his;
 		}
 
-		template<typename T>
+		template<typename T, typename S>
 		static TH2* Convert(TH2* his, BinUse& use) {
-			return static_cast<QueuedPlot<TH2I>*>(his)->template ConvertTo<T>(use);
+			return static_cast<QueuedPlot<S>*>(his)->template ConvertTo<T>(use);
 		}
 
-		template<typename T>
+		template<typename T, typename S>
 		static void CopyLive(const TH2* his, TH2* copy) {
-			static_cast<const QueuedPlot<TH2I>*>(his)->CopyTo(*static_cast<T*>(copy));
+			static_cast<const QueuedPlot<S>*>(his)->CopyTo(*static_cast<T*>(copy));
 		}
 
 		std::string name;
