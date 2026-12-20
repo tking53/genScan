@@ -146,6 +146,18 @@ GenPSDOptimizer -f scan.root --crate 0 --module 1 --channel 0 --emin 25 --emax 1
 - Some digitizer software writes every sample twice, CoMPASS does when a second analog probe is recorded. The tool finds this and uses every second sample (`step`).
 - `out.root` has the PSD vs energy plots (`PSDvE_*`, same axes as `DLS_3000_x`), the FOM against energy, the average pulse of each band, and the fitted bands of every energy range in `ranges`. Check there that the fit found the right bands.
 
+The `PSDAnalyzer` calculates the same value in a scan. `GenPSDOptimizer` prints the `settings` node for it, one node is needed for every detector:
+```xml
+<Analyzer name="PSDAnalyzer" included_types="dls">
+	<settings Crate="[0]" Module="[1]" Channel="[0]" baseline="38" min="38" max="62" begin="-6" tail="10" end="80" step="2" weights="weights.txt" />
+</Analyzer>
+<Processor name="DeuteratedLiquidScintillatorProcessor" number="4" psd_source="trace" />
+```
+- With `weights=""` the gate is used (tail / total). With a weight file the pulse settings come from that file, the scan warns when the xml has other values. The file is searched in the directory GenScanor is started in.
+- `baseline` is the number of samples at the start of the trace for the baseline, the peak is searched from `min` to `max`. `threshold` (minimum peak height) and `polarity` (`auto`, `positive`, `negative`) are optional.
+- `psd_source="trace"` puts the value into the `DLS` plots and tree. The default is `digitizer` (`1 - QDC/Energy`). Saturated hits and hits without a usable trace have no trace PSD (-999), they are not in the PSD plots. The log has the number of them, and `PSD_1002` the reason.
+- Processors get the value with `PhysicsData::GetTracePSD()`.
+
 ### Currently supported file formats
 - LDF (UTK Pixie16)
 - EVT (NSCLDaq Pixie16)

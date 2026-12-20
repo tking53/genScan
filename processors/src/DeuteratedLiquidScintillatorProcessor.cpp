@@ -21,7 +21,18 @@ DeuteratedLiquidScintillatorProcessor::DeuteratedLiquidScintillatorProcessor(con
 		{3000, {8192, 0, 8192, 1000, 0, 1.0}},
 		};
 
+	this->UseTracePSD = false;
+	this->NumTracePSD = 0;
+	this->NumNoTracePSD = 0;
+}
 
+DeuteratedLiquidScintillatorProcessor::~DeuteratedLiquidScintillatorProcessor() {
+	if (this->UseTracePSD) {
+		this->console->info("Hits with a PSD from the trace : {}, without (not in the PSD plots) : {}", this->NumTracePSD, this->NumNoTracePSD);
+		if (this->NumTracePSD == 0 and this->NumNoTracePSD > 0) {
+			this->console->error("psd_source is \"trace\" but no hit has a PSD, the xml needs a PSDAnalyzer with settings for these channels");
+		}
+	}
 }
 
 [[maybe_unused]] bool DeuteratedLiquidScintillatorProcessor::PreProcess(EventHistoryManager* eventhistory, [[maybe_unused]] PLOTS::PlotRegistry* hismanager, [[maybe_unused]] CUTS::CutRegistry* cutmanager) {
@@ -31,9 +42,19 @@ DeuteratedLiquidScintillatorProcessor::DeuteratedLiquidScintillatorProcessor(con
 	summary->GetDetectorSummary(this->AllDefaultRegex["dls"], this->SummaryData);
 	for (const auto& evt : this->SummaryData) {
 		auto detpos = std::stoi(evt->GetGroup());
-		// should set the PSD to be based on the relevant portions of the baseline subtracted trace ....
-		// but fall back to the values from digitizer?
-		this->data[detpos] = {(1.0 - evt->GetQDC(this->psd_idx) / evt->GetEnergy()),evt->GetEnergy(),evt->GetTimeStamp(), std::abs(evt->GetBaselineSubtractedPSDBoundedMaxValue()), evt->GetSaturation(), evt->GetPileup(), evt->GetSubType(), evt->GetGroup(), evt->GetTags()};
+		// no fall back to the digitizer for hits without a trace PSD, the two are on different scales
+		double psd;
+		if (this->UseTracePSD) {
+			psd = evt->GetTracePSD();
+			if (psd == -999.0) {
+				++(this->NumNoTracePSD);
+			} else {
+				++(this->NumTracePSD);
+			}
+		} else {
+			psd = 1.0 - evt->GetQDC(this->psd_idx) / evt->GetEnergy();
+		}
+		this->data[detpos] = {psd,evt->GetEnergy(),evt->GetTimeStamp(), std::abs(evt->GetBaselineSubtractedPSDBoundedMaxValue()), evt->GetSaturation(), evt->GetPileup(), evt->GetSubType(), evt->GetGroup(), evt->GetTags()};
 	}
 
 	// quick transfer to root
@@ -67,6 +88,12 @@ void DeuteratedLiquidScintillatorProcessor::Init(const pugi::xml_node& config) {
 
 	this->NumScintillator = config.attribute("number").as_int(1);
 	this->psd_idx = config.attribute("psd_idx").as_ullong(0);
+	std::string source = config.attribute("psd_source").as_string("digitizer");
+	if (source != "digitizer" and source != "trace") {
+		throw std::runtime_error("DeuteratedLiquidScintillatorProcessor psd_source must be digitizer or trace, got " + source);
+	}
+	this->UseTracePSD = source == "trace";
+	this->console->info("PSD from the {}", this->UseTracePSD ? "trace (PSDAnalyzer)" : "digitizer (1 - QDC/Energy)");
 	this->rdata = std::vector<ProcessorStruct::DLS>(this->NumScintillator,ProcessorStruct::DEFAULT_DLS_STRUCT);
 
 	this->LoadHistogramSettings(config);

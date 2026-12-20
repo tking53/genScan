@@ -40,6 +40,7 @@ PhysicsData::PhysicsData(int headerlength, int eventlength, int cratenum, int mo
 
 	this->NSPerSample = 0.0;
 	this->TraceDelayNS = -1.0;
+	this->TracePSDValue = -999.0;
 }
 
 PhysicsData::PhysicsData(const PhysicsData& other)
@@ -82,7 +83,8 @@ PhysicsData::PhysicsData(const PhysicsData& other)
 	, InternalIntegralEnergy(other.InternalIntegralEnergy)
 	, AliasValue(other.AliasValue) 
 	, NSPerSample(other.NSPerSample)
-	, TraceDelayNS(other.TraceDelayNS) {
+	, TraceDelayNS(other.TraceDelayNS)
+	, TracePSDValue(other.TracePSDValue) {
 }
 
 PhysicsData::PhysicsData(PhysicsData&& other) noexcept
@@ -125,7 +127,8 @@ PhysicsData::PhysicsData(PhysicsData&& other) noexcept
 	, InternalIntegralEnergy(other.InternalIntegralEnergy)
 	, AliasValue(other.AliasValue) 
 	, NSPerSample(other.NSPerSample)
-	, TraceDelayNS(other.TraceDelayNS) {
+	, TraceDelayNS(other.TraceDelayNS)
+	, TracePSDValue(other.TracePSDValue) {
 }
 
 PhysicsData& PhysicsData::operator=(const PhysicsData& other) {
@@ -170,6 +173,7 @@ PhysicsData& PhysicsData::operator=(const PhysicsData& other) {
 		AliasValue = other.AliasValue;
 		NSPerSample = other.NSPerSample;
 		TraceDelayNS = other.TraceDelayNS;
+		TracePSDValue = other.TracePSDValue;
 	}
 	return *this;
 }
@@ -216,6 +220,7 @@ PhysicsData& PhysicsData::operator=(PhysicsData&& other) noexcept {
 		AliasValue = other.AliasValue;
 		NSPerSample = other.NSPerSample;
 		TraceDelayNS = other.TraceDelayNS;
+		TracePSDValue = other.TracePSDValue;
 	}
 	return *this;
 }
@@ -694,4 +699,12 @@ double PhysicsData::GetTraceDelayNS() const {
 
 void PhysicsData::SetTraceDelayNS(double ns) {
 	this->TraceDelayNS = ns;
+}
+
+double PhysicsData::GetTracePSD() const {
+	return this->TracePSDValue;
+}
+
+void PhysicsData::SetTracePSD(double value) {
+	this->TracePSDValue = value;
 }

@@ -422,6 +422,9 @@ public:
 	/// @brief trace delay (pre-trigger length) in ns from the channel map, -1 when unknown
 	void SetTraceDelayNS(double);
 	double GetTraceDelayNS() const;
+	/// @brief pulse shape discrimination value from the trace (set by the PSDAnalyzer), -999 when there is none
+	void SetTracePSD(double);
+	double GetTracePSD() const;
 
 private:
 	// this is info decoded from the data files
@@ -483,6 +486,7 @@ private:
 
 	double NSPerSample;
 	double TraceDelayNS;
+	double TracePSDValue;
 
 	// Trace Helper, should probably hide this from end user though
 	// and only expose what it can determine
