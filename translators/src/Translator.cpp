@@ -119,7 +119,7 @@ void Translator::SortSplitFiles() {
 		return;
 	}
 	std::vector<std::string> sortedfiles;
-	std::vector<int> sortedsizes;
+	std::vector<std::uintmax_t> sortedsizes;
 	for (const auto& idx : order) {
 		sortedfiles.push_back(this->InputFiles[idx]);
 		sortedsizes.push_back(this->FileSizes[idx]);

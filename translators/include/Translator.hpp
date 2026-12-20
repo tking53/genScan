@@ -2,6 +2,7 @@
 #define __TRANSLATOR_HPP__
 
 #include <chrono>
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <fstream>
@@ -55,7 +56,7 @@ protected:
 
 	std::vector<std::string> InputFiles;
 	std::vector<std::string> InputStems;
-	std::vector<int> FileSizes;
+	std::vector<std::uintmax_t> FileSizes;
 	bool KeepFileOrder;
 	std::ifstream CurrentFile;
 	size_t NumTotalFiles;
