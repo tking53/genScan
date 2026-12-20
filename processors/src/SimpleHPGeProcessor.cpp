@@ -60,7 +60,7 @@ void SimpleHPGeProcessor::Finalize() {
 
 void SimpleHPGeProcessor::DeclarePlots(PLOTS::PlotRegistry* hismanager) {
 	// SimpleHPGe diagnostic plots, always want these no matter what
-	hismanager->RegisterPlot<TH2F>("HPGE_1000", "HPGe Energies; Energy (keV); HPGe number (arb.)", 16384, 0, 16384, this->NumHPGe, 0, this->NumHPGe);
+	hismanager->RegisterPlot<TH2D>("HPGE_1000", "HPGe Energies; Energy (keV); HPGe number (arb.)", 16384, 0, 16384, this->NumHPGe, 0, this->NumHPGe);
 	this->console->info("Finished Declaring Plots");
 }
 

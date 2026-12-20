@@ -19,6 +19,19 @@
 
 #include "TraceHelper.hpp"
 
+/// @brief channel-map labels shared by every hit of a channel
+/// @details Owned by the ChannelMap (ChannelMap::ChannelInfo derives from it) and filled once while the config is read.
+/// Every PhysicsData of that channel points at it instead of carrying its own copies of these strings.
+struct ChannelLabels {
+	std::string type;
+	std::string subtype;
+	std::string group;
+	std::string tags;
+	std::set<std::string> taglist;
+	std::string unique_id;
+	std::string cmap_id; /**< "crate:module:channel" */
+};
+
 /// @addtogroup Events
 /// @{
 /// @details Classes associated with constructing Events
@@ -310,24 +323,24 @@ public:
 	
 	void SetQDCSumLength(const unsigned int);
 
-	// Type
-	void SetType(const std::string&);
+	// Channel-map labels (type, subtype, group, tags, unique id, cmap id)
+	/// @brief point this hit at the labels of its channel, done by ChannelMap::SetChanConfigInfo
+	/// @param[in] labels owned by the ChannelMap, which outlives every hit
+	void SetChannelLabels(const ChannelLabels*);
 
+	/// @brief the channel-map labels of this hit, nullptr until ChannelMap::SetChanConfigInfo ran
+	const ChannelLabels* GetChannelLabels() const;
+
+	// Type
 	const std::string& GetType() const;
 
 	// SubType
-	void SetSubType(const std::string&);
-
 	const std::string& GetSubType() const;
 
 	// Group
-	void SetGroup(const std::string&);
-
 	const std::string& GetGroup() const;
 
 	// Tags
-	void SetTags(const std::string&);
-
 	const std::string& GetTags() const;
 
 	// CMapID
@@ -340,13 +353,9 @@ public:
 	const std::string& GetSummaryID() const;
 
 	// UniqueID
-	void SetUniqueID(const std::string&);
-
 	const std::string& GetUniqueID() const;
 
 	// Tag List
-	void SetTagList(const std::set<std::string>&);
-
 	std::set<std::string> GetTagList() const;
 
 	bool HasTag(const std::string&) const;
@@ -366,10 +375,10 @@ public:
 		   << "\nSaturation: " << pd.Saturation
 		   << "\nPileup: " << pd.Pileup
 		   << "\nTraceLength: " << pd.Trace.GetSize()
-		   << "\nType: " << pd.Type
-		   << "\nSubtype: " << pd.SubType
-		   << "\nGroup:" << pd.Group
-		   << "\nTag: " << pd.Tags
+		   << "\nType: " << pd.GetType()
+		   << "\nSubtype: " << pd.GetSubType()
+		   << "\nGroup:" << pd.GetGroup()
+		   << "\nTag: " << pd.GetTags()
 		   << "\n)";
 		return os;
 	}
@@ -450,15 +459,11 @@ private:
 	unsigned int ESumGap;
 	unsigned int ESumBaseLine;
 
-	// this is info derived from the channel map
-	std::string Type;
-	std::string SubType;
-	std::string Group;
-	std::string Tags;
+	// this is info derived from the channel map, shared with every hit of the channel
+	const ChannelLabels* Labels;
 	std::string SummaryID;
-	std::string UniqueID;
-	std::string CMapID;
-	std::set<std::string> TagList;
+	// "crate:module:channel", only built (on first use) for a hit that has no channel-map labels yet
+	mutable std::string CMapID;
 
 	// From trace fitting info
 	std::map<std::string, std::pair<double, double>> TraceFitInfo;

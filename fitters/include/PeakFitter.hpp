@@ -441,7 +441,7 @@ struct PeakFitter2D : public PeakFitter {
 			residual->SetZTitle("#sigma");
 
 			name += "_distribution";
-			TH1* chi2dist = new TH1F(name.c_str(), "Chi2 Distribution; #sigma; counts", 1000, -10, 10);
+			TH1* chi2dist = new TH1D(name.c_str(), "Chi2 Distribution; #sigma; counts", 1000, -10, 10);
 			chi2dist->GetXaxis()->CenterTitle();
 			chi2dist->GetYaxis()->CenterTitle();
 
@@ -1502,7 +1502,7 @@ struct PeakFitter1D : public PeakFitter {
 			residual->GetYaxis()->CenterTitle();
 
 			name += "_distribution";
-			TH1* chi2dist = new TH1F(name.c_str(), "Chi2 Distribution; #sigma; counts", 1000, -10, 10);
+			TH1* chi2dist = new TH1D(name.c_str(), "Chi2 Distribution; #sigma; counts", 1000, -10, 10);
 			chi2dist->GetXaxis()->CenterTitle();
 			chi2dist->GetYaxis()->CenterTitle();
 

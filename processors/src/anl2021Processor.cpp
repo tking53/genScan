@@ -200,7 +200,7 @@ anl2021Processor::anl2021Processor(const std::string& log)
 	hismanager->Fill("LATE_1010", this->LateCycle.GetUpperBound());
 
 	auto summary = eventhistory->GetCurrentEventSummary();
-	auto types = summary->GetKnownTypes();
+	const auto& types = summary->GetKnownTypes();
 
 	this->HasMTAS = (types.find("mtas") != types.end());
 	this->HasSilicon = (types.find("silicon") != types.end());
@@ -643,140 +643,140 @@ void anl2021Processor::DeclarePlots(PLOTS::PlotRegistry* hismanager) {
 	this->ImplantProc->DeclarePlots(hismanager);
 	this->IsomerProc->DeclarePlots(hismanager);
 
-	hismanager->RegisterPlot<TH1F>("BKG_3100", "Mtas Total Background Cycle Gated anti-#beta Gated; Energy (keV)", this->h1dsettings.at(3100));
-	hismanager->RegisterPlot<TH1F>("BKG_3110", "Mtas Center Sum Background Cycle Gated anti-#beta Gated; Energy (keV)", this->h1dsettings.at(3110));
-	hismanager->RegisterPlot<TH1F>("BKG_3120", "Mtas Inner Sum Background Cycle Gated anti-#beta Gated; Energy (keV)", this->h1dsettings.at(3120));
-	hismanager->RegisterPlot<TH1F>("BKG_3130", "Mtas Middle Sum Background Cycle Gated anti-#beta Gated; Energy (keV)", this->h1dsettings.at(3130));
-	hismanager->RegisterPlot<TH1F>("BKG_3140", "Mtas Outer Sum Background Cycle Gated anti-#beta Gated; Energy (keV)", this->h1dsettings.at(3140));
-	hismanager->RegisterPlot<TH1F>("BKG_3115", "Mtas Center Stack Background Cycle Gated anti-#beta Gated; Energy (keV)", this->h1dsettings.at(3115));
-	hismanager->RegisterPlot<TH1F>("BKG_3125", "Mtas Inner Stack Background Cycle Gated anti-#beta Gated; Energy (keV)", this->h1dsettings.at(3125));
-	hismanager->RegisterPlot<TH1F>("BKG_3135", "Mtas Middle Stack Background Cycle Gated anti-#beta Gated; Energy (keV)", this->h1dsettings.at(3135));
-	hismanager->RegisterPlot<TH1F>("BKG_3145", "Mtas Outer Stack Background Cycle Gated anti-#beta Gated; Energy (keV)", this->h1dsettings.at(3145));
+	hismanager->RegisterPlot<TH1D>("BKG_3100", "Mtas Total Background Cycle Gated anti-#beta Gated; Energy (keV)", this->h1dsettings.at(3100));
+	hismanager->RegisterPlot<TH1D>("BKG_3110", "Mtas Center Sum Background Cycle Gated anti-#beta Gated; Energy (keV)", this->h1dsettings.at(3110));
+	hismanager->RegisterPlot<TH1D>("BKG_3120", "Mtas Inner Sum Background Cycle Gated anti-#beta Gated; Energy (keV)", this->h1dsettings.at(3120));
+	hismanager->RegisterPlot<TH1D>("BKG_3130", "Mtas Middle Sum Background Cycle Gated anti-#beta Gated; Energy (keV)", this->h1dsettings.at(3130));
+	hismanager->RegisterPlot<TH1D>("BKG_3140", "Mtas Outer Sum Background Cycle Gated anti-#beta Gated; Energy (keV)", this->h1dsettings.at(3140));
+	hismanager->RegisterPlot<TH1D>("BKG_3115", "Mtas Center Stack Background Cycle Gated anti-#beta Gated; Energy (keV)", this->h1dsettings.at(3115));
+	hismanager->RegisterPlot<TH1D>("BKG_3125", "Mtas Inner Stack Background Cycle Gated anti-#beta Gated; Energy (keV)", this->h1dsettings.at(3125));
+	hismanager->RegisterPlot<TH1D>("BKG_3135", "Mtas Middle Stack Background Cycle Gated anti-#beta Gated; Energy (keV)", this->h1dsettings.at(3135));
+	hismanager->RegisterPlot<TH1D>("BKG_3145", "Mtas Outer Stack Background Cycle Gated anti-#beta Gated; Energy (keV)", this->h1dsettings.at(3145));
 
-	hismanager->RegisterPlot<TH1F>("BKG_3200", "Mtas Total Background Cycle Gated; Energy (keV)", this->h1dsettings.at(3200));
-	hismanager->RegisterPlot<TH1F>("BKG_3210", "Mtas Center Sum Background Cycle Gated; Energy (keV)", this->h1dsettings.at(3210));
-	hismanager->RegisterPlot<TH1F>("BKG_3220", "Mtas Inner Sum Background Cycle Gated; Energy (keV)", this->h1dsettings.at(3220));
-	hismanager->RegisterPlot<TH1F>("BKG_3230", "Mtas Middle Sum Background Cycle Gated; Energy (keV)", this->h1dsettings.at(3230));
-	hismanager->RegisterPlot<TH1F>("BKG_3240", "Mtas Outer Sum Background Cycle Gated; Energy (keV)", this->h1dsettings.at(3240));
-	hismanager->RegisterPlot<TH1F>("BKG_3215", "Mtas Center Stack Background Cycle Gated; Energy (keV)", this->h1dsettings.at(3215));
-	hismanager->RegisterPlot<TH1F>("BKG_3225", "Mtas Inner Stack Background Cycle Gated; Energy (keV)", this->h1dsettings.at(3225));
-	hismanager->RegisterPlot<TH1F>("BKG_3235", "Mtas Middle Stack Background Cycle Gated; Energy (keV)", this->h1dsettings.at(3235));
-	hismanager->RegisterPlot<TH1F>("BKG_3245", "Mtas Outer Stack Background Cycle Gated; Energy (keV)", this->h1dsettings.at(3245));
+	hismanager->RegisterPlot<TH1D>("BKG_3200", "Mtas Total Background Cycle Gated; Energy (keV)", this->h1dsettings.at(3200));
+	hismanager->RegisterPlot<TH1D>("BKG_3210", "Mtas Center Sum Background Cycle Gated; Energy (keV)", this->h1dsettings.at(3210));
+	hismanager->RegisterPlot<TH1D>("BKG_3220", "Mtas Inner Sum Background Cycle Gated; Energy (keV)", this->h1dsettings.at(3220));
+	hismanager->RegisterPlot<TH1D>("BKG_3230", "Mtas Middle Sum Background Cycle Gated; Energy (keV)", this->h1dsettings.at(3230));
+	hismanager->RegisterPlot<TH1D>("BKG_3240", "Mtas Outer Sum Background Cycle Gated; Energy (keV)", this->h1dsettings.at(3240));
+	hismanager->RegisterPlot<TH1D>("BKG_3215", "Mtas Center Stack Background Cycle Gated; Energy (keV)", this->h1dsettings.at(3215));
+	hismanager->RegisterPlot<TH1D>("BKG_3225", "Mtas Inner Stack Background Cycle Gated; Energy (keV)", this->h1dsettings.at(3225));
+	hismanager->RegisterPlot<TH1D>("BKG_3235", "Mtas Middle Stack Background Cycle Gated; Energy (keV)", this->h1dsettings.at(3235));
+	hismanager->RegisterPlot<TH1D>("BKG_3245", "Mtas Outer Stack Background Cycle Gated; Energy (keV)", this->h1dsettings.at(3245));
 
-	hismanager->RegisterPlot<TH1F>("BKG_3300", "Mtas Total Background Cycle Gated #beta Gated; Energy (keV)", this->h1dsettings.at(3300));
-	hismanager->RegisterPlot<TH1F>("BKG_3310", "Mtas Center Sum Background Cycle Gated #beta Gated; Energy (keV)", this->h1dsettings.at(3310));
-	hismanager->RegisterPlot<TH1F>("BKG_3320", "Mtas Inner Sum Background Cycle Gated #beta Gated; Energy (keV)", this->h1dsettings.at(3320));
-	hismanager->RegisterPlot<TH1F>("BKG_3330", "Mtas Middle Sum Background Cycle Gated #beta Gated; Energy (keV)", this->h1dsettings.at(3330));
-	hismanager->RegisterPlot<TH1F>("BKG_3340", "Mtas Outer Sum Background Cycle Gated #beta Gated; Energy (keV)", this->h1dsettings.at(3340));
-	hismanager->RegisterPlot<TH1F>("BKG_3315", "Mtas Center Stack Background Cycle Gated #beta Gated; Energy (keV)", this->h1dsettings.at(3315));
-	hismanager->RegisterPlot<TH1F>("BKG_3325", "Mtas Inner Stack Background Cycle Gated #beta Gated; Energy (keV)", this->h1dsettings.at(3325));
-	hismanager->RegisterPlot<TH1F>("BKG_3335", "Mtas Middle Stack Background Cycle Gated #beta Gated; Energy (keV)", this->h1dsettings.at(3335));
-	hismanager->RegisterPlot<TH1F>("BKG_3345", "Mtas Outer Stack Background Cycle Gated #beta Gated; Energy (keV)", this->h1dsettings.at(3345));
+	hismanager->RegisterPlot<TH1D>("BKG_3300", "Mtas Total Background Cycle Gated #beta Gated; Energy (keV)", this->h1dsettings.at(3300));
+	hismanager->RegisterPlot<TH1D>("BKG_3310", "Mtas Center Sum Background Cycle Gated #beta Gated; Energy (keV)", this->h1dsettings.at(3310));
+	hismanager->RegisterPlot<TH1D>("BKG_3320", "Mtas Inner Sum Background Cycle Gated #beta Gated; Energy (keV)", this->h1dsettings.at(3320));
+	hismanager->RegisterPlot<TH1D>("BKG_3330", "Mtas Middle Sum Background Cycle Gated #beta Gated; Energy (keV)", this->h1dsettings.at(3330));
+	hismanager->RegisterPlot<TH1D>("BKG_3340", "Mtas Outer Sum Background Cycle Gated #beta Gated; Energy (keV)", this->h1dsettings.at(3340));
+	hismanager->RegisterPlot<TH1D>("BKG_3315", "Mtas Center Stack Background Cycle Gated #beta Gated; Energy (keV)", this->h1dsettings.at(3315));
+	hismanager->RegisterPlot<TH1D>("BKG_3325", "Mtas Inner Stack Background Cycle Gated #beta Gated; Energy (keV)", this->h1dsettings.at(3325));
+	hismanager->RegisterPlot<TH1D>("BKG_3335", "Mtas Middle Stack Background Cycle Gated #beta Gated; Energy (keV)", this->h1dsettings.at(3335));
+	hismanager->RegisterPlot<TH1D>("BKG_3345", "Mtas Outer Stack Background Cycle Gated #beta Gated; Energy (keV)", this->h1dsettings.at(3345));
 
-	hismanager->RegisterPlot<TH2F>("BKG_3411", "Raw IndividualPMT C PMTs Background Cycle gated; Energy (channel); PMT (arb.)", this->h2dsettings.at(3411));
-	hismanager->RegisterPlot<TH2F>("BKG_3412", "Raw IndividualPMT I PMTs Background Cycle gated; Energy (channel); PMT (arb.)", this->h2dsettings.at(3412));
-	hismanager->RegisterPlot<TH2F>("BKG_3413", "Raw IndividualPMT M PMTs Background Cycle gated; Energy (channel); PMT (arb.)", this->h2dsettings.at(3413));
-	hismanager->RegisterPlot<TH2F>("BKG_3414", "Raw IndividualPMT O PMTs Background Cycle gated; Energy (channel); PMT (arb.)", this->h2dsettings.at(3414));
+	hismanager->RegisterPlot<TH2D>("BKG_3411", "Raw IndividualPMT C PMTs Background Cycle gated; Energy (channel); PMT (arb.)", this->h2dsettings.at(3411));
+	hismanager->RegisterPlot<TH2D>("BKG_3412", "Raw IndividualPMT I PMTs Background Cycle gated; Energy (channel); PMT (arb.)", this->h2dsettings.at(3412));
+	hismanager->RegisterPlot<TH2D>("BKG_3413", "Raw IndividualPMT M PMTs Background Cycle gated; Energy (channel); PMT (arb.)", this->h2dsettings.at(3413));
+	hismanager->RegisterPlot<TH2D>("BKG_3414", "Raw IndividualPMT O PMTs Background Cycle gated; Energy (channel); PMT (arb.)", this->h2dsettings.at(3414));
 
-	hismanager->RegisterPlot<TH2F>("BKG_3511", "Calibrated IndividualPMT C PMTs Background Cycle gated; Energy (keV); PMT (arb.)", this->h2dsettings.at(3511));
-	hismanager->RegisterPlot<TH2F>("BKG_3512", "Calibrated IndividualPMT I PMTs Background Cycle gated; Energy (keV); PMT (arb.)", this->h2dsettings.at(3512));
-	hismanager->RegisterPlot<TH2F>("BKG_3513", "Calibrated IndividualPMT M PMTs Background Cycle gated; Energy (keV); PMT (arb.)", this->h2dsettings.at(3513));
-	hismanager->RegisterPlot<TH2F>("BKG_3514", "Calibrated IndividualPMT O PMTs Background Cycle gated; Energy (keV); PMT (arb.)", this->h2dsettings.at(3514));
+	hismanager->RegisterPlot<TH2D>("BKG_3511", "Calibrated IndividualPMT C PMTs Background Cycle gated; Energy (keV); PMT (arb.)", this->h2dsettings.at(3511));
+	hismanager->RegisterPlot<TH2D>("BKG_3512", "Calibrated IndividualPMT I PMTs Background Cycle gated; Energy (keV); PMT (arb.)", this->h2dsettings.at(3512));
+	hismanager->RegisterPlot<TH2D>("BKG_3513", "Calibrated IndividualPMT M PMTs Background Cycle gated; Energy (keV); PMT (arb.)", this->h2dsettings.at(3513));
+	hismanager->RegisterPlot<TH2D>("BKG_3514", "Calibrated IndividualPMT O PMTs Background Cycle gated; Energy (keV); PMT (arb.)", this->h2dsettings.at(3514));
 
-	hismanager->RegisterPlot<TH2F>("IRRAD_2100", "HPGe Irradiation Cycle Gated anti-#beta Gated; Energy (keV); Crystal Number (arb.)", this->h2dsettings.at(2100));
-	hismanager->RegisterPlot<TH2F>("IRRAD_2160", "HPGe vs Cycle Time (ms) anti-#beta-gated; Energy (keV); Cycle Time (ms)", this->h2dsettings.at(2160));
-	hismanager->RegisterPlot<TH2F>("IRRAD_2161", "HPGe vs Cycle Time (s) anti-#beta-gated; Energy (keV); Cycle Time (s)", this->h2dsettings.at(2161));
-	hismanager->RegisterPlot<TH2F>("IRRAD_2162", "HPGe vs Cycle Time (min) anti-#beta-gated; Energy (keV); Cycle Time (min)", this->h2dsettings.at(2162));
-	hismanager->RegisterPlot<TH2F>("IRRAD_2163", "HPGe vs Cycle Time (hr) anti-#beta-gated; Energy (keV); Cycle Time (hr)", this->h2dsettings.at(2163));
+	hismanager->RegisterPlot<TH2D>("IRRAD_2100", "HPGe Irradiation Cycle Gated anti-#beta Gated; Energy (keV); Crystal Number (arb.)", this->h2dsettings.at(2100));
+	hismanager->RegisterPlot<TH2D>("IRRAD_2160", "HPGe vs Cycle Time (ms) anti-#beta-gated; Energy (keV); Cycle Time (ms)", this->h2dsettings.at(2160));
+	hismanager->RegisterPlot<TH2D>("IRRAD_2161", "HPGe vs Cycle Time (s) anti-#beta-gated; Energy (keV); Cycle Time (s)", this->h2dsettings.at(2161));
+	hismanager->RegisterPlot<TH2D>("IRRAD_2162", "HPGe vs Cycle Time (min) anti-#beta-gated; Energy (keV); Cycle Time (min)", this->h2dsettings.at(2162));
+	hismanager->RegisterPlot<TH2D>("IRRAD_2163", "HPGe vs Cycle Time (hr) anti-#beta-gated; Energy (keV); Cycle Time (hr)", this->h2dsettings.at(2163));
 
-	hismanager->RegisterPlot<TH2F>("IRRAD_2200", "HPGe Irradiation Cycle Gated; Energy (keV); Crystal Number (arb.)", this->h2dsettings.at(2200));
-	hismanager->RegisterPlot<TH2F>("IRRAD_2260", "HPGe vs Cycle Time (ms); Energy (keV); Cycle Time (ms)", this->h2dsettings.at(2260));
-	hismanager->RegisterPlot<TH2F>("IRRAD_2261", "HPGe vs Cycle Time (s); Energy (keV); Cycle Time (s)", this->h2dsettings.at(2261));
-	hismanager->RegisterPlot<TH2F>("IRRAD_2262", "HPGe vs Cycle Time (min); Energy (keV); Cycle Time (min)", this->h2dsettings.at(2262));
-	hismanager->RegisterPlot<TH2F>("IRRAD_2263", "HPGe vs Cycle Time (hr); Energy (keV); Cycle Time (hr)", this->h2dsettings.at(2263));
+	hismanager->RegisterPlot<TH2D>("IRRAD_2200", "HPGe Irradiation Cycle Gated; Energy (keV); Crystal Number (arb.)", this->h2dsettings.at(2200));
+	hismanager->RegisterPlot<TH2D>("IRRAD_2260", "HPGe vs Cycle Time (ms); Energy (keV); Cycle Time (ms)", this->h2dsettings.at(2260));
+	hismanager->RegisterPlot<TH2D>("IRRAD_2261", "HPGe vs Cycle Time (s); Energy (keV); Cycle Time (s)", this->h2dsettings.at(2261));
+	hismanager->RegisterPlot<TH2D>("IRRAD_2262", "HPGe vs Cycle Time (min); Energy (keV); Cycle Time (min)", this->h2dsettings.at(2262));
+	hismanager->RegisterPlot<TH2D>("IRRAD_2263", "HPGe vs Cycle Time (hr); Energy (keV); Cycle Time (hr)", this->h2dsettings.at(2263));
 
-	hismanager->RegisterPlot<TH2F>("IRRAD_2300", "HPGe Irradiation Cycle Gated #beta Gated; Energy (keV); Crystal Number (arb.)", this->h2dsettings.at(2300));
+	hismanager->RegisterPlot<TH2D>("IRRAD_2300", "HPGe Irradiation Cycle Gated #beta Gated; Energy (keV); Crystal Number (arb.)", this->h2dsettings.at(2300));
 
-	hismanager->RegisterPlot<TH2F>("IRRAD_2360", "HPGe vs Cycle Time (ms) #beta-gated; Energy (keV); Cycle Time (ms)", this->h2dsettings.at(2360));
-	hismanager->RegisterPlot<TH2F>("IRRAD_2361", "HPGe vs Cycle Time (s) #beta-gated; Energy (keV); Cycle Time (s)", this->h2dsettings.at(2361));
-	hismanager->RegisterPlot<TH2F>("IRRAD_2362", "HPGe vs Cycle Time (min) #beta-gated; Energy (keV); Cycle Time (min)", this->h2dsettings.at(2362));
-	hismanager->RegisterPlot<TH2F>("IRRAD_2363", "HPGe vs Cycle Time (hr) #beta-gated; Energy (keV); Cycle Time (hr)", this->h2dsettings.at(2363));
+	hismanager->RegisterPlot<TH2D>("IRRAD_2360", "HPGe vs Cycle Time (ms) #beta-gated; Energy (keV); Cycle Time (ms)", this->h2dsettings.at(2360));
+	hismanager->RegisterPlot<TH2D>("IRRAD_2361", "HPGe vs Cycle Time (s) #beta-gated; Energy (keV); Cycle Time (s)", this->h2dsettings.at(2361));
+	hismanager->RegisterPlot<TH2D>("IRRAD_2362", "HPGe vs Cycle Time (min) #beta-gated; Energy (keV); Cycle Time (min)", this->h2dsettings.at(2362));
+	hismanager->RegisterPlot<TH2D>("IRRAD_2363", "HPGe vs Cycle Time (hr) #beta-gated; Energy (keV); Cycle Time (hr)", this->h2dsettings.at(2363));
 
-	hismanager->RegisterPlot<TH2F>("IRRAD_2500", "HPGe Gamma-Gamma Irradiation Cycle Gated anti-#beta Gated; Energy (keV); Energy (keV)", this->h2dsettings.at(2500));
-	hismanager->RegisterPlot<TH2F>("IRRAD_2600", "HPGe Gamma-Gamma Irradiation Cycle Gated; Energy (keV); Energy (keV)", this->h2dsettings.at(2600));
-	hismanager->RegisterPlot<TH2F>("IRRAD_2700", "HPGe Gamma-Gamma Irradiation Cycle Gated #beta Gated; Energy (keV); Energy (keV)", this->h2dsettings.at(2700));
+	hismanager->RegisterPlot<TH2D>("IRRAD_2500", "HPGe Gamma-Gamma Irradiation Cycle Gated anti-#beta Gated; Energy (keV); Energy (keV)", this->h2dsettings.at(2500));
+	hismanager->RegisterPlot<TH2D>("IRRAD_2600", "HPGe Gamma-Gamma Irradiation Cycle Gated; Energy (keV); Energy (keV)", this->h2dsettings.at(2600));
+	hismanager->RegisterPlot<TH2D>("IRRAD_2700", "HPGe Gamma-Gamma Irradiation Cycle Gated #beta Gated; Energy (keV); Energy (keV)", this->h2dsettings.at(2700));
 
-	hismanager->RegisterPlot<TH2F>("MEASURE_3160", "Mtas Total vs Cycle Time (ms) anti-#beta-gated; Mtas Total Energy (keV); Cycle Time (ms)", this->h2dsettings.at(3160));
-	hismanager->RegisterPlot<TH2F>("MEASURE_3161", "Mtas Total vs Cycle Time (s) anti-#beta-gated; Mtas Total Energy (keV); Cycle Time (s)", this->h2dsettings.at(3161));
-	hismanager->RegisterPlot<TH2F>("MEASURE_3162", "Mtas Total vs Cycle Time (min) anti-#beta-gated; Mtas Total Energy (keV); Cycle Time (min)", this->h2dsettings.at(3162));
-	hismanager->RegisterPlot<TH2F>("MEASURE_3163", "Mtas Total vs Cycle Time (hr) anti-#beta-gated; Mtas Total Energy (keV); Cycle Time (hr)", this->h2dsettings.at(3163));
+	hismanager->RegisterPlot<TH2D>("MEASURE_3160", "Mtas Total vs Cycle Time (ms) anti-#beta-gated; Mtas Total Energy (keV); Cycle Time (ms)", this->h2dsettings.at(3160));
+	hismanager->RegisterPlot<TH2D>("MEASURE_3161", "Mtas Total vs Cycle Time (s) anti-#beta-gated; Mtas Total Energy (keV); Cycle Time (s)", this->h2dsettings.at(3161));
+	hismanager->RegisterPlot<TH2D>("MEASURE_3162", "Mtas Total vs Cycle Time (min) anti-#beta-gated; Mtas Total Energy (keV); Cycle Time (min)", this->h2dsettings.at(3162));
+	hismanager->RegisterPlot<TH2D>("MEASURE_3163", "Mtas Total vs Cycle Time (hr) anti-#beta-gated; Mtas Total Energy (keV); Cycle Time (hr)", this->h2dsettings.at(3163));
 
-	hismanager->RegisterPlot<TH2F>("MEASURE_3260", "Mtas Total vs Cycle Time (ms); Mtas Total Energy (keV); Cycle Time (ms)", this->h2dsettings.at(3260));
-	hismanager->RegisterPlot<TH2F>("MEASURE_3261", "Mtas Total vs Cycle Time (s); Mtas Total Energy (keV); Cycle Time (s)", this->h2dsettings.at(3261));
-	hismanager->RegisterPlot<TH2F>("MEASURE_3262", "Mtas Total vs Cycle Time (min); Mtas Total Energy (keV); Cycle Time (min)", this->h2dsettings.at(3262));
-	hismanager->RegisterPlot<TH2F>("MEASURE_3263", "Mtas Total vs Cycle Time (hr); Mtas Total Energy (keV); Cycle Time (hr)", this->h2dsettings.at(3263));
+	hismanager->RegisterPlot<TH2D>("MEASURE_3260", "Mtas Total vs Cycle Time (ms); Mtas Total Energy (keV); Cycle Time (ms)", this->h2dsettings.at(3260));
+	hismanager->RegisterPlot<TH2D>("MEASURE_3261", "Mtas Total vs Cycle Time (s); Mtas Total Energy (keV); Cycle Time (s)", this->h2dsettings.at(3261));
+	hismanager->RegisterPlot<TH2D>("MEASURE_3262", "Mtas Total vs Cycle Time (min); Mtas Total Energy (keV); Cycle Time (min)", this->h2dsettings.at(3262));
+	hismanager->RegisterPlot<TH2D>("MEASURE_3263", "Mtas Total vs Cycle Time (hr); Mtas Total Energy (keV); Cycle Time (hr)", this->h2dsettings.at(3263));
 
-	hismanager->RegisterPlot<TH2F>("MEASURE_3360", "Mtas Total vs Cycle Time (ms) #beta-gated; Mtas Total Energy (keV); Cycle Time (ms)", this->h2dsettings.at(3360));
-	hismanager->RegisterPlot<TH2F>("MEASURE_3361", "Mtas Total vs Cycle Time (s) #beta-gated; Mtas Total Energy (keV); Cycle Time (s)", this->h2dsettings.at(3361));
-	hismanager->RegisterPlot<TH2F>("MEASURE_3362", "Mtas Total vs Cycle Time (min) #beta-gated; Mtas Total Energy (keV); Cycle Time (min)", this->h2dsettings.at(3362));
-	hismanager->RegisterPlot<TH2F>("MEASURE_3363", "Mtas Total vs Cycle Time (hr) #beta-gated; Mtas Total Energy (keV); Cycle Time (hr)", this->h2dsettings.at(3363));
+	hismanager->RegisterPlot<TH2D>("MEASURE_3360", "Mtas Total vs Cycle Time (ms) #beta-gated; Mtas Total Energy (keV); Cycle Time (ms)", this->h2dsettings.at(3360));
+	hismanager->RegisterPlot<TH2D>("MEASURE_3361", "Mtas Total vs Cycle Time (s) #beta-gated; Mtas Total Energy (keV); Cycle Time (s)", this->h2dsettings.at(3361));
+	hismanager->RegisterPlot<TH2D>("MEASURE_3362", "Mtas Total vs Cycle Time (min) #beta-gated; Mtas Total Energy (keV); Cycle Time (min)", this->h2dsettings.at(3362));
+	hismanager->RegisterPlot<TH2D>("MEASURE_3363", "Mtas Total vs Cycle Time (hr) #beta-gated; Mtas Total Energy (keV); Cycle Time (hr)", this->h2dsettings.at(3363));
 
-	hismanager->RegisterPlot<TH2F>("MEASURE_31608", "Mtas Total vs Cycle Time (ms) anti-#beta-gated; Mtas Total Energy (8 keV/bin); Cycle Time (ms)", this->h2dsettings.at(31608));
-	hismanager->RegisterPlot<TH2F>("MEASURE_31618", "Mtas Total vs Cycle Time (s) anti-#beta-gated; Mtas Total Energy (8 keV/bin); Cycle Time (s)", this->h2dsettings.at(31618));
-	hismanager->RegisterPlot<TH2F>("MEASURE_31628", "Mtas Total vs Cycle Time (min) anti-#beta-gated; Mtas Total Energy (8 keV/bin); Cycle Time (min)", this->h2dsettings.at(31628));
-	hismanager->RegisterPlot<TH2F>("MEASURE_31638", "Mtas Total vs Cycle Time (hr) anti-#beta-gated; Mtas Total Energy (8 keV/bin); Cycle Time (hr)", this->h2dsettings.at(31638));
+	hismanager->RegisterPlot<TH2D>("MEASURE_31608", "Mtas Total vs Cycle Time (ms) anti-#beta-gated; Mtas Total Energy (8 keV/bin); Cycle Time (ms)", this->h2dsettings.at(31608));
+	hismanager->RegisterPlot<TH2D>("MEASURE_31618", "Mtas Total vs Cycle Time (s) anti-#beta-gated; Mtas Total Energy (8 keV/bin); Cycle Time (s)", this->h2dsettings.at(31618));
+	hismanager->RegisterPlot<TH2D>("MEASURE_31628", "Mtas Total vs Cycle Time (min) anti-#beta-gated; Mtas Total Energy (8 keV/bin); Cycle Time (min)", this->h2dsettings.at(31628));
+	hismanager->RegisterPlot<TH2D>("MEASURE_31638", "Mtas Total vs Cycle Time (hr) anti-#beta-gated; Mtas Total Energy (8 keV/bin); Cycle Time (hr)", this->h2dsettings.at(31638));
 
-	hismanager->RegisterPlot<TH2F>("MEASURE_32608", "Mtas Total vs Cycle Time (ms); Mtas Total Energy (8 keV/bin); Cycle Time (ms)", this->h2dsettings.at(32608));
-	hismanager->RegisterPlot<TH2F>("MEASURE_32618", "Mtas Total vs Cycle Time (s); Mtas Total Energy (8 keV/bin); Cycle Time (s)", this->h2dsettings.at(32618));
-	hismanager->RegisterPlot<TH2F>("MEASURE_32628", "Mtas Total vs Cycle Time (min); Mtas Total Energy (8 keV/bin); Cycle Time (min)", this->h2dsettings.at(32628));
-	hismanager->RegisterPlot<TH2F>("MEASURE_32638", "Mtas Total vs Cycle Time (hr); Mtas Total Energy (8 keV/bin); Cycle Time (hr)", this->h2dsettings.at(32638));
+	hismanager->RegisterPlot<TH2D>("MEASURE_32608", "Mtas Total vs Cycle Time (ms); Mtas Total Energy (8 keV/bin); Cycle Time (ms)", this->h2dsettings.at(32608));
+	hismanager->RegisterPlot<TH2D>("MEASURE_32618", "Mtas Total vs Cycle Time (s); Mtas Total Energy (8 keV/bin); Cycle Time (s)", this->h2dsettings.at(32618));
+	hismanager->RegisterPlot<TH2D>("MEASURE_32628", "Mtas Total vs Cycle Time (min); Mtas Total Energy (8 keV/bin); Cycle Time (min)", this->h2dsettings.at(32628));
+	hismanager->RegisterPlot<TH2D>("MEASURE_32638", "Mtas Total vs Cycle Time (hr); Mtas Total Energy (8 keV/bin); Cycle Time (hr)", this->h2dsettings.at(32638));
 
-	hismanager->RegisterPlot<TH2F>("MEASURE_33608", "Mtas Total vs Cycle Time (ms) #beta-gated; Mtas Total Energy (8 keV/bin); Cycle Time (ms)", this->h2dsettings.at(33608));
-	hismanager->RegisterPlot<TH2F>("MEASURE_33618", "Mtas Total vs Cycle Time (s) #beta-gated; Mtas Total Energy (8 keV/bin); Cycle Time (s)", this->h2dsettings.at(33618));
-	hismanager->RegisterPlot<TH2F>("MEASURE_33628", "Mtas Total vs Cycle Time (min) #beta-gated; Mtas Total Energy (8 keV/bin); Cycle Time (min)", this->h2dsettings.at(33628));
-	hismanager->RegisterPlot<TH2F>("MEASURE_33638", "Mtas Total vs Cycle Time (hr) #beta-gated; Mtas Total Energy (8 keV/bin); Cycle Time (hr)", this->h2dsettings.at(33638));
+	hismanager->RegisterPlot<TH2D>("MEASURE_33608", "Mtas Total vs Cycle Time (ms) #beta-gated; Mtas Total Energy (8 keV/bin); Cycle Time (ms)", this->h2dsettings.at(33608));
+	hismanager->RegisterPlot<TH2D>("MEASURE_33618", "Mtas Total vs Cycle Time (s) #beta-gated; Mtas Total Energy (8 keV/bin); Cycle Time (s)", this->h2dsettings.at(33618));
+	hismanager->RegisterPlot<TH2D>("MEASURE_33628", "Mtas Total vs Cycle Time (min) #beta-gated; Mtas Total Energy (8 keV/bin); Cycle Time (min)", this->h2dsettings.at(33628));
+	hismanager->RegisterPlot<TH2D>("MEASURE_33638", "Mtas Total vs Cycle Time (hr) #beta-gated; Mtas Total Energy (8 keV/bin); Cycle Time (hr)", this->h2dsettings.at(33638));
 
-	hismanager->RegisterPlot<TH2F>("MEASURE_3650", "Si Max vs Mtas Total; Mtas Total Energy (keV); Si Max (keV)", this->h2dsettings.at(3650));
-	hismanager->RegisterPlot<TH2F>("MEASURE_36508", "Si Max vs Mtas Total; Mtas Total Energy (8 keV/bin); Si Max (8 keV/bin)", this->h2dsettings.at(36508));
+	hismanager->RegisterPlot<TH2D>("MEASURE_3650", "Si Max vs Mtas Total; Mtas Total Energy (keV); Si Max (keV)", this->h2dsettings.at(3650));
+	hismanager->RegisterPlot<TH2D>("MEASURE_36508", "Si Max vs Mtas Total; Mtas Total Energy (8 keV/bin); Si Max (8 keV/bin)", this->h2dsettings.at(36508));
 
-	hismanager->RegisterPlot<TH1F>("CYCLE_1000", "Cycle Time; Cycle Time (ms);", this->h1dsettings.at(1000));
-	hismanager->RegisterPlot<TH1F>("CYCLE_1001", "Cycle Time; Cycle Time (s);", this->h1dsettings.at(1001));
-	hismanager->RegisterPlot<TH1F>("CYCLE_1002", "Cycle Time; Cycle Time (min);", this->h1dsettings.at(1002));
-	hismanager->RegisterPlot<TH1F>("CYCLE_1003", "Cycle Time; Cycle Time (hr);", this->h1dsettings.at(1003));
+	hismanager->RegisterPlot<TH1D>("CYCLE_1000", "Cycle Time; Cycle Time (ms);", this->h1dsettings.at(1000));
+	hismanager->RegisterPlot<TH1D>("CYCLE_1001", "Cycle Time; Cycle Time (s);", this->h1dsettings.at(1001));
+	hismanager->RegisterPlot<TH1D>("CYCLE_1002", "Cycle Time; Cycle Time (min);", this->h1dsettings.at(1002));
+	hismanager->RegisterPlot<TH1D>("CYCLE_1003", "Cycle Time; Cycle Time (hr);", this->h1dsettings.at(1003));
 
-	hismanager->RegisterPlot<TH1F>("EARLY_1010", "Early Cycle Gate; Value (arb.)", this->h1dsettings.at(1010));
-	hismanager->RegisterPlot<TH1F>("MID_1010", "Mid Cycle Gate; Value (arb.)", this->h1dsettings.at(1010));
-	hismanager->RegisterPlot<TH1F>("LATE_1010", "Late Cycle Gate; Value (arb.)", this->h1dsettings.at(1010));
+	hismanager->RegisterPlot<TH1D>("EARLY_1010", "Early Cycle Gate; Value (arb.)", this->h1dsettings.at(1010));
+	hismanager->RegisterPlot<TH1D>("MID_1010", "Mid Cycle Gate; Value (arb.)", this->h1dsettings.at(1010));
+	hismanager->RegisterPlot<TH1D>("LATE_1010", "Late Cycle Gate; Value (arb.)", this->h1dsettings.at(1010));
 
-	hismanager->RegisterPlot<TH1F>("EARLY_3300", "Mtas Total #beta-gated Early Cycle Time", this->h1dsettings.at(3300));
-	hismanager->RegisterPlot<TH1F>("MID_3300", "Mtas Total #beta-gated MID Cycle Time", this->h1dsettings.at(3300));
-	hismanager->RegisterPlot<TH1F>("LATE_3300", "Mtas Total #beta-gated LATE Cycle Time", this->h1dsettings.at(3300));
+	hismanager->RegisterPlot<TH1D>("EARLY_3300", "Mtas Total #beta-gated Early Cycle Time", this->h1dsettings.at(3300));
+	hismanager->RegisterPlot<TH1D>("MID_3300", "Mtas Total #beta-gated MID Cycle Time", this->h1dsettings.at(3300));
+	hismanager->RegisterPlot<TH1D>("LATE_3300", "Mtas Total #beta-gated LATE Cycle Time", this->h1dsettings.at(3300));
 
-	hismanager->RegisterPlot<TH2F>("EARLY_3350", "I,M,O vs Mtas Total #beta-gated Early Cycle Time", this->h2dsettings.at(3350));
-	hismanager->RegisterPlot<TH2F>("MID_3350", "I,M,O vs Mtas Total #beta-gated MID Cycle Time", this->h2dsettings.at(3350));
-	hismanager->RegisterPlot<TH2F>("LATE_3350", "I,M,O vs Mtas Total #beta-gated LATE Cycle Time", this->h2dsettings.at(3350));
+	hismanager->RegisterPlot<TH2D>("EARLY_3350", "I,M,O vs Mtas Total #beta-gated Early Cycle Time", this->h2dsettings.at(3350));
+	hismanager->RegisterPlot<TH2D>("MID_3350", "I,M,O vs Mtas Total #beta-gated MID Cycle Time", this->h2dsettings.at(3350));
+	hismanager->RegisterPlot<TH2D>("LATE_3350", "I,M,O vs Mtas Total #beta-gated LATE Cycle Time", this->h2dsettings.at(3350));
 
-	hismanager->RegisterPlot<TH2F>("EARLY_33508", "I,M,O vs Mtas Total #beta-gated Early Cycle Time; Energy (8 keV/bin); Energy (8 keV/bin)", this->h2dsettings.at(33508));
-	hismanager->RegisterPlot<TH2F>("MID_33508", "I,M,O vs Mtas Total #beta-gated MID Cycle Time; Energy (8 keV/bin); Energy (8 keV/bin)", this->h2dsettings.at(33508));
-	hismanager->RegisterPlot<TH2F>("LATE_33508", "I,M,O vs Mtas Total #beta-gated LATE Cycle Time; Energy (8 keV/bin); Energy (8 keV/bin)", this->h2dsettings.at(33508));
+	hismanager->RegisterPlot<TH2D>("EARLY_33508", "I,M,O vs Mtas Total #beta-gated Early Cycle Time; Energy (8 keV/bin); Energy (8 keV/bin)", this->h2dsettings.at(33508));
+	hismanager->RegisterPlot<TH2D>("MID_33508", "I,M,O vs Mtas Total #beta-gated MID Cycle Time; Energy (8 keV/bin); Energy (8 keV/bin)", this->h2dsettings.at(33508));
+	hismanager->RegisterPlot<TH2D>("LATE_33508", "I,M,O vs Mtas Total #beta-gated LATE Cycle Time; Energy (8 keV/bin); Energy (8 keV/bin)", this->h2dsettings.at(33508));
 
-	hismanager->RegisterPlot<TH2F>("EARLY_3351", "C vs Mtas Total #beta-gated Early Cycle Time", this->h2dsettings.at(3351));
-	hismanager->RegisterPlot<TH2F>("MID_3351", "C vs Mtas Total #beta-gated MID Cycle Time", this->h2dsettings.at(3351));
-	hismanager->RegisterPlot<TH2F>("LATE_3351", "C vs Mtas Total #beta-gated LATE Cycle Time", this->h2dsettings.at(3351));
+	hismanager->RegisterPlot<TH2D>("EARLY_3351", "C vs Mtas Total #beta-gated Early Cycle Time", this->h2dsettings.at(3351));
+	hismanager->RegisterPlot<TH2D>("MID_3351", "C vs Mtas Total #beta-gated MID Cycle Time", this->h2dsettings.at(3351));
+	hismanager->RegisterPlot<TH2D>("LATE_3351", "C vs Mtas Total #beta-gated LATE Cycle Time", this->h2dsettings.at(3351));
 
-	hismanager->RegisterPlot<TH2F>("EARLY_33518", "C vs Mtas Total #beta-gated Early Cycle Time; Energy (8 keV/bin); Energy (8 keV/bin)", this->h2dsettings.at(33518));
-	hismanager->RegisterPlot<TH2F>("MID_33518", "C vs Mtas Total #beta-gated MID Cycle Time; Energy (8 keV/bin); Energy (8 keV/bin)", this->h2dsettings.at(33518));
-	hismanager->RegisterPlot<TH2F>("LATE_33518", "C vs Mtas Total #beta-gated LATE Cycle Time; Energy (8 keV/bin); Energy (8 keV/bin)", this->h2dsettings.at(33518));
+	hismanager->RegisterPlot<TH2D>("EARLY_33518", "C vs Mtas Total #beta-gated Early Cycle Time; Energy (8 keV/bin); Energy (8 keV/bin)", this->h2dsettings.at(33518));
+	hismanager->RegisterPlot<TH2D>("MID_33518", "C vs Mtas Total #beta-gated MID Cycle Time; Energy (8 keV/bin); Energy (8 keV/bin)", this->h2dsettings.at(33518));
+	hismanager->RegisterPlot<TH2D>("LATE_33518", "C vs Mtas Total #beta-gated LATE Cycle Time; Energy (8 keV/bin); Energy (8 keV/bin)", this->h2dsettings.at(33518));
 
-	hismanager->RegisterPlot<TH2F>("MEASURE_5360", "Si Max vs Cycle Time (ms) #beta-gated; Si Max Energy (keV); Cycle Time (ms)", this->h2dsettings.at(5360));
-	hismanager->RegisterPlot<TH2F>("MEASURE_5361", "Si Max vs Cycle Time (s) #beta-gated; Si Max Energy (keV); Cycle Time (s)", this->h2dsettings.at(5361));
-	hismanager->RegisterPlot<TH2F>("MEASURE_5362", "Si Max vs Cycle Time (min) #beta-gated; Si Max Energy (keV); Cycle Time (min)", this->h2dsettings.at(5362));
-	hismanager->RegisterPlot<TH2F>("MEASURE_5363", "Si Max vs Cycle Time (hr) #beta-gated; Si Max Energy (keV); Cycle Time (hr)", this->h2dsettings.at(5363));
+	hismanager->RegisterPlot<TH2D>("MEASURE_5360", "Si Max vs Cycle Time (ms) #beta-gated; Si Max Energy (keV); Cycle Time (ms)", this->h2dsettings.at(5360));
+	hismanager->RegisterPlot<TH2D>("MEASURE_5361", "Si Max vs Cycle Time (s) #beta-gated; Si Max Energy (keV); Cycle Time (s)", this->h2dsettings.at(5361));
+	hismanager->RegisterPlot<TH2D>("MEASURE_5362", "Si Max vs Cycle Time (min) #beta-gated; Si Max Energy (keV); Cycle Time (min)", this->h2dsettings.at(5362));
+	hismanager->RegisterPlot<TH2D>("MEASURE_5363", "Si Max vs Cycle Time (hr) #beta-gated; Si Max Energy (keV); Cycle Time (hr)", this->h2dsettings.at(5363));
 
-	hismanager->RegisterPlot<TH2F>("MEASURE_53608", "Si Max vs Cycle Time (ms) #beta-gated; Si Max Energy (8 keV/bin); Cycle Time (ms)", this->h2dsettings.at(53608));
-	hismanager->RegisterPlot<TH2F>("MEASURE_53618", "Si Max vs Cycle Time (s) #beta-gated; Si Max Energy (8 keV/bin); Cycle Time (s)", this->h2dsettings.at(53618));
-	hismanager->RegisterPlot<TH2F>("MEASURE_53628", "Si Max vs Cycle Time (min) #beta-gated; Si Max Energy (8 keV/bin); Cycle Time (min)", this->h2dsettings.at(53628));
-	hismanager->RegisterPlot<TH2F>("MEASURE_53638", "Si Max vs Cycle Time (hr) #beta-gated; Si Max Energy (8 keV/bin); Cycle Time (hr)", this->h2dsettings.at(53638));
+	hismanager->RegisterPlot<TH2D>("MEASURE_53608", "Si Max vs Cycle Time (ms) #beta-gated; Si Max Energy (8 keV/bin); Cycle Time (ms)", this->h2dsettings.at(53608));
+	hismanager->RegisterPlot<TH2D>("MEASURE_53618", "Si Max vs Cycle Time (s) #beta-gated; Si Max Energy (8 keV/bin); Cycle Time (s)", this->h2dsettings.at(53618));
+	hismanager->RegisterPlot<TH2D>("MEASURE_53628", "Si Max vs Cycle Time (min) #beta-gated; Si Max Energy (8 keV/bin); Cycle Time (min)", this->h2dsettings.at(53628));
+	hismanager->RegisterPlot<TH2D>("MEASURE_53638", "Si Max vs Cycle Time (hr) #beta-gated; Si Max Energy (8 keV/bin); Cycle Time (hr)", this->h2dsettings.at(53638));
 
 	this->console->info("Finished Declaring Plots");
 }

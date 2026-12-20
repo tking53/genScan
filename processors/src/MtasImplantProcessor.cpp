@@ -116,8 +116,8 @@ MtasImplantProcessor::MtasImplantProcessor(const std::string& log)
 	auto IMPLANT_7004 = hismanager->GetPlot<TH2*>("IMPLANT_7004");
 
 	for (const auto& evt : this->SummaryData) {
-		auto subtype = evt->GetSubType();
-		auto group = evt->GetGroup();
+		const auto& subtype = evt->GetSubType();
+		const auto& group = evt->GetGroup();
 		auto ishighgain = evt->HasTag(this->highgaintag);
 		auto islowgain = evt->HasTag(this->lowgaintag);
 
@@ -358,66 +358,66 @@ void MtasImplantProcessor::Finalize() {
 }
 
 void MtasImplantProcessor::DeclarePlots(PLOTS::PlotRegistry* hismanager) {
-	hismanager->RegisterPlot<TH2F>("IMPLANT_7000", "High Gain Anodes; Energy (keV); Anode Number (arb.)", this->h2dsettings.at(7000));
-	hismanager->RegisterPlot<TH2F>("IMPLANT_7001", "QDC High Gain Anodes; Energy (keV); Anode Number (arb.)", this->h2dsettings.at(7001));
-	hismanager->RegisterPlot<TH2F>("IMPLANT_7003", "Low Gain Anodes; Energy (keV); Anode Number (arb.)", this->h2dsettings.at(7003));
-	hismanager->RegisterPlot<TH2F>("IMPLANT_7004", "QDC Low Gain Anodes; Energy (keV); Anode Number (arb.)", this->h2dsettings.at(7004));
-	hismanager->RegisterPlot<TH1F>("IMPLANT_7005", "High Gain Dynode; Energy (keV)", this->h1dsettings.at(7005));
-	hismanager->RegisterPlot<TH1F>("IMPLANT_7006", "Low Gain Dynode; Energy (keV)", this->h1dsettings.at(7005));
+	hismanager->RegisterPlot<TH2D>("IMPLANT_7000", "High Gain Anodes; Energy (keV); Anode Number (arb.)", this->h2dsettings.at(7000));
+	hismanager->RegisterPlot<TH2D>("IMPLANT_7001", "QDC High Gain Anodes; Energy (keV); Anode Number (arb.)", this->h2dsettings.at(7001));
+	hismanager->RegisterPlot<TH2D>("IMPLANT_7003", "Low Gain Anodes; Energy (keV); Anode Number (arb.)", this->h2dsettings.at(7003));
+	hismanager->RegisterPlot<TH2D>("IMPLANT_7004", "QDC Low Gain Anodes; Energy (keV); Anode Number (arb.)", this->h2dsettings.at(7004));
+	hismanager->RegisterPlot<TH1D>("IMPLANT_7005", "High Gain Dynode; Energy (keV)", this->h1dsettings.at(7005));
+	hismanager->RegisterPlot<TH1D>("IMPLANT_7006", "Low Gain Dynode; Energy (keV)", this->h1dsettings.at(7005));
 
-	hismanager->RegisterPlot<TH2F>("IMPLANT_7007", "High Gain dynode vs Low Gain dynode; Low Gain Dynode Energy (keV); High Gain Dynode Energy (keV);", this->h2dsettings.at(7007));
-	hismanager->RegisterPlot<TH2F>("IMPLANT_70078", "High Gain dynode vs Low Gain dynode; Low Gain Dynode Energy (8 keV/bin); High Gain Dynode Energy (8 keV/bin);", this->h2dsettings.at(70078));
+	hismanager->RegisterPlot<TH2D>("IMPLANT_7007", "High Gain dynode vs Low Gain dynode; Low Gain Dynode Energy (keV); High Gain Dynode Energy (keV);", this->h2dsettings.at(7007));
+	hismanager->RegisterPlot<TH2D>("IMPLANT_70078", "High Gain dynode vs Low Gain dynode; Low Gain Dynode Energy (8 keV/bin); High Gain Dynode Energy (8 keV/bin);", this->h2dsettings.at(70078));
 
-	hismanager->RegisterPlot<TH2F>("IMPLANT_7012", "Max High Gain Pixel Position; X (pixels); Y (pixels)", this->h2dsettings.at(7012));
-	hismanager->RegisterPlot<TH2F>("IMPLANT_7013", "Max Low Gain Pixel Position; X (pixels); Y (pixels)", this->h2dsettings.at(7013));
-	hismanager->RegisterPlot<TH2F>("IMPLANT_7014", "High Gain Position; X (pixels); Y (pixels)", this->h2dsettings.at(7014));
-	hismanager->RegisterPlot<TH2F>("IMPLANT_7015", "Low Gain Position; X (pixels); Y (pixels)", this->h2dsettings.at(7015));
+	hismanager->RegisterPlot<TH2D>("IMPLANT_7012", "Max High Gain Pixel Position; X (pixels); Y (pixels)", this->h2dsettings.at(7012));
+	hismanager->RegisterPlot<TH2D>("IMPLANT_7013", "Max Low Gain Pixel Position; X (pixels); Y (pixels)", this->h2dsettings.at(7013));
+	hismanager->RegisterPlot<TH2D>("IMPLANT_7014", "High Gain Position; X (pixels); Y (pixels)", this->h2dsettings.at(7014));
+	hismanager->RegisterPlot<TH2D>("IMPLANT_7015", "Low Gain Position; X (pixels); Y (pixels)", this->h2dsettings.at(7015));
 
-	hismanager->RegisterPlot<TH2F>("IMPLANT_7016", "Secondary Max High Gain Pixel Position; X (pixels); Y (pixels)", this->h2dsettings.at(7016));
-	hismanager->RegisterPlot<TH2F>("IMPLANT_7017", "Secondary Max Low Gain Pixel Position; X (pixels); Y (pixels)", this->h2dsettings.at(7017));
-	hismanager->RegisterPlot<TH2F>("IMPLANT_7018", "High Gain StdDev; X (pixels); Y (pixels)", this->h2dsettings.at(7018));
-	hismanager->RegisterPlot<TH2F>("IMPLANT_7019", "Low Gain StdDev; X (pixels); Y (pixels)", this->h2dsettings.at(7019));
+	hismanager->RegisterPlot<TH2D>("IMPLANT_7016", "Secondary Max High Gain Pixel Position; X (pixels); Y (pixels)", this->h2dsettings.at(7016));
+	hismanager->RegisterPlot<TH2D>("IMPLANT_7017", "Secondary Max Low Gain Pixel Position; X (pixels); Y (pixels)", this->h2dsettings.at(7017));
+	hismanager->RegisterPlot<TH2D>("IMPLANT_7018", "High Gain StdDev; X (pixels); Y (pixels)", this->h2dsettings.at(7018));
+	hismanager->RegisterPlot<TH2D>("IMPLANT_7019", "Low Gain StdDev; X (pixels); Y (pixels)", this->h2dsettings.at(7019));
 
-	hismanager->RegisterPlot<TH2F>("IMPLANT_7020", "High Gain dynode vs High Gain Anode Sum; Anode Sum Energy (keV); Dynode Energy (keV);", this->h2dsettings.at(7020));
-	hismanager->RegisterPlot<TH2F>("IMPLANT_70208", "High Gain dynode vs High Gain Anode Sum; Anode Sum Energy (8 keV/bin); Dynode Energy (8 keV/bin);", this->h2dsettings.at(70208));
-	hismanager->RegisterPlot<TH2F>("IMPLANT_7021", "Low Gain dynode vs Low Gain Anode Sum; Anode Sum Energy (keV); Dynode Energy (keV);", this->h2dsettings.at(7021));
-	hismanager->RegisterPlot<TH2F>("IMPLANT_70218", "Low Gain dynode vs Low Gain Anode Sum; Anode Sum Energy (8 keV/bin); Dynode Energy (8 keV/bin);", this->h2dsettings.at(70218));
+	hismanager->RegisterPlot<TH2D>("IMPLANT_7020", "High Gain dynode vs High Gain Anode Sum; Anode Sum Energy (keV); Dynode Energy (keV);", this->h2dsettings.at(7020));
+	hismanager->RegisterPlot<TH2D>("IMPLANT_70208", "High Gain dynode vs High Gain Anode Sum; Anode Sum Energy (8 keV/bin); Dynode Energy (8 keV/bin);", this->h2dsettings.at(70208));
+	hismanager->RegisterPlot<TH2D>("IMPLANT_7021", "Low Gain dynode vs Low Gain Anode Sum; Anode Sum Energy (keV); Dynode Energy (keV);", this->h2dsettings.at(7021));
+	hismanager->RegisterPlot<TH2D>("IMPLANT_70218", "Low Gain dynode vs Low Gain Anode Sum; Anode Sum Energy (8 keV/bin); Dynode Energy (8 keV/bin);", this->h2dsettings.at(70218));
 
-	hismanager->RegisterPlot<TH2F>("IMPLANT_7030", "SiPM Mults (DyH,DyL,AnH,AnL)", this->h2dsettings.at(7030));
-	hismanager->RegisterPlot<TH2F>("IMPLANT_7040", "Individual High Gain Anode Mults", this->h2dsettings.at(7040));
-	hismanager->RegisterPlot<TH2F>("IMPLANT_7043", "Individual Low Gain Anode Mults", this->h2dsettings.at(7043));
+	hismanager->RegisterPlot<TH2D>("IMPLANT_7030", "SiPM Mults (DyH,DyL,AnH,AnL)", this->h2dsettings.at(7030));
+	hismanager->RegisterPlot<TH2D>("IMPLANT_7040", "Individual High Gain Anode Mults", this->h2dsettings.at(7040));
+	hismanager->RegisterPlot<TH2D>("IMPLANT_7043", "Individual Low Gain Anode Mults", this->h2dsettings.at(7043));
 
-	hismanager->RegisterPlot<TH2F>("IMPLANT_7050", "High Gain Dynode PSD (Head/Tail); Energy (keV); PSD (arb.)", this->h2dsettings.at(7050));
-	hismanager->RegisterPlot<TH2F>("IMPLANT_7051", "Low Gain Dynode PSD (Head/Tail); Energy (keV); PSD (arb.)", this->h2dsettings.at(7051));
+	hismanager->RegisterPlot<TH2D>("IMPLANT_7050", "High Gain Dynode PSD (Head/Tail); Energy (keV); PSD (arb.)", this->h2dsettings.at(7050));
+	hismanager->RegisterPlot<TH2D>("IMPLANT_7051", "Low Gain Dynode PSD (Head/Tail); Energy (keV); PSD (arb.)", this->h2dsettings.at(7051));
 
-	hismanager->RegisterPlot<TH2F>("IMPLANT_7052", "High Gain: TDiff: Anode - Dynode ; Pixel Number (arb.); TDiff (ns) ", this->h2dsettings.at(7052));
-	hismanager->RegisterPlot<TH2F>("IMPLANT_7053", "Low Gain: TDiff: Anode - Dynode ; Pixel Number (arb.); TDiff (ns) ", this->h2dsettings.at(7053));
+	hismanager->RegisterPlot<TH2D>("IMPLANT_7052", "High Gain: TDiff: Anode - Dynode ; Pixel Number (arb.); TDiff (ns) ", this->h2dsettings.at(7052));
+	hismanager->RegisterPlot<TH2D>("IMPLANT_7053", "Low Gain: TDiff: Anode - Dynode ; Pixel Number (arb.); TDiff (ns) ", this->h2dsettings.at(7053));
 
-	hismanager->RegisterPlot<TH2F>("IMPLANT_7060", "High Gain X StdDev. vs X Position; Pixel (arb.); Pixel (arb.)", this->h2dsettings.at(7060));
-	hismanager->RegisterPlot<TH2F>("IMPLANT_7061", "High Gain Y StdDev. vs Y Position; Pixel (arb.); Pixel (arb.)", this->h2dsettings.at(7061));
-	hismanager->RegisterPlot<TH2F>("IMPLANT_7062", "High Gain X StdDev. vs Dynode; Energy (keV); Pixel (arb.)", this->h2dsettings.at(7062));
-	hismanager->RegisterPlot<TH2F>("IMPLANT_70628", "High Gain X StdDev. vs Dynode; Energy (keV); Pixel (arb.)", this->h2dsettings.at(70628));
-	hismanager->RegisterPlot<TH2F>("IMPLANT_7063", "High Gain Y StdDev. vs Dynode; Energy (keV); Pixel (arb.)", this->h2dsettings.at(7063));
-	hismanager->RegisterPlot<TH2F>("IMPLANT_70638", "High Gain Y StdDev. vs Dynode; Energy (keV); Pixel (arb.)", this->h2dsettings.at(70638));
-	hismanager->RegisterPlot<TH2F>("IMPLANT_7064", "High Gain X StdDev. vs Anode Sum; Energy (keV); Pixel (arb.)", this->h2dsettings.at(7064));
-	hismanager->RegisterPlot<TH2F>("IMPLANT_70648", "High Gain X StdDev. vs Anode Sum; Energy (keV); Pixel (arb.)", this->h2dsettings.at(70648));
-	hismanager->RegisterPlot<TH2F>("IMPLANT_7065", "High Gain Y StdDev. vs Anode Sum; Energy (keV); Pixel (arb.)", this->h2dsettings.at(7065));
-	hismanager->RegisterPlot<TH2F>("IMPLANT_70658", "High Gain Y StdDev. vs Anode Sum; Energy (keV); Pixel (arb.)", this->h2dsettings.at(70658));
-	hismanager->RegisterPlot<TH2F>("IMPLANT_7066", "High Gain X StdDev. vs Anode Mult.; Mult. (arb.); Pixel (arb.)", this->h2dsettings.at(7066));
-	hismanager->RegisterPlot<TH2F>("IMPLANT_7067", "High Gain Y StdDev. vs Anode Mult.; Mult. (arb.); Pixel (arb.)", this->h2dsettings.at(7067));
+	hismanager->RegisterPlot<TH2D>("IMPLANT_7060", "High Gain X StdDev. vs X Position; Pixel (arb.); Pixel (arb.)", this->h2dsettings.at(7060));
+	hismanager->RegisterPlot<TH2D>("IMPLANT_7061", "High Gain Y StdDev. vs Y Position; Pixel (arb.); Pixel (arb.)", this->h2dsettings.at(7061));
+	hismanager->RegisterPlot<TH2D>("IMPLANT_7062", "High Gain X StdDev. vs Dynode; Energy (keV); Pixel (arb.)", this->h2dsettings.at(7062));
+	hismanager->RegisterPlot<TH2D>("IMPLANT_70628", "High Gain X StdDev. vs Dynode; Energy (keV); Pixel (arb.)", this->h2dsettings.at(70628));
+	hismanager->RegisterPlot<TH2D>("IMPLANT_7063", "High Gain Y StdDev. vs Dynode; Energy (keV); Pixel (arb.)", this->h2dsettings.at(7063));
+	hismanager->RegisterPlot<TH2D>("IMPLANT_70638", "High Gain Y StdDev. vs Dynode; Energy (keV); Pixel (arb.)", this->h2dsettings.at(70638));
+	hismanager->RegisterPlot<TH2D>("IMPLANT_7064", "High Gain X StdDev. vs Anode Sum; Energy (keV); Pixel (arb.)", this->h2dsettings.at(7064));
+	hismanager->RegisterPlot<TH2D>("IMPLANT_70648", "High Gain X StdDev. vs Anode Sum; Energy (keV); Pixel (arb.)", this->h2dsettings.at(70648));
+	hismanager->RegisterPlot<TH2D>("IMPLANT_7065", "High Gain Y StdDev. vs Anode Sum; Energy (keV); Pixel (arb.)", this->h2dsettings.at(7065));
+	hismanager->RegisterPlot<TH2D>("IMPLANT_70658", "High Gain Y StdDev. vs Anode Sum; Energy (keV); Pixel (arb.)", this->h2dsettings.at(70658));
+	hismanager->RegisterPlot<TH2D>("IMPLANT_7066", "High Gain X StdDev. vs Anode Mult.; Mult. (arb.); Pixel (arb.)", this->h2dsettings.at(7066));
+	hismanager->RegisterPlot<TH2D>("IMPLANT_7067", "High Gain Y StdDev. vs Anode Mult.; Mult. (arb.); Pixel (arb.)", this->h2dsettings.at(7067));
 
-	hismanager->RegisterPlot<TH2F>("IMPLANT_7070", "Low Gain X StdDev. vs X Position; Pixel (arb.); Pixel (arb.)", this->h2dsettings.at(7070));
-	hismanager->RegisterPlot<TH2F>("IMPLANT_7071", "Low Gain Y StdDev. vs Y Position; Pixel (arb.); Pixel (arb.)", this->h2dsettings.at(7071));
-	hismanager->RegisterPlot<TH2F>("IMPLANT_7072", "Low Gain X StdDev. vs Dynode; Energy (keV); Pixel (arb.)", this->h2dsettings.at(7072));
-	hismanager->RegisterPlot<TH2F>("IMPLANT_70728", "Low Gain X StdDev. vs Dynode; Energy (keV); Pixel (arb.)", this->h2dsettings.at(70728));
-	hismanager->RegisterPlot<TH2F>("IMPLANT_7073", "Low Gain Y StdDev. vs Dynode; Energy (keV); Pixel (arb.)", this->h2dsettings.at(7073));
-	hismanager->RegisterPlot<TH2F>("IMPLANT_70738", "Low Gain Y StdDev. vs Dynode; Energy (keV); Pixel (arb.)", this->h2dsettings.at(70738));
-	hismanager->RegisterPlot<TH2F>("IMPLANT_7074", "Low Gain X StdDev. vs Anode Sum; Energy (keV); Pixel (arb.)", this->h2dsettings.at(7074));
-	hismanager->RegisterPlot<TH2F>("IMPLANT_70748", "Low Gain X StdDev. vs Anode Sum; Energy (keV); Pixel (arb.)", this->h2dsettings.at(70748));
-	hismanager->RegisterPlot<TH2F>("IMPLANT_7075", "Low Gain Y StdDev. vs Anode Sum; Energy (keV); Pixel (arb.)", this->h2dsettings.at(7075));
-	hismanager->RegisterPlot<TH2F>("IMPLANT_70758", "Low Gain Y StdDev. vs Anode Sum; Energy (keV); Pixel (arb.)", this->h2dsettings.at(70758));
-	hismanager->RegisterPlot<TH2F>("IMPLANT_7076", "Low Gain X StdDev. vs Anode Mult.; Mult. (arb.); Pixel (arb.)", this->h2dsettings.at(7076));
-	hismanager->RegisterPlot<TH2F>("IMPLANT_7077", "Low Gain Y StdDev. vs Anode Mult.; Mult. (arb.); Pixel (arb.)", this->h2dsettings.at(7077));
+	hismanager->RegisterPlot<TH2D>("IMPLANT_7070", "Low Gain X StdDev. vs X Position; Pixel (arb.); Pixel (arb.)", this->h2dsettings.at(7070));
+	hismanager->RegisterPlot<TH2D>("IMPLANT_7071", "Low Gain Y StdDev. vs Y Position; Pixel (arb.); Pixel (arb.)", this->h2dsettings.at(7071));
+	hismanager->RegisterPlot<TH2D>("IMPLANT_7072", "Low Gain X StdDev. vs Dynode; Energy (keV); Pixel (arb.)", this->h2dsettings.at(7072));
+	hismanager->RegisterPlot<TH2D>("IMPLANT_70728", "Low Gain X StdDev. vs Dynode; Energy (keV); Pixel (arb.)", this->h2dsettings.at(70728));
+	hismanager->RegisterPlot<TH2D>("IMPLANT_7073", "Low Gain Y StdDev. vs Dynode; Energy (keV); Pixel (arb.)", this->h2dsettings.at(7073));
+	hismanager->RegisterPlot<TH2D>("IMPLANT_70738", "Low Gain Y StdDev. vs Dynode; Energy (keV); Pixel (arb.)", this->h2dsettings.at(70738));
+	hismanager->RegisterPlot<TH2D>("IMPLANT_7074", "Low Gain X StdDev. vs Anode Sum; Energy (keV); Pixel (arb.)", this->h2dsettings.at(7074));
+	hismanager->RegisterPlot<TH2D>("IMPLANT_70748", "Low Gain X StdDev. vs Anode Sum; Energy (keV); Pixel (arb.)", this->h2dsettings.at(70748));
+	hismanager->RegisterPlot<TH2D>("IMPLANT_7075", "Low Gain Y StdDev. vs Anode Sum; Energy (keV); Pixel (arb.)", this->h2dsettings.at(7075));
+	hismanager->RegisterPlot<TH2D>("IMPLANT_70758", "Low Gain Y StdDev. vs Anode Sum; Energy (keV); Pixel (arb.)", this->h2dsettings.at(70758));
+	hismanager->RegisterPlot<TH2D>("IMPLANT_7076", "Low Gain X StdDev. vs Anode Mult.; Mult. (arb.); Pixel (arb.)", this->h2dsettings.at(7076));
+	hismanager->RegisterPlot<TH2D>("IMPLANT_7077", "Low Gain Y StdDev. vs Anode Mult.; Mult. (arb.); Pixel (arb.)", this->h2dsettings.at(7077));
 
 	this->console->info("Finished Declaring Plots");
 }

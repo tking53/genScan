@@ -128,6 +128,9 @@ ChannelMap::FirmwareVersion ChannelMap::CalcFirmwareEnum(const std::string& type
 }
 
 [[nodiscard]] bool ChannelMap::SetParams(int crid, int bid, int cid, const std::string& t, const std::string& st, const std::string& g, const std::string& tt, const std::set<std::string>& tg, const std::vector<double>& p) {
+	if (this->Finalized) {
+		throw std::runtime_error("ChannelMap::SetParams called after FinalizeChannelMap, hits may already point at the channel map entries");
+	}
 	auto gcid = this->GetGlobalChanID(crid, bid, cid);
 	auto gbid = this->GetGlobalBoardID(crid, bid);
 	if ((gcid >= MAX_FID) or (gbid >= MAX_BOARDS) or (cid >= MAX_CHANNELS_PER_BOARD)) {
@@ -147,21 +150,23 @@ ChannelMap::FirmwareVersion ChannelMap::CalcFirmwareEnum(const std::string& type
 	}
 
 	ChannelInfo CurrChannelInfo = {
-		.ChannelIDInBoard = cid,
-		.BoardIDInCrate = bid,
-		.CrateID = crid,
-		.GlobalChannelID = gcid,
-		.type = t,
-		.subtype = st,
-		.group = g,
-		.tags = tt,
-		.taglist = tg,
-		.unique_id = currunique_id,
-		.Params = p,
-		.InternalFilter = TrapezoidFilter<float, uint16_t>(1, 1, 1, 1.0),
-		.InternalParams = {},
-		.Integral = IntegrationFilter<uint16_t>(0, 0, 0, 0),
-		.IntegralParams = {}};
+		ChannelLabels{
+			.type = t,
+			.subtype = st,
+			.group = g,
+			.tags = tt,
+			.taglist = tg,
+			.unique_id = currunique_id,
+			.cmap_id = std::to_string(crid) + ":" + std::to_string(bid) + ":" + std::to_string(cid)},
+		cid,  // ChannelIDInBoard
+		bid,  // BoardIDInCrate
+		crid, // CrateID
+		gcid, // GlobalChannelID
+		p,    // Params
+		TrapezoidFilter<float, uint16_t>(1, 1, 1, 1.0), // InternalFilter
+		{},                                              // InternalParams
+		IntegrationFilter<uint16_t>(0, 0, 0, 0),         // Integral
+		{}};                                             // IntegralParams
 	auto retval = this->ChannelConfigMap.insert_or_assign(gcid, CurrChannelInfo);
 	return !retval.second;
 }
@@ -202,7 +207,7 @@ void ChannelMap::GetCalibratedQDCSums(int crid, int bid, int cid, const std::vec
 		std::string mess = "Invalid config file, Crate : " + std::to_string(crid) + "Board : " + std::to_string(bid) + " Channel : " + std::to_string(cid) + " Is Invalid";
 		throw std::runtime_error(mess);
 	}
-	auto c = ChannelConfigMap.at(gcid);
+	const auto& c = ChannelConfigMap.at(gcid);
 
 	for (size_t ii = 0; ii < rqdcs.size(); ++ii) {
 		auto erg = rqdcs[ii] + alias[ii];
@@ -234,7 +239,9 @@ std::tuple<double, double, double, double, double> ChannelMap::GetCalibratedEner
 		std::string mess = "Invalid config file, Crate : " + std::to_string(crid) + "Board : " + std::to_string(bid) + " Channel : " + std::to_string(cid) + " Is Invalid";
 		throw std::runtime_error(mess);
 	}
-	auto c = ChannelConfigMap.at(gcid);
+	// reference, not a copy : ChannelInfo holds strings, a set, vectors and the trace filters, and the
+	// internal filter reuses its own buffers between calls
+	auto& c = ChannelConfigMap.at(gcid);
 	double BoardErg = 0.0;
 	switch (c.Params.size()) {
 	case 1:
@@ -363,6 +370,7 @@ void ChannelMap::FinalizeChannelMap() {
 		}
 	}
 	// this->KnownUID.clear();
+	this->Finalized = true;
 }
 
 XiaDecoder* ChannelMap::GetXiaDecoder(int crid, int bid) const {
@@ -374,11 +382,9 @@ XiaDecoder* ChannelMap::GetXiaDecoder(int crid, int bid) const {
 }
 
 void ChannelMap::SetChanConfigInfo(PhysicsData& evt) const {
-	auto currmap = this->ChannelConfigMap.at(evt.GetGlobalChannelID());
-	evt.SetType(currmap.type);
-	evt.SetSubType(currmap.subtype);
-	evt.SetGroup(currmap.group);
-	evt.SetTags(currmap.tags);
-	evt.SetTagList(currmap.taglist);
-	evt.SetUniqueID(currmap.unique_id);
+	if (not this->Finalized) [[unlikely]] {
+		throw std::runtime_error("ChannelMap::SetChanConfigInfo called before FinalizeChannelMap");
+	}
+	// the hit points at the labels of its channel, the map does not change after FinalizeChannelMap
+	evt.SetChannelLabels(&(this->ChannelConfigMap.at(evt.GetGlobalChannelID())));
 }

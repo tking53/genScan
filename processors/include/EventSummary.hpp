@@ -44,6 +44,8 @@ public:
 
 	boost::container::devector<PhysicsData>& GetRawEvents();
 	void ClearRawEvents();
+	/// empty the summary (hits, tags, observables) so it can be reused for a new event, keeping its memory
+	void Reset();
 
 	void AddEventTag(const std::string&);
 	bool ContainsEventTag(const std::string&) const;
@@ -62,10 +64,8 @@ private:
 
 	boost::container::devector<PhysicsData> RawEvents;
 	std::set<std::string> KnownTypes;
-	boost::container::flat_map<std::string, std::vector<bool>> MappedUIDs;
-	boost::regex ColonParse;
-	unsigned long long UIDCacheHits;
-	unsigned long long UIDCacheMisses;
+	/// table owned by the EventHistoryManager : default regex string -> per global channel id, does the channel match
+	const boost::container::flat_map<std::string, std::vector<bool>>* MappedUIDs;
 	boost::container::flat_map<std::string, std::vector<PhysicsData*>> Cache;
 	unsigned long long CacheHits;
 	unsigned long long CacheMisses;

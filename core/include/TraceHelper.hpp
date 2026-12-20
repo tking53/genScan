@@ -18,19 +18,27 @@ template<class T, class U>
 class TraceHelper final {
 public:
 	TraceHelper()
-		: data(std::vector<T>()) {
+		: data(std::vector<T>())
+		, BaselineSubMax(0.0)
+		, BaselineSubPSDBoundedMax(0.0) {
 	}
 
 	TraceHelper(const unsigned int len)
-		: data(std::vector<T>(len)) {
+		: data(std::vector<T>(len))
+		, BaselineSubMax(0.0)
+		, BaselineSubPSDBoundedMax(0.0) {
 	}
 
 	TraceHelper(const std::vector<T>& val)
-		: data(val) {
+		: data(val)
+		, BaselineSubMax(0.0)
+		, BaselineSubPSDBoundedMax(0.0) {
 	}
 
 	TraceHelper(std::initializer_list<T> val)
-		: data(val) {
+		: data(val)
+		, BaselineSubMax(0.0)
+		, BaselineSubPSDBoundedMax(0.0) {
 	}
 
 	TraceHelper(const TraceHelper& other)
@@ -42,9 +50,11 @@ public:
 		, PreTriggerBaselineInfo(other.PreTriggerBaselineInfo)
 		, PostTriggerBaselineInfo(other.PostTriggerBaselineInfo)
 		, MaxInfo(other.MaxInfo)
+		, PSDBoundedMaxInfo(other.PSDBoundedMaxInfo)
 		, FixedPSD(other.FixedPSD)
 		, FractionalPSD(other.FractionalPSD)
-		, BaselineSubMax(other.BaselineSubMax) {
+		, BaselineSubMax(other.BaselineSubMax)
+		, BaselineSubPSDBoundedMax(other.BaselineSubPSDBoundedMax) {
 	}
 
 	TraceHelper& operator=(const TraceHelper& other) {
@@ -61,9 +71,11 @@ public:
 			PreTriggerBaselineInfo = other.PreTriggerBaselineInfo;
 			PostTriggerBaselineInfo = other.PostTriggerBaselineInfo;
 			MaxInfo = other.MaxInfo;
+			PSDBoundedMaxInfo = other.PSDBoundedMaxInfo;
 			FixedPSD = other.FixedPSD;
 			FractionalPSD = other.FractionalPSD;
 			BaselineSubMax = other.BaselineSubMax;
+			BaselineSubPSDBoundedMax = other.BaselineSubPSDBoundedMax;
 		}
 		return *this;
 	}
@@ -77,9 +89,11 @@ public:
 		, PreTriggerBaselineInfo(std::move(other.PreTriggerBaselineInfo))
 		, PostTriggerBaselineInfo(std::move(other.PostTriggerBaselineInfo))
 		, MaxInfo(std::move(other.MaxInfo))
+		, PSDBoundedMaxInfo(std::move(other.PSDBoundedMaxInfo))
 		, FixedPSD(std::move(other.FixedPSD))
 		, FractionalPSD(std::move(other.FractionalPSD))
-		, BaselineSubMax(other.BaselineSubMax) {
+		, BaselineSubMax(other.BaselineSubMax)
+		, BaselineSubPSDBoundedMax(other.BaselineSubPSDBoundedMax) {
 	}
 
 	TraceHelper& operator=(TraceHelper&& other) noexcept {
@@ -96,9 +110,11 @@ public:
 			PreTriggerBaselineInfo = std::move(other.PreTriggerBaselineInfo);
 			PostTriggerBaselineInfo = std::move(other.PostTriggerBaselineInfo);
 			MaxInfo = std::move(other.MaxInfo);
+			PSDBoundedMaxInfo = std::move(other.PSDBoundedMaxInfo);
 			FixedPSD = std::move(other.FixedPSD);
 			FractionalPSD = std::move(other.FractionalPSD);
 			BaselineSubMax = other.BaselineSubMax;
+			BaselineSubPSDBoundedMax = other.BaselineSubPSDBoundedMax;
 		}
 		return *this;
 	}

@@ -3,17 +3,20 @@ cmake_minimum_required(VERSION 3.10)
 project(GENSCAN C CXX )
 include(CheckCXXCompilerFlag)
 
-#wanted to see if we can do an LTO build
-#include(CheckIPOSupported)
-#check_ipo_supported(RESULT ipo_supported OUTPUT ipo_error)
-#
-#if(ipo_supported)
-#    message(STATUS "IPO / LTO enabled")
-#	# Enable LTO for all targets below this line
-#	set(CMAKE_INTERPROCEDURAL_OPTIMIZATION TRUE)
-#else()
-#    message(WARNING "IPO/LTO not supported: ${ipo_error}")
-#endif()
+#Link time optimization lets the compiler inline functions across source files. It makes the build slower, turn it on with
+#cmake -DGENSCAN_LTO=ON
+option(GENSCAN_LTO "Build with link time optimization" OFF)
+if(GENSCAN_LTO)
+	include(CheckIPOSupported)
+	check_ipo_supported(RESULT ipo_supported OUTPUT ipo_error)
+	if(ipo_supported)
+		message(STATUS "LTO enabled")
+		# Enable LTO for all targets below this line
+		set(CMAKE_INTERPROCEDURAL_OPTIMIZATION TRUE)
+	else()
+		message(WARNING "LTO not supported: ${ipo_error}")
+	endif()
+endif()
 
 #make cmake depend on git things
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
@@ -154,6 +157,13 @@ set(CMAKE_MODULE_PATH ${CMAKE_MODULE_PATH} "${CMAKE_SOURCE_DIR}/Cmake_modules")
 #Find ROOT if USE_ROOT was set.
 find_package(ROOT REQUIRED)
 include(${ROOT_USE_FILE})
+# ROOT_USE_FILE sets the C++ standard to the one ROOT was built with, GenScan needs C++20
+# (PlotName in HistogramManager.hpp uses consteval), so set it again after it
+if(ROOT_CXX_STANDARD LESS 20)
+	message(WARNING "ROOT was built with C++${ROOT_CXX_STANDARD}, GenScan is built with C++20. Rebuild ROOT with C++20 to remove ROOT's standard mismatch warnings.")
+endif()
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(ROOTSYS $ENV{ROOTSYS} CACHE STRING "ROOT directory.")
 message(STATUS "FOUND ROOT LOCATED HERE: ${ROOTSYS}")
 find_program(ROOT_CONFIG_EXECUTABLE root-config PATHS ${ROOTSYS}/bin)

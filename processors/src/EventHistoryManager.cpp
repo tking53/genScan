@@ -2,6 +2,7 @@
 #include "ChannelMap.hpp"
 #include "EventSummary.hpp"
 #include "ProcessorList.hpp"
+#include <chrono>
 #include <stdexcept>
 
 EventHistoryManager::EventHistoryManager(const std::string& log, size_t histsize) {
@@ -9,22 +10,62 @@ EventHistoryManager::EventHistoryManager(const std::string& log, size_t histsize
 	this->History = boost::circular_buffer<EventSummary>(this->MaxHistorySize);
 	this->LogName = log;
 	this->console = spdlog::get(this->LogName)->clone("EventHistoryManager");
-	this->ColonParse = boost::regex(":");
 	this->CacheHits = 0;
 	this->CacheMisses = 0;
 	this->UIDCacheHits = 0;
 	this->UIDCacheMisses = 0;
 	this->EventCount = 0;
 	this->CurrHistorySize = 0;
+	this->StopReport = false;
 }
 
 unsigned long long EventHistoryManager::GetEventCount() const {
-	return this->EventCount;
+	return this->EventCount.load(std::memory_order_relaxed);
+}
+
+void EventHistoryManager::StartProgressReport(int seconds) {
+	if (seconds < 1 or this->ReportThread.joinable()) {
+		return;
+	}
+	this->StopReport = false;
+	this->ReportThread = std::thread(&EventHistoryManager::ProgressReportLoop, this, seconds);
+}
+
+void EventHistoryManager::StopProgressReport() {
+	if (not this->ReportThread.joinable()) {
+		return;
+	}
+	{
+		std::lock_guard<std::mutex> lock(this->ReportMutex);
+		this->StopReport = true;
+	}
+	this->ReportCondition.notify_all();
+	this->ReportThread.join();
+}
+
+void EventHistoryManager::ProgressReportLoop(int seconds) {
+	const auto starttime = std::chrono::steady_clock::now();
+	const auto startcount = this->GetEventCount();
+	auto lasttime = starttime;
+	auto lastcount = startcount;
+	std::unique_lock<std::mutex> lock(this->ReportMutex);
+	// wait_for returns true as soon as StopReport is set, false when the interval has passed
+	while (not this->ReportCondition.wait_for(lock, std::chrono::seconds(seconds), [this]() { return this->StopReport; })) {
+		const auto now = std::chrono::steady_clock::now();
+		const auto count = this->GetEventCount();
+		// use the measured time, the thread can wake up later than asked
+		const double interval = std::chrono::duration<double>(now - lasttime).count();
+		const double total = std::chrono::duration<double>(now - starttime).count();
+		this->console->info("Processed {} events, {:.0f} events/s (average {:.0f} events/s)", count, (count - lastcount) / interval, (count - startcount) / total);
+		lasttime = now;
+		lastcount = count;
+	}
 }
 
 EventHistoryManager::~EventHistoryManager() {
+	this->StopProgressReport();
 	this->History.clear();
-	this->console->info("Received {} Events", this->EventCount);
+	this->console->info("Received {} Events", this->GetEventCount());
 	this->console->info("Cache Hits : {}, Cache Misses : {}", this->CacheHits, this->CacheMisses);
 	this->console->info("UID Cache Hits : {}, UID Cache Misses : {}", this->UIDCacheHits, this->UIDCacheMisses);
 }
@@ -46,6 +87,7 @@ EventSummary* EventHistoryManager::GetOldestEventSummary() {
 }
 
 void EventHistoryManager::InitMappedUIDs(const ChannelMap* cmap, const ProcessorList* proclist) {
+	this->CMap = cmap;
 	auto config = cmap->GetChannelConfig();
 	auto procs = proclist->GetProcessors();
 	auto anals = proclist->GetAnalyzers();
@@ -74,10 +116,35 @@ void EventHistoryManager::InitMappedUIDs(const ChannelMap* cmap, const Processor
 	}
 }
 
+const std::vector<bool>* EventHistoryManager::AddMappedUID(const boost::regex& rkey, const std::string& key) {
+	if (this->CMap == nullptr) {
+		return nullptr;
+	}
+	std::vector<bool> table(this->CMap->GetMaxGCID(), false);
+	boost::smatch type_match;
+	for (const auto& kv : this->CMap->GetChannelConfig()) {
+		if (boost::regex_match(kv.second.unique_id, type_match, rkey, boost::regex_constants::match_continuous)) {
+			table.at(kv.first) = true;
+		}
+	}
+	this->console->debug("Added channel lookup table for regex {}", key);
+	auto result = this->MappedUIDs.insert_or_assign(key, std::move(table));
+	return &(result.first->second);
+}
+
 void EventHistoryManager::RotateBuffer() {
-	this->History.push_front(EventSummary(this, this->MappedUIDs));
-	++(this->EventCount);
-	this->CurrHistorySize = (this->EventCount > this->MaxHistorySize) ? this->MaxHistorySize : this->CurrHistorySize + 1;
+	if (this->History.full() and not this->History.empty()) {
+		// reuse the oldest summary for the new event instead of destroying it and building a new one,
+		// rotate makes it the front (current) one and keeps the order of the others
+		this->History.rotate(std::prev(this->History.end()));
+		this->History.front().Reset();
+	} else {
+		this->History.push_front(EventSummary(this, this->MappedUIDs));
+	}
+	// only this thread writes the count, so a plain load and store is enough
+	const auto count = this->GetEventCount() + 1;
+	this->EventCount.store(count, std::memory_order_relaxed);
+	this->CurrHistorySize = (count > this->MaxHistorySize) ? this->MaxHistorySize : this->CurrHistorySize + 1;
 }
 
 bool EventHistoryManager::IsCurrentEventSummaryEmpty() {
@@ -86,7 +153,7 @@ bool EventHistoryManager::IsCurrentEventSummaryEmpty() {
 
 void EventHistoryManager::BuildCurrentEventDetectorSummary() {
 	this->History.at(0).BuildDetectorSummary();
-	this->History.at(0).AddEventObservable("Event_idx", this->EventCount);
+	this->History.at(0).AddEventObservable("Event_idx", this->GetEventCount());
 }
 
 size_t EventHistoryManager::GetMaxHistorySize() const {

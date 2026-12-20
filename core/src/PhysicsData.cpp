@@ -17,7 +17,7 @@ PhysicsData::PhysicsData(int headerlength, int eventlength, int cratenum, int mo
 	this->RawTimeStamp = rawts;
 	this->SpillID = 0;
 
-	this->CMapID = std::to_string(cratenum) + ":" + std::to_string(modnum) + ":" + std::to_string(channum);
+	this->Labels = nullptr;
 
 	this->Location = -1;
 
@@ -38,11 +38,6 @@ PhysicsData::PhysicsData(int headerlength, int eventlength, int cratenum, int mo
 	this->RawQDCSums = {};
 	this->QDCSums = {};
 
-	this->Type = "";
-	this->SubType = "";
-	this->Group = "";
-	this->Tags = "";
-	this->TagList = {};
 }
 
 PhysicsData::PhysicsData(const PhysicsData& other)
@@ -75,14 +70,9 @@ PhysicsData::PhysicsData(const PhysicsData& other)
 	, ESumLeading(other.ESumLeading)
 	, ESumGap(other.ESumGap)
 	, ESumBaseLine(other.ESumBaseLine)
-	, Type(other.Type)
-	, SubType(other.SubType)
-	, Group(other.Group)
-	, Tags(other.Tags)
+	, Labels(other.Labels)
 	, SummaryID(other.SummaryID)
-	, UniqueID(other.UniqueID)
 	, CMapID(other.CMapID)
-	, TagList(other.TagList)
 	, TraceFitInfo(other.TraceFitInfo)
 	, InternalFilterRaw(other.InternalFilterRaw)
 	, InternalFilterEnergy(other.InternalFilterEnergy)
@@ -122,14 +112,9 @@ PhysicsData::PhysicsData(PhysicsData&& other) noexcept
 	, ESumLeading(other.ESumLeading)
 	, ESumGap(other.ESumGap)
 	, ESumBaseLine(other.ESumBaseLine)
-	, Type(std::move(other.Type))
-	, SubType(std::move(other.SubType))
-	, Group(std::move(other.Group))
-	, Tags(std::move(other.Tags))
+	, Labels(other.Labels)
 	, SummaryID(std::move(other.SummaryID))
-	, UniqueID(std::move(other.UniqueID))
 	, CMapID(std::move(other.CMapID))
-	, TagList(std::move(other.TagList))
 	, TraceFitInfo(std::move(other.TraceFitInfo))
 	, InternalFilterRaw(other.InternalFilterRaw)
 	, InternalFilterEnergy(other.InternalFilterEnergy)
@@ -170,14 +155,9 @@ PhysicsData& PhysicsData::operator=(const PhysicsData& other) {
 		ESumLeading = other.ESumLeading;
 		ESumGap = other.ESumGap;
 		ESumBaseLine = other.ESumBaseLine;
-		Type = other.Type;
-		SubType = other.SubType;
-		Group = other.Group;
-		Tags = other.Tags;
+		Labels = other.Labels;
 		SummaryID = other.SummaryID;
-		UniqueID = other.UniqueID;
 		CMapID = other.CMapID;
-		TagList = other.TagList;
 		TraceFitInfo = other.TraceFitInfo;
 		InternalFilterRaw = other.InternalFilterRaw;
 		InternalFilterEnergy = other.InternalFilterEnergy;
@@ -220,14 +200,9 @@ PhysicsData& PhysicsData::operator=(PhysicsData&& other) noexcept {
 		ESumLeading = other.ESumLeading;
 		ESumGap = other.ESumGap;
 		ESumBaseLine = other.ESumBaseLine;
-		Type = std::move(other.Type);
-		SubType = std::move(other.SubType);
-		Group = std::move(other.Group);
-		Tags = std::move(other.Tags);
+		Labels = other.Labels;
 		SummaryID = std::move(other.SummaryID);
-		UniqueID = std::move(other.UniqueID);
 		CMapID = std::move(other.CMapID);
-		TagList = std::move(other.TagList);
 		TraceFitInfo = std::move(other.TraceFitInfo);
 		InternalFilterRaw = other.InternalFilterRaw;
 		InternalFilterEnergy = other.InternalFilterEnergy;
@@ -450,40 +425,37 @@ const std::vector<double>& PhysicsData::GetQDCSums() const {
 }
 
 
-// Type
-void PhysicsData::SetType(const std::string& value) {
-	this->Type = value;
+namespace {
+	// what the label getters return for a hit that has no channel-map labels yet
+	const ChannelLabels NoLabels{};
 }
 
+void PhysicsData::SetChannelLabels(const ChannelLabels* labels) {
+	this->Labels = labels;
+}
+
+const ChannelLabels* PhysicsData::GetChannelLabels() const {
+	return this->Labels;
+}
+
+// Type
 const std::string& PhysicsData::GetType() const {
-	return this->Type;
+	return (this->Labels != nullptr) ? this->Labels->type : NoLabels.type;
 }
 
 // SubType
-void PhysicsData::SetSubType(const std::string& value) {
-	this->SubType = value;
-}
-
 const std::string& PhysicsData::GetSubType() const {
-	return this->SubType;
+	return (this->Labels != nullptr) ? this->Labels->subtype : NoLabels.subtype;
 }
 
 // Group
-void PhysicsData::SetGroup(const std::string& value) {
-	this->Group = value;
-}
-
 const std::string& PhysicsData::GetGroup() const {
-	return this->Group;
+	return (this->Labels != nullptr) ? this->Labels->group : NoLabels.group;
 }
 
 // Tags
-void PhysicsData::SetTags(const std::string& value) {
-	this->Tags = value;
-}
-
 const std::string& PhysicsData::GetTags() const {
-	return this->Tags;
+	return (this->Labels != nullptr) ? this->Labels->tags : NoLabels.tags;
 }
 
 void PhysicsData::SetSummaryID(const std::string& value) {
@@ -494,21 +466,13 @@ const std::string& PhysicsData::GetSummaryID() const {
 	return this->SummaryID;
 }
 
-void PhysicsData::SetUniqueID(const std::string& value) {
-	this->UniqueID = value;
-}
-
 const std::string& PhysicsData::GetUniqueID() const {
-	return this->UniqueID;
+	return (this->Labels != nullptr) ? this->Labels->unique_id : NoLabels.unique_id;
 }
 
 // Tag List
-void PhysicsData::SetTagList(const std::set<std::string>& value) {
-	this->TagList = value;
-}
-
 std::set<std::string> PhysicsData::GetTagList() const {
-	return this->TagList;
+	return (this->Labels != nullptr) ? this->Labels->taglist : NoLabels.taglist;
 }
 
 void PhysicsData::SetESumLeading(unsigned int val) {
@@ -575,7 +539,8 @@ bool PhysicsData::operator!=(const PhysicsData& rhs) const {
 }
 
 bool PhysicsData::HasTag(const std::string& tagid) const {
-	return (this->TagList.find(tagid) != this->TagList.end());
+	const auto& taglist = (this->Labels != nullptr) ? this->Labels->taglist : NoLabels.taglist;
+	return (taglist.find(tagid) != taglist.end());
 }
 
 void PhysicsData::SetExternalTimeStamp(uint64_t val) {
@@ -639,6 +604,12 @@ const std::tuple<float, float, float>& PhysicsData::GetTraceFractionalPSD() cons
 }
 
 const std::string& PhysicsData::GetCMapID() const {
+	if (this->Labels != nullptr) [[likely]] {
+		return this->Labels->cmap_id;
+	}
+	if (this->CMapID.empty()) {
+		this->CMapID = std::to_string(this->CrateNum) + ":" + std::to_string(this->ModNum) + ":" + std::to_string(this->ChanNum);
+	}
 	return this->CMapID;
 }
 

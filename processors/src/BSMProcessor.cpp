@@ -16,6 +16,7 @@ BSMProcessor::BSMProcessor(const std::string& log)
 	this->backtag = "back";
 	this->foundfirstevt = false;
 	this->globalfirsttime = 0.0;
+	this->currevttime = 0.0;
 
 	this->h1dsettings = {};
 
@@ -66,8 +67,8 @@ BSMProcessor::BSMProcessor(const std::string& log)
 	// this->SetEventIdx(eventhistory->GetEventCount());
 	eventhistory->GetCurrentEventSummary()->GetDetectorSummary(this->AllDefaultRegex["bsm"], this->SummaryData);
 	for (const auto& evt : this->SummaryData) {
-		auto subtype = evt->GetSubType();
-		auto group = evt->GetGroup();
+		const auto& subtype = evt->GetSubType();
+		const auto& group = evt->GetGroup();
 
 		auto isfront = evt->HasTag(fronttag);
 		auto isback = evt->HasTag(backtag);
@@ -499,220 +500,220 @@ void BSMProcessor::Finalize() {
 
 void BSMProcessor::DeclarePlots(PLOTS::PlotRegistry* hismanager) {
 	// BSM diagnostic plots, always want these no matter what
-	hismanager->RegisterPlot<TH2F>("BSM_3500", "#betaSM Channel Hit Mult. (event by event); Channel Hit Multiplicity", 20, -1, 9, this->NumPMTs, 0, this->NumPMTs);
-	hismanager->RegisterPlot<TH2F>("BSM_3501", "#betaSM Channel Hit Mult. (event by event, survive cuts); Channel Hit Multiplicity", 20, -1, 9, this->NumPMTs, 0, this->NumPMTs);
+	hismanager->RegisterPlot<TH2D>("BSM_3500", "#betaSM Channel Hit Mult. (event by event); Channel Hit Multiplicity", 20, -1, 9, this->NumPMTs, 0, this->NumPMTs);
+	hismanager->RegisterPlot<TH2D>("BSM_3501", "#betaSM Channel Hit Mult. (event by event, survive cuts); Channel Hit Multiplicity", 20, -1, 9, this->NumPMTs, 0, this->NumPMTs);
 
 	for (size_t ii = 0; ii < this->NumPairs; ++ii) {
 		std::string name = "BSM_362" + std::to_string(ii) + "_F";
 		std::string title = "#betaSM" + std::to_string(ii + 1) + "_F Energy vs #betaSM Position; Position (arb.); Energy (channel)";
-		hismanager->RegisterPlot<TH2F>(name, title, this->h2dsettings.at(3620));
+		hismanager->RegisterPlot<TH2D>(name, title, this->h2dsettings.at(3620));
 
 		name = "BSM_362" + std::to_string(ii) + "_B";
 		title = "#betaSM" + std::to_string(ii + 1) + "_B Energy vs #betaSM Position; Position (arb.); Energy (channel)";
-		hismanager->RegisterPlot<TH2F>(name, title, this->h2dsettings.at(3620));
+		hismanager->RegisterPlot<TH2D>(name, title, this->h2dsettings.at(3620));
 
 		name = "BSM_362" + std::to_string(ii);
 		title = "#betaSM" + std::to_string(ii + 1) + " Energy vs #betaSM Position; Position (arb.); Energy (channel)";
-		hismanager->RegisterPlot<TH2F>(name, title, this->h2dsettings.at(3620));
+		hismanager->RegisterPlot<TH2D>(name, title, this->h2dsettings.at(3620));
 
 		name = "BSM_362" + std::to_string(ii) + "_F_NOMUON";
 		title = "#betaSM" + std::to_string(ii + 1) + "_F Energy vs #betaSM Position; Position (arb.); Energy (channel)";
-		hismanager->RegisterPlot<TH2F>(name, title, this->h2dsettings.at(3620));
+		hismanager->RegisterPlot<TH2D>(name, title, this->h2dsettings.at(3620));
 
 		name = "BSM_362" + std::to_string(ii) + "_B_NOMUON";
 		title = "#betaSM" + std::to_string(ii + 1) + "_B Energy vs #betaSM Position; Position (arb.); Energy (channel)";
-		hismanager->RegisterPlot<TH2F>(name, title, this->h2dsettings.at(3620));
+		hismanager->RegisterPlot<TH2D>(name, title, this->h2dsettings.at(3620));
 
 		name = "BSM_362" + std::to_string(ii) + "_NOMUON";
 		title = "#betaSM" + std::to_string(ii + 1) + " Energy vs #betaSM Position; Position (arb.); Energy (channel)";
-		hismanager->RegisterPlot<TH2F>(name, title, this->h2dsettings.at(3620));
+		hismanager->RegisterPlot<TH2D>(name, title, this->h2dsettings.at(3620));
 
 		name = "BSM_363" + std::to_string(ii);
 		title = "#betaSM" + std::to_string(ii + 1) + " Energy vs #betaSM TDiff(F-B); TDiff(F-B) (ns); Energy (keV)";
-		hismanager->RegisterPlot<TH2F>(name, title, this->h2dsettings.at(3630));
+		hismanager->RegisterPlot<TH2D>(name, title, this->h2dsettings.at(3630));
 
 		name = "BSM_363" + std::to_string(ii) + "_F";
 		title = "#betaSM" + std::to_string(ii + 1) + "_F Energy vs #betaSM TDiff(F-B); TDiff(F-B) (ns); Energy (keV)";
-		hismanager->RegisterPlot<TH2F>(name, title, this->h2dsettings.at(3630));
+		hismanager->RegisterPlot<TH2D>(name, title, this->h2dsettings.at(3630));
 
 		name = "BSM_363" + std::to_string(ii) + "_B";
 		title = "#betaSM" + std::to_string(ii + 1) + "_B Energy vs #betaSM TDiff(F-B); TDiff(F-B) (ns); Energy (keV)";
-		hismanager->RegisterPlot<TH2F>(name, title, this->h2dsettings.at(3630));
+		hismanager->RegisterPlot<TH2D>(name, title, this->h2dsettings.at(3630));
 
 		name = "BSM_367" + std::to_string(ii);
 		title = "#betaSM" + std::to_string(ii + 1) + "_F Energy vs #betaSM" + std::to_string(ii + 1) + "_B; Energy (keV); Energy (keV)";
-		hismanager->RegisterPlot<TH2F>(name, title, this->h2dsettings.at(3670));
+		hismanager->RegisterPlot<TH2D>(name, title, this->h2dsettings.at(3670));
 
 		name = "BSM_367" + std::to_string(ii) + "8";
 		title = "#betaSM" + std::to_string(ii + 1) + "_F Energy vs #betaSM" + std::to_string(ii + 1) + "_B; Energy (8 keV/bin); Energy (8 keV/bin)";
-		hismanager->RegisterPlot<TH2F>(name, title, this->h2dsettings.at(36708));
+		hismanager->RegisterPlot<TH2D>(name, title, this->h2dsettings.at(36708));
 
 		name = "BSM_367" + std::to_string(ii) + "_NOMUON";
 		title = "#betaSM" + std::to_string(ii + 1) + "_F Energy vs #betaSM" + std::to_string(ii + 1) + "_B; Energy (keV); Energy (keV)";
-		hismanager->RegisterPlot<TH2F>(name, title, this->h2dsettings.at(3670));
+		hismanager->RegisterPlot<TH2D>(name, title, this->h2dsettings.at(3670));
 
 		name = "BSM_367" + std::to_string(ii) + "8_NOMUON";
 		title = "#betaSM" + std::to_string(ii + 1) + "_F Energy vs #betaSM" + std::to_string(ii + 1) + "_B; Energy (8 keV/bin); Energy (8 keV/bin)";
-		hismanager->RegisterPlot<TH2F>(name, title, this->h2dsettings.at(36708));
+		hismanager->RegisterPlot<TH2D>(name, title, this->h2dsettings.at(36708));
 
 		if (this->PlotAllTraces) {
 			name = "BSM_370" + std::to_string(ii) + "_F";
 			title = "#betaSM" + std::to_string(ii + 1) + "_F Trace; Clock Ticks (arb.); adc (arb.)";
-			hismanager->RegisterPlot<TH2F>(name, title, this->h2dsettings.at(3700));
+			hismanager->RegisterPlot<TH2D>(name, title, this->h2dsettings.at(3700));
 
 			name = "BSM_370" + std::to_string(ii) + "_B";
 			title = "#betaSM" + std::to_string(ii + 1) + "_B Trace; Clock Ticks (arb.); adc (arb.)";
-			hismanager->RegisterPlot<TH2F>(name, title, this->h2dsettings.at(3700));
+			hismanager->RegisterPlot<TH2D>(name, title, this->h2dsettings.at(3700));
 		}
 
 		name = "BSM_371" + std::to_string(ii) + "_F";
 		title = "#betaSM" + std::to_string(ii + 1) + "_F (Peak/Integral) vs Integral; Integral (arb.); Ratio (arb.)";
-		hismanager->RegisterPlot<TH2F>(name, title, this->h2dsettings.at(3710));
+		hismanager->RegisterPlot<TH2D>(name, title, this->h2dsettings.at(3710));
 
 		name = "BSM_371" + std::to_string(ii) + "_B";
 		title = "#betaSM" + std::to_string(ii + 1) + "_B (Peak/Integral) vs Integral; Integral (arb.); Ratio (arb.)";
-		hismanager->RegisterPlot<TH2F>(name, title, this->h2dsettings.at(3710));
+		hismanager->RegisterPlot<TH2D>(name, title, this->h2dsettings.at(3710));
 
 		name = "BSM_371" + std::to_string(ii) + "_F_CORRELATED";
 		title = "#betaSM" + std::to_string(ii + 1) + "_F (Peak/Integral) vs Integral; Integral (arb.); Ratio (arb.)";
-		hismanager->RegisterPlot<TH2F>(name, title, this->h2dsettings.at(3710));
+		hismanager->RegisterPlot<TH2D>(name, title, this->h2dsettings.at(3710));
 
 		name = "BSM_371" + std::to_string(ii) + "_B_CORRELATED";
 		title = "#betaSM" + std::to_string(ii + 1) + "_B (Peak/Integral) vs Integral; Integral (arb.); Ratio (arb.)";
-		hismanager->RegisterPlot<TH2F>(name, title, this->h2dsettings.at(3710));
+		hismanager->RegisterPlot<TH2D>(name, title, this->h2dsettings.at(3710));
 
 		name = "BSM_371" + std::to_string(ii) + "_F_SINGLE_PASS";
 		title = "#betaSM" + std::to_string(ii + 1) + "_F (Peak/Integral) vs Integral; Integral (arb.); Ratio (arb.)";
-		hismanager->RegisterPlot<TH2F>(name, title, this->h2dsettings.at(3710));
+		hismanager->RegisterPlot<TH2D>(name, title, this->h2dsettings.at(3710));
 
 		name = "BSM_371" + std::to_string(ii) + "_B_SINGLE_PASS";
 		title = "#betaSM" + std::to_string(ii + 1) + "_B (Peak/Integral) vs Integral; Integral (arb.); Ratio (arb.)";
-		hismanager->RegisterPlot<TH2F>(name, title, this->h2dsettings.at(3710));
+		hismanager->RegisterPlot<TH2D>(name, title, this->h2dsettings.at(3710));
 
 		name = "BSM_372" + std::to_string(ii) + "_F";
 		title = "#betaSM" + std::to_string(ii + 1) + "_F Baseline Avg vs Baseline StdDev; StdDev. (arb.); Avg. (arb.)";
-		hismanager->RegisterPlot<TH2F>(name, title, this->h2dsettings.at(3720));
+		hismanager->RegisterPlot<TH2D>(name, title, this->h2dsettings.at(3720));
 
 		name = "BSM_372" + std::to_string(ii) + "_B";
 		title = "#betaSM" + std::to_string(ii + 1) + "_B Baseline Avg vs Baseline StdDev; StdDev. (arb.); Avg. (arb.)";
-		hismanager->RegisterPlot<TH2F>(name, title, this->h2dsettings.at(3720));
+		hismanager->RegisterPlot<TH2D>(name, title, this->h2dsettings.at(3720));
 
 		name = "BSM_373" + std::to_string(ii) + "_F";
 		title = "#betaSM" + std::to_string(ii + 1) + "_F Max Peak Value vs Peak Location; Peak Location (ticks); Max (adc)";
-		hismanager->RegisterPlot<TH2F>(name, title, this->h2dsettings.at(3730));
+		hismanager->RegisterPlot<TH2D>(name, title, this->h2dsettings.at(3730));
 
 		name = "BSM_373" + std::to_string(ii) + "_B";
 		title = "#betaSM" + std::to_string(ii + 1) + "_B Max Peak Value vs Peak Location; Peak Location (ticks); Max (adc)";
-		hismanager->RegisterPlot<TH2F>(name, title, this->h2dsettings.at(3730));
+		hismanager->RegisterPlot<TH2D>(name, title, this->h2dsettings.at(3730));
 
 		name = "BSM_374" + std::to_string(ii) + "_F";
 		title = "#betaSM" + std::to_string(ii + 1) + "_F Baseline StdDev vs Peak Location; Peak Location (ticks); StdDev. (arb.);";
-		hismanager->RegisterPlot<TH2F>(name, title, this->h2dsettings.at(3740));
+		hismanager->RegisterPlot<TH2D>(name, title, this->h2dsettings.at(3740));
 
 		name = "BSM_374" + std::to_string(ii) + "_B";
 		title = "#betaSM" + std::to_string(ii + 1) + "_B Baseline StdDev vs Peak Location; Peak Location (ticks); StdDev. (arb.)";
-		hismanager->RegisterPlot<TH2F>(name, title, this->h2dsettings.at(3740));
+		hismanager->RegisterPlot<TH2D>(name, title, this->h2dsettings.at(3740));
 
 		name = "BSM_375" + std::to_string(ii) + "_F";
 		title = "#betaSM" + std::to_string(ii + 1) + "_F Peak Max Location vs Raw Energy; Energy (channel); Peak Max Location (ticks);";
-		hismanager->RegisterPlot<TH2F>(name, title, this->h2dsettings.at(3750));
+		hismanager->RegisterPlot<TH2D>(name, title, this->h2dsettings.at(3750));
 
 		name = "BSM_375" + std::to_string(ii) + "_B";
 		title = "#betaSM" + std::to_string(ii + 1) + "_B Peak Max Location vs Raw Energy; Energy (channel); Peak Max Location (ticks);";
-		hismanager->RegisterPlot<TH2F>(name, title, this->h2dsettings.at(3750));
+		hismanager->RegisterPlot<TH2D>(name, title, this->h2dsettings.at(3750));
 
 		if (this->PlotAllTraces) {
 			name = "BSM_376" + std::to_string(ii) + "_F";
 			title = "#betaSM" + std::to_string(ii + 1) + "_F Trace Derivative; Clock Ticks (arb.); adc (arb.)";
-			hismanager->RegisterPlot<TH2F>(name, title, this->h2dsettings.at(3760));
+			hismanager->RegisterPlot<TH2D>(name, title, this->h2dsettings.at(3760));
 
 			name = "BSM_376" + std::to_string(ii) + "_B";
 			title = "#betaSM" + std::to_string(ii + 1) + "_B Trace Derivative; Clock Ticks (arb.); adc (arb.)";
-			hismanager->RegisterPlot<TH2F>(name, title, this->h2dsettings.at(3760));
+			hismanager->RegisterPlot<TH2D>(name, title, this->h2dsettings.at(3760));
 		}
 
 		name = "BSM_380" + std::to_string(ii) + "_F";
 		title = "#betaSM" + std::to_string(ii + 1) + "_F Pileup Trace; Clock Ticks (arb.); adc (arb.)";
-		hismanager->RegisterPlot<TH2F>(name, title, this->h2dsettings.at(3800));
+		hismanager->RegisterPlot<TH2D>(name, title, this->h2dsettings.at(3800));
 
 		name = "BSM_380" + std::to_string(ii) + "_B";
 		title = "#betaSM" + std::to_string(ii + 1) + "_B Pileup Trace; Clock Ticks (arb.); adc (arb.)";
-		hismanager->RegisterPlot<TH2F>(name, title, this->h2dsettings.at(3800));
+		hismanager->RegisterPlot<TH2D>(name, title, this->h2dsettings.at(3800));
 
 		name = "BSM_381" + std::to_string(ii) + "_F";
 		title = "#betaSM" + std::to_string(ii + 1) + "_F Pileup Trace (Peak/Integral) vs Integral; Integral (arb.); Ratio (arb.)";
-		hismanager->RegisterPlot<TH2F>(name, title, this->h2dsettings.at(3810));
+		hismanager->RegisterPlot<TH2D>(name, title, this->h2dsettings.at(3810));
 
 		name = "BSM_381" + std::to_string(ii) + "_B";
 		title = "#betaSM" + std::to_string(ii + 1) + "_B Pileup Trace (Peak/Integral) vs Integral; Integral (arb.); Ratio (arb.)";
-		hismanager->RegisterPlot<TH2F>(name, title, this->h2dsettings.at(3810));
+		hismanager->RegisterPlot<TH2D>(name, title, this->h2dsettings.at(3810));
 
 		name = "BSM_382" + std::to_string(ii) + "_F";
 		title = "#betaSM" + std::to_string(ii + 1) + "_F Pileup Trace (Peak/Integral) vs Integral; StdDev. (arb.); Avg. (arb.)";
-		hismanager->RegisterPlot<TH2F>(name, title, this->h2dsettings.at(3820));
+		hismanager->RegisterPlot<TH2D>(name, title, this->h2dsettings.at(3820));
 
 		name = "BSM_382" + std::to_string(ii) + "_B";
 		title = "#betaSM" + std::to_string(ii + 1) + "_B Pileup Trace Baseline Avg vs Baseline StdDev; StdDev. (arb.); Avg. (arb.)";
-		hismanager->RegisterPlot<TH2F>(name, title, this->h2dsettings.at(3820));
+		hismanager->RegisterPlot<TH2D>(name, title, this->h2dsettings.at(3820));
 
 		name = "BSM_383" + std::to_string(ii) + "_F";
 		title = "#betaSM" + std::to_string(ii + 1) + "_F Pileup Trace Max Peak Value vs Peak Location; Peak Location (ticks); Max (adc)";
-		hismanager->RegisterPlot<TH2F>(name, title, this->h2dsettings.at(3830));
+		hismanager->RegisterPlot<TH2D>(name, title, this->h2dsettings.at(3830));
 
 		name = "BSM_383" + std::to_string(ii) + "_B";
 		title = "#betaSM" + std::to_string(ii + 1) + "_B Pileup Trace Max Peak Value vs Peak Location; Peak Location (ticks); Max (adc)";
-		hismanager->RegisterPlot<TH2F>(name, title, this->h2dsettings.at(3830));
+		hismanager->RegisterPlot<TH2D>(name, title, this->h2dsettings.at(3830));
 
 		name = "BSM_384" + std::to_string(ii) + "_F";
 		title = "#betaSM" + std::to_string(ii + 1) + "_F Pileup Trace Baseline StdDev vs Peak Location; Peak Location (ticks); StdDev. (arb.);";
-		hismanager->RegisterPlot<TH2F>(name, title, this->h2dsettings.at(3840));
+		hismanager->RegisterPlot<TH2D>(name, title, this->h2dsettings.at(3840));
 
 		name = "BSM_384" + std::to_string(ii) + "_B";
 		title = "#betaSM" + std::to_string(ii + 1) + "_B Pileup Trace Baseline StdDev vs Peak Location; Peak Location (ticks); StdDev. (arb.)";
-		hismanager->RegisterPlot<TH2F>(name, title, this->h2dsettings.at(3840));
+		hismanager->RegisterPlot<TH2D>(name, title, this->h2dsettings.at(3840));
 
 		name = "BSM_386" + std::to_string(ii) + "_F";
 		title = "#betaSM" + std::to_string(ii + 1) + "_F Pileup Trace Derivative; Clock Ticks (arb.); adc (arb.)";
-		hismanager->RegisterPlot<TH2F>(name, title, this->h2dsettings.at(3860));
+		hismanager->RegisterPlot<TH2D>(name, title, this->h2dsettings.at(3860));
 
 		name = "BSM_386" + std::to_string(ii) + "_B";
 		title = "#betaSM" + std::to_string(ii + 1) + "_B Pileup Trace Derivative; Clock Ticks (arb.); adc (arb.)";
-		hismanager->RegisterPlot<TH2F>(name, title, this->h2dsettings.at(3860));
+		hismanager->RegisterPlot<TH2D>(name, title, this->h2dsettings.at(3860));
 
 		name = "BSM_390" + std::to_string(ii) + "_F";
 		title = "#betaSM" + std::to_string(ii + 1) + "_F G.S. Pileup; Clock Ticks (arb.); adc (arb.)";
-		hismanager->RegisterPlot<TH2F>(name, title, this->h2dsettings.at(3900));
+		hismanager->RegisterPlot<TH2D>(name, title, this->h2dsettings.at(3900));
 
 		name = "BSM_390" + std::to_string(ii) + "_B";
 		title = "#betaSM" + std::to_string(ii + 1) + "_B G.S. Pileup; Clock Ticks (arb.); adc (arb.)";
-		hismanager->RegisterPlot<TH2F>(name, title, this->h2dsettings.at(3900));
+		hismanager->RegisterPlot<TH2D>(name, title, this->h2dsettings.at(3900));
 
 		// this plot comes from eq. 11 in https://arxiv.org/pdf/1310.8351
 		name = "BSM_500" + std::to_string(ii);
 		title = "#betaSM" + std::to_string(ii + 1) + " Light vs Timing Correlation; tdiff (ns); ln(q1/q2) (a.u.)";
-		hismanager->RegisterPlot<TH2F>(name, title, this->h2dsettings.at(5000));
+		hismanager->RegisterPlot<TH2D>(name, title, this->h2dsettings.at(5000));
 
 		name = "BSM_600" + std::to_string(ii) + "_F";
 		title = "#betaSM" + std::to_string(ii + 1) + "_F Pixie Pileup Traces; Clock Ticks (arb.); trace id";
-		hismanager->RegisterPlot<TH2F>(name, title, this->h2dsettings.at(6000));
+		hismanager->RegisterPlot<TH2D>(name, title, this->h2dsettings.at(6000));
 
 		name = "BSM_600" + std::to_string(ii) + "_B";
 		title = "#betaSM" + std::to_string(ii + 1) + "_B Pixie Pileup Traces; Clock Ticks (arb.); trace id";
-		hismanager->RegisterPlot<TH2F>(name, title, this->h2dsettings.at(6000));
+		hismanager->RegisterPlot<TH2D>(name, title, this->h2dsettings.at(6000));
 
 		name = "BSM_601" + std::to_string(ii) + "_F";
 		title = "#betaSM" + std::to_string(ii + 1) + "_F Pixie Pileup Traces Both Pileup; Clock Ticks (arb.); trace id";
-		hismanager->RegisterPlot<TH2F>(name, title, this->h2dsettings.at(6000));
+		hismanager->RegisterPlot<TH2D>(name, title, this->h2dsettings.at(6000));
 
 		name = "BSM_601" + std::to_string(ii) + "_B";
 		title = "#betaSM" + std::to_string(ii + 1) + "_B Pixie Pileup Traces Both Pileup; Clock Ticks (arb.); trace id";
-		hismanager->RegisterPlot<TH2F>(name, title, this->h2dsettings.at(6000));
+		hismanager->RegisterPlot<TH2D>(name, title, this->h2dsettings.at(6000));
 	}
-	hismanager->RegisterPlot<TH2F>("BSM_4000", "Run Time vs #betaSM Total; #betaSM Energy (keV); Run Time (ms)", this->h2dsettings.at(4000));
-	hismanager->RegisterPlot<TH2F>("BSM_4001", "Run Time vs #betaSM Total; #betaSM Energy (keV); Run Time (s)", this->h2dsettings.at(4001));
-	hismanager->RegisterPlot<TH2F>("BSM_4002", "Run Time vs #betaSM Total; #betaSM Energy (keV); Run Time (min)", this->h2dsettings.at(4002));
-	hismanager->RegisterPlot<TH2F>("BSM_4003", "Run Time vs #betaSM Total; #betaSM Energy (keV); Run Time (hr)", this->h2dsettings.at(4003));
-	hismanager->RegisterPlot<TH2F>("BSM_4004", "Run Time vs #betaSM Total; #betaSM Energy (keV); Run Time (day)", this->h2dsettings.at(4004));
+	hismanager->RegisterPlot<TH2D>("BSM_4000", "Run Time vs #betaSM Total; #betaSM Energy (keV); Run Time (ms)", this->h2dsettings.at(4000));
+	hismanager->RegisterPlot<TH2D>("BSM_4001", "Run Time vs #betaSM Total; #betaSM Energy (keV); Run Time (s)", this->h2dsettings.at(4001));
+	hismanager->RegisterPlot<TH2D>("BSM_4002", "Run Time vs #betaSM Total; #betaSM Energy (keV); Run Time (min)", this->h2dsettings.at(4002));
+	hismanager->RegisterPlot<TH2D>("BSM_4003", "Run Time vs #betaSM Total; #betaSM Energy (keV); Run Time (hr)", this->h2dsettings.at(4003));
+	hismanager->RegisterPlot<TH2D>("BSM_4004", "Run Time vs #betaSM Total; #betaSM Energy (keV); Run Time (day)", this->h2dsettings.at(4004));
 
 	// radius is 0.45
 	auto bsm = Geometry::hexagon(0.0, 0.0, 0.5, 0.95);

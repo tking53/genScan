@@ -29,6 +29,9 @@ namespace StringManip {
 	std::string GetFileExtension(const std::string&);
 	std::string GetFileBaseName(const std::string&);
 	std::string GetFilePath(const std::string&);
+	/// Numbers of files that are pieces of one run, written as PREFIX.ext (number 0), PREFIX-1.ext, PREFIX-2.ext, ...
+	/// Folders are ignored. Returns an empty vector if the files don't all share one prefix and extension.
+	std::vector<unsigned int> GetSplitFileNumbers(const std::vector<std::string>& files, std::string& prefix);
 
 	void ParseCalString(const std::string& calstring, std::vector<double>& vals);
 	std::string tolower(std::string);

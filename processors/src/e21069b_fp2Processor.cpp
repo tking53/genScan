@@ -25,7 +25,7 @@ e21069b_fp2Processor::e21069b_fp2Processor(const std::string& log)
 	Processor::PreProcess();
 
 	auto summary = eventhistory->GetCurrentEventSummary();
-	auto types = summary->GetKnownTypes();
+	const auto& types = summary->GetKnownTypes();
 
 	this->HasMtas = (types.find("mtas") != types.end());
 	this->HasPid = (types.find("pid") != types.end());

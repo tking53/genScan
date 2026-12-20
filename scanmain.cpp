@@ -65,9 +65,14 @@ int main(int argc, char* argv[]) {
 	std::string configfile;
 	std::string outputfile;
 	bool enabletree;
+	bool inorder;
 	std::vector<std::string> FileNames;
 	int port;
 	int limit;
+	long long seed;
+	int checkthreads;
+	int compression;
+	int reportinterval;
 	std::string dataformat;
 	std::string searchpath;
 
@@ -85,6 +90,9 @@ int main(int argc, char* argv[]) {
 		 		"[filename] filename for channel map")
 		("file,f", boost::program_options::value<std::vector<std::string>>(&FileNames),
 		 		"[file1 file2 file3 ...] list of files used for input")
+		("in-order", boost::program_options::bool_switch(&inorder),
+		 		"read the files in the order they are given. Without it the ldf and pacman_ldf formats sort the files of "
+				"one run by number (PREFIX.ldf, PREFIX-1.ldf, PREFIX-2.ldf, ...). Files with different prefixes are never sorted")
 		("help,h", "produce this message")
 		("max_crates,i", boost::program_options::value<int>(&MAX_CRATES)->default_value(1),
 		 		"[MAX_CRATES] Number of crates to expect in data stream")
@@ -97,11 +105,30 @@ int main(int argc, char* argv[]) {
 		("outputfile,o", boost::program_options::value<std::string>(&outputfile)->default_value("out"),
 		 		"[filename] filename for output")
 		("port,p", boost::program_options::value<int>(&port)->default_value(9090),
-				"[portid] port to listen/send on for the live histogramming, -1 disables for batch scanning")
+				"[portid] port to listen/send on for the live histogramming, -1 disables for batch scanning. "
+				"In the live view, fills that repeat every event (the zero bin of Channel_Hits and the MTAS zero/no-hit "
+				"points) are added in bulk and only appear in full once the scan ends and the plots are written")
 		("searchpath,s", boost::program_options::value<std::string>(&searchpath)->default_value(""),
 				"path list used to search for things formatted as path_1:path2:path_3, with current_dir as final")
 		("enabletree,t", boost::program_options::value<bool>(&enabletree)->default_value(true),
 				"enable root tree output or disable it and only generate histograms")
+		("seed", boost::program_options::value<long long>(&seed)->default_value(-1),
+				"fix the random seed used to alias raw energies (for reproducible output), negative uses a random seed")
+		("check_threads", boost::program_options::value<int>(&checkthreads)->default_value(-1),
+				"threads used to check float (TH1F/TH2F) histograms for bins that stopped counting at 2^24 before writing, less than 1 uses half the hardware threads")
+		("report_interval", boost::program_options::value<int>(&reportinterval)->default_value(60),
+				"seconds between progress reports (total events and events/s), less than 1 disables them")
+		("compression", boost::program_options::value<int>(&compression)->default_value(501),
+				"ROOT compression of the output file,\n"
+				"100 x algorithm + level, level 1 is\n"
+				"fastest and 9 smallest:\n"
+				"  0    none, very large files\n"
+				"  101  zlib, any ROOT can read it\n"
+				"  207  LZMA, smallest, very slow\n"
+				"  404  LZ4, needs ROOT 6.12+ to read\n"
+				"  501  ZSTD, fast and small,\n"
+				"       needs ROOT 6.20+ to read\n"
+				"  505  ZSTD, ROOT's general setting")
 		("format,x", boost::program_options::value<std::string>(&dataformat)->default_value("null"),
 				"[file_format] format of the data file (evt,evt_to,evt-presort,ldf,pacman_ldf,pld,caen_root,caen_bin_single_file,caen_bin_time_sorted,caen_bin_single_channel)")
 		("version", "print version number and exit")
@@ -168,6 +195,12 @@ int main(int argc, char* argv[]) {
 		exit(EXIT_FAILURE);
 	}
 
+	// algorithm (1 zlib, 2 LZMA, 3 old ROOT zlib, 4 LZ4, 5 ZSTD) times 100 plus a level from 1 to 9, or 0 for none
+	if (compression != 0 and (compression < 101 or compression > 509 or compression % 100 == 0 or compression % 100 > 9)) {
+		spdlog::error("Unknown compression setting {}, use 0 or 100 x algorithm (1 to 5) + level (1 to 9), see --help", compression);
+		exit(EXIT_FAILURE);
+	}
+
 	int MAX_BOARDS = MAX_CARDS_PER_CRATE * MAX_CRATES;
 	int MAX_CHANNELS = MAX_CHANNELS_PER_BOARD * MAX_BOARDS;
 
@@ -231,6 +264,7 @@ int main(int argc, char* argv[]) {
 		exit(EXIT_FAILURE);
 	}
 	try {
+		dataparser->SetKeepFileOrder(inorder);
 		dataparser->SetInputFiles(FileNames);
 	} catch (std::runtime_error const& e) {
 		console->error(e.what());
@@ -304,8 +338,9 @@ int main(int argc, char* argv[]) {
 
 	console->info("Generating Plot Registry");
 	std::shared_ptr<PLOTS::PlotRegistry> HistogramManager(new PLOTS::PlotRegistry(logname, StringManip::StripFileExtension(outputfile), port));
+	HistogramManager->SetCheckThreads(checkthreads);
 
-	std::shared_ptr<RootFileManager> RootManager(new RootFileManager(logname, StringManip::StripFileExtension(outputfile), enabletree));
+	std::shared_ptr<RootFileManager> RootManager(new RootFileManager(logname, StringManip::StripFileExtension(outputfile), enabletree, compression));
 	console->info("Created Root File Manager");
 
 	auto ebins = PLOTS::SG;
@@ -318,6 +353,9 @@ int main(int argc, char* argv[]) {
 
 	// Init the processors/analyzers
 	std::shared_ptr<ProcessorList> processorlist = std::make_shared<ProcessorList>(logname, HistogramManager.get());
+	if (seed >= 0) {
+		processorlist->SetRandomSeed(static_cast<unsigned long long>(seed));
+	}
 	try {
 		if (config_extension == "xml") {
 			processorlist->InitializeProcessors(cfgparser.get(), enabletree);
@@ -341,6 +379,7 @@ int main(int argc, char* argv[]) {
 
 	console->info("Generating {}.list file that contains all the declared histograms", StringManip::GetFileBaseName(outputfile));
 	HistogramManager->WriteInfo();
+	HistogramManager->ReportPlotMemory();
 
 	console->info("Generating Statistics Manager");
 	std::shared_ptr<StatsTracker> StatsManager(new StatsTracker(logname));
@@ -358,6 +397,7 @@ int main(int argc, char* argv[]) {
 	std::shared_ptr<EventHistoryManager> EvtManager(new EventHistoryManager(logname, limit));
 	EvtManager->InitMappedUIDs(cmap.get(), processorlist.get());
 	Translator::TRANSLATORSTATE CurrState = Translator::TRANSLATORSTATE::UNKNOWN;
+	EvtManager->StartProgressReport(reportinterval);
 	try {
 		do {
 			EvtManager->RotateBuffer();
@@ -393,6 +433,7 @@ int main(int argc, char* argv[]) {
 	} catch (std::runtime_error const& e) {
 		console->error(e.what());
 	}
+	EvtManager->StopProgressReport();
 
 	if (port > 0) {
 		HistogramManager->KillListen();
@@ -400,6 +441,7 @@ int main(int argc, char* argv[]) {
 	}
 
 	// Write correlated events to disk
+	processorlist->FinalizeRawPlots(HistogramManager.get());
 	HistogramManager->WriteAllPlots();
 	RootManager->WriteTNamed("MAX_CRATES", std::to_string(MAX_CRATES));
 	RootManager->WriteTNamed("MAX_CARDS_PER_CRATE", std::to_string(MAX_CARDS_PER_CRATE));
@@ -419,7 +461,7 @@ int main(int argc, char* argv[]) {
 	TTree* filelist = new TTree("inputfiles", "list of input files used to scan data");
 	std::string filelistToRoot = "";
 	filelist->Branch("filename", &filelistToRoot);
-	for (const auto& f : FileNames) {
+	for (const auto& f : dataparser->GetInputFiles()) {
 		filelistToRoot = f;
 		filelist->Fill();
 	}

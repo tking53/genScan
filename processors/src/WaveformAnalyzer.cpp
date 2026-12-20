@@ -143,7 +143,7 @@ WaveformAnalyzer::~WaveformAnalyzer() {
 				if (boost::regex_match(evt->GetCMapID(), cmapmatch, s.first, boost::regex_constants::match_continuous)) {
 					auto trace = evt->GetRawTrace();
 					if (s.second.fithist == nullptr) {
-						s.second.fithist = new TH1F((s.second.FitFuncName + evt->GetCMapID()).c_str(), s.second.FitFuncName.c_str(), trace.size(), 0, trace.size());
+						s.second.fithist = new TH1D((s.second.FitFuncName + evt->GetCMapID()).c_str(), s.second.FitFuncName.c_str(), trace.size(), 0, trace.size());
 					}
 					for (size_t idx = 0; idx < trace.size(); ++idx) {
 						s.second.fithist->SetBinContent(idx + 1, trace.at(idx));
@@ -262,25 +262,25 @@ void WaveformAnalyzer::Finalize() {
 
 void WaveformAnalyzer::DeclarePlots(PLOTS::PlotRegistry* hismanager) const {
 	console->info("Finished Declaring Plots");
-	hismanager->RegisterPlot<TH2F>("WAVE_1000", "PreTriggerRegion Bounds; Trace position (arb.); Linearized Channel Number (arb.)", this->h2dsettings.at(1000));
-	hismanager->RegisterPlot<TH2F>("WAVE_1001", "PreTriggerRegion Baseline; Trace baseline (arb.); Linearized Channel Number (arb.)", this->h2dsettings.at(1001));
-	hismanager->RegisterPlot<TH2F>("WAVE_1002", "PreTriggerRegion Baseline Std. Dev.; Trace baseline std. dev. (arb.); Linearized Channel Number (arb.)", this->h2dsettings.at(1002));
+	hismanager->RegisterPlot<TH2D>("WAVE_1000", "PreTriggerRegion Bounds; Trace position (arb.); Linearized Channel Number (arb.)", this->h2dsettings.at(1000));
+	hismanager->RegisterPlot<TH2D>("WAVE_1001", "PreTriggerRegion Baseline; Trace baseline (arb.); Linearized Channel Number (arb.)", this->h2dsettings.at(1001));
+	hismanager->RegisterPlot<TH2D>("WAVE_1002", "PreTriggerRegion Baseline Std. Dev.; Trace baseline std. dev. (arb.); Linearized Channel Number (arb.)", this->h2dsettings.at(1002));
 
-	hismanager->RegisterPlot<TH2F>("WAVE_1010", "PostTriggerRegion Bounds; Trace position (arb.); Linearized Channel Number (arb.)", this->h2dsettings.at(1010));
-	hismanager->RegisterPlot<TH2F>("WAVE_1011", "PostTriggerRegion Baseline; Trace baseline (arb.); Linearized Channel Number (arb.)", this->h2dsettings.at(1011));
-	hismanager->RegisterPlot<TH2F>("WAVE_1012", "PostTriggerRegion Baseline Std. Dev.; Trace baseline std. dev. (arb.); Linearized Channel Number (arb.)", this->h2dsettings.at(1012));
+	hismanager->RegisterPlot<TH2D>("WAVE_1010", "PostTriggerRegion Bounds; Trace position (arb.); Linearized Channel Number (arb.)", this->h2dsettings.at(1010));
+	hismanager->RegisterPlot<TH2D>("WAVE_1011", "PostTriggerRegion Baseline; Trace baseline (arb.); Linearized Channel Number (arb.)", this->h2dsettings.at(1011));
+	hismanager->RegisterPlot<TH2D>("WAVE_1012", "PostTriggerRegion Baseline Std. Dev.; Trace baseline std. dev. (arb.); Linearized Channel Number (arb.)", this->h2dsettings.at(1012));
 
-	hismanager->RegisterPlot<TH2F>("WAVE_1020", "Max Trace Location; Trace position (arb.); Linearized Channel Number (arb.)", this->h2dsettings.at(1020));
-	hismanager->RegisterPlot<TH2F>("WAVE_1021", "Max Trace Value; adc value (arb.); Linearized Channel Number (arb.)", this->h2dsettings.at(1021));
-	hismanager->RegisterPlot<TH2F>("WAVE_1022", "Baseline Subtraced Max Trace Value; adc value (arb.); Linearized Channel Number (arb.)", this->h2dsettings.at(1022));
+	hismanager->RegisterPlot<TH2D>("WAVE_1020", "Max Trace Location; Trace position (arb.); Linearized Channel Number (arb.)", this->h2dsettings.at(1020));
+	hismanager->RegisterPlot<TH2D>("WAVE_1021", "Max Trace Value; adc value (arb.); Linearized Channel Number (arb.)", this->h2dsettings.at(1021));
+	hismanager->RegisterPlot<TH2D>("WAVE_1022", "Baseline Subtraced Max Trace Value; adc value (arb.); Linearized Channel Number (arb.)", this->h2dsettings.at(1022));
 
-	hismanager->RegisterPlot<TH2F>("WAVE_1030", "Channel vs Early PSD Integral ; Integral (arb.); Linearized Channel Number (arb.)", this->h2dsettings.at(1030));
-	hismanager->RegisterPlot<TH2F>("WAVE_1031", "Channel vs Late PSD Integral ; Integral (arb.); Linearized Channel Number (arb.)", this->h2dsettings.at(1031));
-	hismanager->RegisterPlot<TH2F>("WAVE_1032", "Channel vs Total PSD Integral ; Integral (arb.); Linearized Channel Number (arb.)", this->h2dsettings.at(1032));
+	hismanager->RegisterPlot<TH2D>("WAVE_1030", "Channel vs Early PSD Integral ; Integral (arb.); Linearized Channel Number (arb.)", this->h2dsettings.at(1030));
+	hismanager->RegisterPlot<TH2D>("WAVE_1031", "Channel vs Late PSD Integral ; Integral (arb.); Linearized Channel Number (arb.)", this->h2dsettings.at(1031));
+	hismanager->RegisterPlot<TH2D>("WAVE_1032", "Channel vs Total PSD Integral ; Integral (arb.); Linearized Channel Number (arb.)", this->h2dsettings.at(1032));
 
-	hismanager->RegisterPlot<TH2F>("WAVE_1033", "Channel vs PSD (Tail/Total) ; PSD (arb.); Linearized Channel Number (arb.)", this->h2dsettings.at(1033));
-	hismanager->RegisterPlot<TH2F>("WAVE_1034", "Channel vs PSD (Head/Total) ; PSD (arb.); Linearized Channel Number (arb.)", this->h2dsettings.at(1034));
-	hismanager->RegisterPlot<TH2F>("WAVE_1035", "Channel vs PSD (Head/Tail) ; PSD (arb.); Linearized Channel Number (arb.)", this->h2dsettings.at(1035));
+	hismanager->RegisterPlot<TH2D>("WAVE_1033", "Channel vs PSD (Tail/Total) ; PSD (arb.); Linearized Channel Number (arb.)", this->h2dsettings.at(1033));
+	hismanager->RegisterPlot<TH2D>("WAVE_1034", "Channel vs PSD (Head/Total) ; PSD (arb.); Linearized Channel Number (arb.)", this->h2dsettings.at(1034));
+	hismanager->RegisterPlot<TH2D>("WAVE_1035", "Channel vs PSD (Head/Tail) ; PSD (arb.); Linearized Channel Number (arb.)", this->h2dsettings.at(1035));
 }
 
 void WaveformAnalyzer::InsertAdditionalTypes(const std::string& typestring) {

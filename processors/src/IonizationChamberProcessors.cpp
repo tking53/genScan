@@ -19,7 +19,7 @@ IonizationChamberProcessor::IonizationChamberProcessor(const std::string& log)
 
 	eventhistory->GetCurrentEventSummary()->GetDetectorSummary(this->AllDefaultRegex["ionchamber"], this->SummaryData);
 	for (const auto& evt : this->SummaryData) {
-		auto subtype = evt->GetSubType();
+		const auto& subtype = evt->GetSubType();
 		if (subtype.compare("anode") == 0) {
 			this->currsubtype = SUBTYPE::ANODE;
 		} else if (subtype.compare("cathode") == 0) {
@@ -27,7 +27,7 @@ IonizationChamberProcessor::IonizationChamberProcessor(const std::string& log)
 		} else {
 			throw std::runtime_error("invalid subtype for ionchamber object, valid is either anode or cathode");
 		}
-		auto currgroup = evt->GetGroup();
+		const auto& currgroup = evt->GetGroup();
 		int detloc = std::stoi(currgroup);
 		this->CurrEvt.RealEvent = true;
 
@@ -143,22 +143,22 @@ void IonizationChamberProcessor::Finalize() {
 
 void IonizationChamberProcessor::DeclarePlots(PLOTS::PlotRegistry* hismanager) {
 	// First Cathode
-	hismanager->RegisterPlot<TH2F>("IONCHAMBER_7000", "First Anode vs First Cathode", 8192, 0, 8192, 8192, 0, 8192);
-	hismanager->RegisterPlot<TH2F>("IONCHAMBER_7010", "First PSD (A/C) vs First Cathode", 8192, 0, 8192, 1024, 0, 1.0);
-	hismanager->RegisterPlot<TH2F>("IONCHAMBER_7020", "Total PSD (A/C) vs First Cathode", 8192, 0, 8192, 1024, 0, 1.0);
-	hismanager->RegisterPlot<TH2F>("IONCHAMBER_7030", "Max PSD (A/C) vs First Cathode", 8192, 0, 8192, 1024, 0, 1.0);
+	hismanager->RegisterPlot<TH2D>("IONCHAMBER_7000", "First Anode vs First Cathode", 8192, 0, 8192, 8192, 0, 8192);
+	hismanager->RegisterPlot<TH2D>("IONCHAMBER_7010", "First PSD (A/C) vs First Cathode", 8192, 0, 8192, 1024, 0, 1.0);
+	hismanager->RegisterPlot<TH2D>("IONCHAMBER_7020", "Total PSD (A/C) vs First Cathode", 8192, 0, 8192, 1024, 0, 1.0);
+	hismanager->RegisterPlot<TH2D>("IONCHAMBER_7030", "Max PSD (A/C) vs First Cathode", 8192, 0, 8192, 1024, 0, 1.0);
 
 	// Total Cathode
-	hismanager->RegisterPlot<TH2F>("IONCHAMBER_8000", "Anode Sum vs Cathode Sum", 8192, 0, 8192, 8192, 0, 8192);
-	hismanager->RegisterPlot<TH2F>("IONCHAMBER_8010", "Total PSD (A/C) vs Cathode Sum", 8192, 0, 8192, 1024, 0, 1.0);
-	hismanager->RegisterPlot<TH2F>("IONCHAMBER_8020", "First PSD (A/C) vs Cathode Sum", 8192, 0, 8192, 1024, 0, 1.0);
-	hismanager->RegisterPlot<TH2F>("IONCHAMBER_8030", "Max PSD (A/C) vs Cathode Sum", 8192, 0, 8192, 1024, 0, 1.0);
+	hismanager->RegisterPlot<TH2D>("IONCHAMBER_8000", "Anode Sum vs Cathode Sum", 8192, 0, 8192, 8192, 0, 8192);
+	hismanager->RegisterPlot<TH2D>("IONCHAMBER_8010", "Total PSD (A/C) vs Cathode Sum", 8192, 0, 8192, 1024, 0, 1.0);
+	hismanager->RegisterPlot<TH2D>("IONCHAMBER_8020", "First PSD (A/C) vs Cathode Sum", 8192, 0, 8192, 1024, 0, 1.0);
+	hismanager->RegisterPlot<TH2D>("IONCHAMBER_8030", "Max PSD (A/C) vs Cathode Sum", 8192, 0, 8192, 1024, 0, 1.0);
 
 	// Max Cathode
-	hismanager->RegisterPlot<TH2F>("IONCHAMBER_9000", "Max Anode vs Max Cathode", 8192, 0, 8192, 8192, 0, 8192);
-	hismanager->RegisterPlot<TH2F>("IONCHAMBER_9010", "Total PSD (A/C) vs Max Cathode", 8192, 0, 8192, 1024, 0, 1.0);
-	hismanager->RegisterPlot<TH2F>("IONCHAMBER_9020", "First PSD (A/C) vs Max Cathode", 8192, 0, 8192, 1024, 0, 1.0);
-	hismanager->RegisterPlot<TH2F>("IONCHAMBER_9030", "Max PSD (A/C) vs Max Cathode", 8192, 0, 8192, 1024, 0, 1.0);
+	hismanager->RegisterPlot<TH2D>("IONCHAMBER_9000", "Max Anode vs Max Cathode", 8192, 0, 8192, 8192, 0, 8192);
+	hismanager->RegisterPlot<TH2D>("IONCHAMBER_9010", "Total PSD (A/C) vs Max Cathode", 8192, 0, 8192, 1024, 0, 1.0);
+	hismanager->RegisterPlot<TH2D>("IONCHAMBER_9020", "First PSD (A/C) vs Max Cathode", 8192, 0, 8192, 1024, 0, 1.0);
+	hismanager->RegisterPlot<TH2D>("IONCHAMBER_9030", "Max PSD (A/C) vs Max Cathode", 8192, 0, 8192, 1024, 0, 1.0);
 
 	this->console->info("Finished Declaring Plots");
 }

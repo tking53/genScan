@@ -58,7 +58,7 @@ struct TH1B {
 	}
 
 	void Write(int ii, int jj, int kk) {
-		TH1* curr = new TH1F(name.c_str(), title.c_str(), nbinsx, xlow, xhigh);
+		TH1* curr = new TH1D(name.c_str(), title.c_str(), nbinsx, xlow, xhigh);
 		curr->SetBinContent(0, internalHist.at(-1));
 		for (int ii = 0; ii < internalHist.axis().size(); ++ii) {
 			auto val = internalHist.at(ii);
@@ -114,7 +114,7 @@ struct TH2B {
 	}
 
 	void Write(int ii, int jj, int kk) {
-		TH2* curr = new TH2F(name.c_str(), title.c_str(), nbinsx, xlow, xhigh, nbinsy, ylow, yhigh);
+		TH2* curr = new TH2D(name.c_str(), title.c_str(), nbinsx, xlow, xhigh, nbinsy, ylow, yhigh);
 
 		curr->SetBinContent(0, 0, internalHist.at(-1, -1));
 		curr->SetBinContent(nbinsx + 1, 0, internalHist.at(nbinsx, -1));
@@ -185,8 +185,8 @@ int main(int argc, char* argv[]) {
 
 	TFile* dump = new TFile("totallynewfilename.root", "RECREATE");
 
-	TH1* RH1 = new TH1F("RH1", "", 2048, 0, 2048);
-	TH2* RH2 = new TH2F("RH2", "", 2048, 0, 2048, 2048, 0, 2048);
+	TH1* RH1 = new TH1D("RH1", "", 2048, 0, 2048);
+	TH2* RH2 = new TH2D("RH2", "", 2048, 0, 2048, 2048, 0, 2048);
 
 	auto BH1R = boost::histogram::make_histogram(boost::histogram::axis::regular<>(2048, 0, 2048, "x"));
 	auto BH2R = boost::histogram::make_histogram(boost::histogram::axis::regular<>(2048, 0, 2048, "x"), boost::histogram::axis::regular<>(2048, 0, 2048, "y"));
