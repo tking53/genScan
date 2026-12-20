@@ -54,19 +54,19 @@ DeuteratedLiquidScintillatorProcessor::~DeuteratedLiquidScintillatorProcessor() 
 		} else {
 			psd = 1.0 - evt->GetQDC(this->psd_idx) / evt->GetEnergy();
 		}
-		this->data[detpos] = {psd,evt->GetEnergy(),evt->GetTimeStamp(), std::abs(evt->GetBaselineSubtractedPSDBoundedMaxValue()), evt->GetSaturation(), evt->GetPileup(), evt->GetSubType(), evt->GetGroup(), evt->GetTags()};
+		// every hit goes into the plots, the tree and the getters keep the last one of each detector
+		const double energy = evt->GetEnergy();
+		const double tmax = std::abs(evt->GetBaselineSubtractedPSDBoundedMaxValue());
+		hismanager->Fill("DLS_1000", energy, detpos);
+		hismanager->Fill("DLS_2000", psd, detpos);
+		hismanager->Fill("DLS_4000", tmax, detpos);
+		hismanager->Fill("DLS_3000_" + std::to_string(detpos), energy, psd);
+		this->data[detpos] = {psd, energy, evt->GetTimeStamp(), tmax, evt->GetSaturation(), evt->GetPileup(), evt->GetSubType(), evt->GetGroup(), evt->GetTags()};
 	}
 
 	// quick transfer to root
 	for (const auto& e : this->data) {
 		this->rdata.push_back(e);
-	}
-	for (size_t ii = 0; ii < this->data.size(); ++ii) {
-		hismanager->Fill("DLS_1000", this->data[ii].energy, ii);
-		hismanager->Fill("DLS_2000", this->data[ii].psd, ii);
-		hismanager->Fill("DLS_4000", this->data[ii].tmax, ii);
-		std::string name = "DLS_3000_" + std::to_string(ii);
-		hismanager->Fill(name,this->data[ii].energy,this->data[ii].psd);
 	}
 
 	Processor::EndProcess();
