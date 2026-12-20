@@ -9,15 +9,22 @@ PSDAnalyzer::PSDAnalyzer(const std::string& log)
 		{1000, {1000, 0.0, 1.0, 512, 0, 512.0}},
 		{1001, {16384, 0.0, 131072.0, 512, 0, 512.0}},
 		{1002, {NUM_REJECT, 0.0, static_cast<double>(NUM_REJECT), 512, 0, 512.0}},
+		{1003, {800, -20.0, 20.0, 512, 0, 512.0}},
 	};
 	this->Rejected.assign(NUM_REJECT, 0);
 	this->NumPSD = 0;
+	this->HasBands = false;
+	this->NumLLR = 0;
+	this->NumNoLLR = 0;
 }
 
 PSDAnalyzer::~PSDAnalyzer() {
 	this->console->info("Hits with a PSD : {}", this->NumPSD);
 	this->console->info("Hits without a PSD : saturated {}, no trace {}, no pulse in the peak window {}, gates outside of the trace {}",
 			    this->Rejected[SATURATED], this->Rejected[NO_TRACE], this->Rejected[NO_PULSE], this->Rejected[OUTSIDE]);
+	if (this->HasBands) {
+		this->console->info("Hits with a neutron likelihood (llr) : {}, with a PSD but without llr : {}", this->NumLLR, this->NumNoLLR);
+	}
 }
 
 [[maybe_unused]] bool PSDAnalyzer::PreProcess([[maybe_unused]] EventHistoryManager* eventhistory, [[maybe_unused]] PLOTS::PlotRegistry* hismanager, [[maybe_unused]] CUTS::CutRegistry* cutmanager) {
@@ -26,6 +33,7 @@ PSDAnalyzer::~PSDAnalyzer() {
 	auto PSD_1000 = hismanager->GetPlot<TH2*>("PSD_1000");
 	auto PSD_1001 = hismanager->GetPlot<TH2*>("PSD_1001");
 	auto PSD_1002 = hismanager->GetPlot<TH2*>("PSD_1002");
+	auto PSD_1003 = hismanager->GetPlot<TH2*>("PSD_1003");
 
 	for (const auto& key : this->Types) {
 		eventhistory->GetCurrentEventSummary()->GetDetectorSummary(this->AllDefaultRegex[key], this->SummaryData);
@@ -64,6 +72,13 @@ PSDAnalyzer::~PSDAnalyzer() {
 				++(this->NumPSD);
 				PSD_1000->Fill(s.psd.GetPSD(), gcid);
 				PSD_1001->Fill(s.psd.GetTotal(), gcid);
+				if (s.psd.GetLLR() > -999.0) {
+					evt->SetTraceLLR(s.psd.GetLLR());
+					++(this->NumLLR);
+					PSD_1003->Fill(s.psd.GetLLR(), gcid);
+				} else {
+					++(this->NumNoLLR);
+				}
 				break;
 			}
 		}
@@ -138,6 +153,12 @@ void PSDAnalyzer::Init(const pugi::xml_node& config) {
 			compare("begin", weights.begin);
 			compare("end", weights.end);
 			this->console->info("Weights : {} slices for {} pulse sizes from {}", weights.edges.size() - 1, weights.integrals.size(), weightfile);
+			if (weights.bands.empty()) {
+				this->console->info("{} has no bands, there is no neutron likelihood (llr) for these channels", weightfile);
+			} else {
+				this->console->info("Neutron likelihood (llr) : {} bands, for pulses with a total integral above {}", weights.bands.size(), weights.llrmin);
+				this->HasBands = true;
+			}
 		}
 		this->console->info("baseline {} peak window [{}, {}) step {} threshold {} polarity {}", pulse.baseline, pulse.min, pulse.max, pulse.step, threshold, polstr);
 		this->Settings.push_back(PSDSettings{re, TracePSD(weights, pulse.baseline, pulse.min, pulse.max, pulse.step, threshold, polarity)});
@@ -159,6 +180,7 @@ void PSDAnalyzer::DeclarePlots(PLOTS::PlotRegistry* hismanager) const {
 	hismanager->RegisterPlot<TH2D>("PSD_1000", "PSD from the trace; PSD (arb.); Global Channel Number (arb.)", this->h2dsettings.at(1000));
 	hismanager->RegisterPlot<TH2D>("PSD_1001", "Total integral; Integral (ADC * samples); Global Channel Number (arb.)", this->h2dsettings.at(1001));
 	hismanager->RegisterPlot<TH2D>("PSD_1002", "Hits without PSD; Reason (0 saturated, 1 no trace, 2 no pulse, 3 gates outside of trace); Global Channel Number (arb.)", this->h2dsettings.at(1002));
+	hismanager->RegisterPlot<TH2D>("PSD_1003", "Neutron likelihood from the trace; ln(neutron / gamma); Global Channel Number (arb.)", this->h2dsettings.at(1003));
 	console->info("Finished Declaring Plots");
 }
 

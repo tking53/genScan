@@ -63,7 +63,7 @@ DeuteratedLiquidScintillatorProcessor::~DeuteratedLiquidScintillatorProcessor() 
 		hismanager->Fill("DLS_2000", psd, detpos);
 		hismanager->Fill("DLS_4000", tmax, detpos);
 		hismanager->Fill("DLS_3000_" + std::to_string(detpos), energy, psd);
-		this->data.push_back({psd, energy, evt->GetTimeStamp(), tmax, evt->GetSaturation(), evt->GetPileup(), evt->GetSubType(), evt->GetGroup(), evt->GetTags(), detpos});
+		this->data.push_back({psd, energy, evt->GetTimeStamp(), tmax, evt->GetSaturation(), evt->GetPileup(), evt->GetSubType(), evt->GetGroup(), evt->GetTags(), detpos, this->UseTracePSD ? evt->GetTraceLLR() : -999.0});
 	}
 
 	Processor::EndProcess();

@@ -158,6 +158,25 @@ The `PSDAnalyzer` calculates the same value in a scan. `GenPSDOptimizer` prints 
 - `psd_source="trace"` puts the value into the `DLS` plots and tree. The default is `digitizer` (`1 - QDC/Energy`). Saturated hits and hits without a usable trace have no trace PSD (-999), they are not in the PSD plots. The log has the number of them, and `PSD_1002` the reason.
 - Processors get the value with `PhysicsData::GetTracePSD()`.
 
+### Neutron likelihood
+Where the bands overlap a cut on the PSD is a guess. The weight file of `GenPSDOptimizer` also has the two bands of every energy range, from which the `PSDAnalyzer` calculates for each hit
+
+`llr = ln(likelihood of this PSD for a neutron / for a gamma)`
+
+0 is undecided, positive looks like a neutron, negative like a gamma. At 2.2 a neutron is 9 times more likely than a gamma. A run with only a gamma source, taken with the same settings, gives a better gamma band than the fit:
+```bash
+GenPSDOptimizer -f scan.root --gamma cs137.root --crate 0 --module 1 --channel 0 -o out.root -w weights.txt
+```
+`llr` is in the `DeutLS` tree (with `psd_source="trace"`), in the plot `PSD_1003`, and processors get it with `PhysicsData::GetTraceLLR()`:
+```
+DeutLS->Draw("arr.psd:arr.energy", "arr.det==0 && arr.llr>2.2", "colz")
+DeutLS->Draw("arr.energy", "(arr.det==0 && arr.llr>-999) / (1 + exp(-arr.llr) / 4)")
+```
+- The second line is a neutron spectrum where every hit counts with its probability. The number of neutrons per gamma (4 here) is not part of `llr` because it is different in every run and at every energy.
+- `llr` is -999 without a PSD, more than 5 sigma away from both bands, with a gate instead of a weight file, and for pulses that are too small. The tool prints which energy ranges are used and why others are not. The limit is on the integral of the pulse, so it is not sharp in energy.
+- With `--gamma` the table also has the part of the source gammas that look like neutrons, next to what the bands predict. The neutron band always comes from the fit, only time of flight can test it.
+- Weight files with bands can't be read by older versions of GenScanor. Files without bands still work, they give no `llr`.
+
 ### Deuterated liquid scintillator tree
 The `DeutLS` tree has every hit of an event in `arr`. `arr.det` is the detector number, the `group` in the xml Map and the same number as in `DLS_3000_x`:
 ```

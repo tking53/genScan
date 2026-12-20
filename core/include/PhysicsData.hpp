@@ -425,6 +425,9 @@ public:
 	/// @brief pulse shape discrimination value from the trace (set by the PSDAnalyzer), -999 when there is none
 	void SetTracePSD(double);
 	double GetTracePSD() const;
+	/// ln(likelihood of the trace PSD for a neutron / for a gamma), -999 when there is none
+	void SetTraceLLR(double);
+	double GetTraceLLR() const;
 
 private:
 	// this is info decoded from the data files
@@ -487,6 +490,7 @@ private:
 	double NSPerSample;
 	double TraceDelayNS;
 	double TracePSDValue;
+	double TraceLLRValue;
 
 	// Trace Helper, should probably hide this from end user though
 	// and only expose what it can determine

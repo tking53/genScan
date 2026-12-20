@@ -10,6 +10,7 @@
 
 /// Pulse shape discrimination from the trace (TracePSD.hpp), with a gate or with weights.
 /// The value is stored in the hit (PhysicsData::GetTracePSD) for the processors.
+/// When the weight file has the bands the neutron likelihood is stored as well (PhysicsData::GetTraceLLR).
 /// Hits without a usable trace keep -999. GenPSDOptimizer finds the settings and makes the weight file.
 /// Only the raw trace is used, the WaveformAnalyzer is not needed.
 class PSDAnalyzer : public Analyzer {
@@ -49,6 +50,9 @@ private:
 	std::vector<PSDSettings> Settings;
 	std::vector<unsigned long long> Rejected;
 	unsigned long long NumPSD;
+	bool HasBands; ///< at least one weight file has the bands for the neutron likelihood (llr)
+	unsigned long long NumLLR;
+	unsigned long long NumNoLLR; ///< PSD but no llr : pulse too small, in neither band, or no bands for the channel
 };
 
 #endif

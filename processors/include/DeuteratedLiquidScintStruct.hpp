@@ -15,6 +15,7 @@ namespace ProcessorStruct {
 		TString group = "";
 		TString tag = "";
 		int det = -1; ///< detector number, the group in the xml Map. Select with this in TTree::Draw, not with the group string
+		double llr = -999.0; ///< ln(likelihood of the PSD for a neutron / for a gamma), only with psd_source="trace" and bands in the weight file
 	};
 	static const DLS DEFAULT_DLS_STRUCT;
 
