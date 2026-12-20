@@ -739,6 +739,7 @@ int main(int argc, char* argv[]) {
 		}
 		const size_t length = sample.front().size();
 		double lastuse = 0.0; // largest distance from the half height point that is inside of nearly every trace
+		double firstuse = begin; // the same for the part before the pulse, only for the average pulse plots
 		{
 			const int first = std::max(2 * step, static_cast<int>(length / 20));
 			const PSDWeights dummy = PSDWeights::Gate(-1.0, 0.0, 1.0);
@@ -768,6 +769,7 @@ int main(int argc, char* argv[]) {
 				double spread = at(peaks, 0.98) - at(peaks, 0.5);
 				peakmax = static_cast<int>(std::min(static_cast<double>(length), std::ceil(at(peaks, 0.98) + spread + 4 * step)));
 			}
+			firstuse = std::min(begin, -std::floor(at(crossings, 0.02) / step) * step);
 			lastuse = std::floor((static_cast<double>(length) - at(crossings, 0.98)) / step - 2.0) * step;
 			spdlog::info("{} samples per trace, half height point at {:.1f} (98% between {:.1f} and {:.1f}), baseline {} peak window [{}, {})", length, at(crossings, 0.5), at(crossings, 0.01), at(crossings, 0.99), baseline, peakmin, peakmax);
 		}
@@ -1020,20 +1022,21 @@ int main(int argc, char* argv[]) {
 			writefom("FOM_weights", "Weighted trace", testweights);
 		}
 
-		// average pulse of each band, from the range with the best separation
+		// average pulse of each band from the start of the trace on, from the range with the best separation
 		{
 			auto evalgate = WeightEvaluator(gateweights);
 			size_t bestrange = std::max_element(gate.fom.begin(), gate.fom.end()) - gate.fom.begin();
 			auto bands = FitBands(Values(ranges[bestrange], evalgate, -1));
-			const int nbins = static_cast<int>((lastuse - begin) / step);
+			const int nbins = static_cast<int>((lastuse - firstuse) / step);
 			const char* names[2] = {"pulse_lower", "pulse_upper"};
 			const char* titles[2] = {"lower", "upper"};
 			for (int k = 0; k < 2 and bands.valid; ++k) {
-				TH1D h(names[k], fmt::format("Average pulse of the {} band, {} keV; Samples from the half height point; Fraction of the total per sample", titles[k], RangeName(ranges[bestrange])).c_str(), nbins, begin, begin + nbins * step);
+				TH1D h(names[k], fmt::format("Average pulse of the {} band, {} keV; Samples from the half height point; Fraction of the total per sample", titles[k], RangeName(ranges[bestrange])).c_str(), nbins, firstuse, firstuse + nbins * step);
 				double n = 0.0;
 				for (const auto& e : ranges[bestrange].events) {
 					double v;
-					if (not evalgate(e, v) or std::abs(v - bands.mean[k]) > 2.0 * bands.sigma[k]) {
+					// every bin is the average of the same pulses
+					if (not e.pulse.Contains(firstuse, lastuse) or not evalgate(e, v) or std::abs(v - bands.mean[k]) > 2.0 * bands.sigma[k]) {
 						continue;
 					}
 					double total = e.pulse.Integral(begin, gate.end);
