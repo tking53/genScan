@@ -42,6 +42,10 @@ add_executable(GenPIDCuts src/pidcutsmain.cpp)
 target_link_libraries(GenPIDCuts PRIVATE GenScanFitters GenScanProcessors GenScanUtility ${ROOT_LIBRARIES} yaml-cpp::yaml-cpp)
 list(APPEND EXE_LIST GenPIDCuts)
 
+add_executable(GenPSDOptimizer src/psdoptimizermain.cpp)
+target_link_libraries(GenPSDOptimizer PRIVATE Eigen3::Eigen RootDevStruct GenScanProcessors GenScanUtility ${ROOT_LIBRARIES})
+list(APPEND EXE_LIST GenPSDOptimizer)
+
 # PeakLocator.hpp is header only and ROOT independent, so the test only needs its include path
 add_executable(GenPeakLocatorTest test/peaklocator_test.cpp)
 target_include_directories(GenPeakLocatorTest PRIVATE ${CMAKE_SOURCE_DIR}/fitters/include)
@@ -90,6 +94,11 @@ endif()
 add_executable(GenDigitalCFDTest test/digitalcfd_test.cpp)
 target_include_directories(GenDigitalCFDTest PRIVATE ${CMAKE_SOURCE_DIR}/utility/include)
 add_test(NAME DigitalCFD COMMAND GenDigitalCFDTest)
+
+# TracePSD.hpp is header only as well
+add_executable(GenTracePSDTest test/tracepsd_test.cpp)
+target_include_directories(GenTracePSDTest PRIVATE ${CMAKE_SOURCE_DIR}/utility/include)
+add_test(NAME TracePSD COMMAND GenTracePSDTest)
 
 install(TARGETS ${EXE_LIST} DESTINATION bin)
 install(DIRECTORY include DESTINATION ${CMAKE_INSTALL_PREFIX} PATTERN ".gitkeep" EXCLUDE)

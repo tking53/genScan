@@ -131,6 +131,21 @@ A err file containing information of all items tagged with [critical] and [error
 Also contained in the dbg file is the parsing information of the channel map, as well
 as accumulated pileup, saturation, and hit statistics for each channel as it was decoded.
 
+### Pulse Shape Discrimination
+`GenPSDOptimizer` finds the trace gate that separates the two bands of a PSD plot best. It reads the RootDev tree of a scan, so it works for every file format. The scan needs trees (no `-t false`) and the detector type in the `RootDevProcessor`:
+```xml
+<Processor name="RootDevProcessor" included_types="dls" />
+```
+```bash
+GenPSDOptimizer -f scan.root --crate 0 --module 1 --channel 0 --emin 25 --emax 1800 -o out.root -w weights.txt
+```
+- The gates are in trace samples from the half height point of each pulse: `begin` is the start of the total, `tail` the start of the tail and `end` the end of both. The PSD is tail / total.
+- The figure of merit (FOM) is the distance of the two bands divided by the sum of their FWHM. It is printed for each energy range, next to the PSD of the digitizer (`1 - QDC/Energy`) when there are QDC sums.
+- `-w` also makes weights: every part of the pulse counts as much as it helps to separate the bands, depending on the size of the pulse. The bands are then at 0.25 and 0.75 for all energies. A range where the weights are not better keeps the gate.
+- The gate and the weights are chosen on every second event and tested on the others, then the other way around. To see if weights hold for another run use `--test-weights weights.txt` on its tree.
+- Some digitizer software writes every sample twice, CoMPASS does when a second analog probe is recorded. The tool finds this and uses every second sample (`step`).
+- `out.root` has the PSD vs energy plots (`PSDvE_*`, same axes as `DLS_3000_x`), the FOM against energy, the average pulse of each band, and the fitted bands of every energy range in `ranges`. Check there that the fit found the right bands.
+
 ### Currently supported file formats
 - LDF (UTK Pixie16)
 - EVT (NSCLDaq Pixie16)
