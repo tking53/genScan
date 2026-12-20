@@ -118,10 +118,10 @@ void TimingAnalyzer::Init(const pugi::xml_node& config) {
 		this->InsertAdditionalTypes(additional_types);
 	}
 
-	auto check_node_attribute = [this](const auto& settings, const char* name) {
-		if (settings.attribute(name).empty()) {
-			this->console->error("Missing {} attribute in TimingAnalyzer settings", name);
-			throw std::runtime_error(std::string("Missing ") + name + " attribute in TimingAnalyzer settings");
+	auto check_node_attribute = [this](const auto& parameters, const char* name) {
+		if (parameters.attribute(name).empty()) {
+			this->console->error("Missing {} attribute in the Parameters node of the TimingAnalyzer settings", name);
+			throw std::runtime_error(std::string("Missing ") + name + " attribute in the Parameters node of the TimingAnalyzer settings");
 		}
 	};
 
@@ -129,20 +129,33 @@ void TimingAnalyzer::Init(const pugi::xml_node& config) {
 		auto re = this->GenerateRegex(settings.attribute("Crate").as_string("[\\d]"), settings.attribute("Module").as_string("[\\d]"), settings.attribute("Channel").as_string("[\\d]"));
 		this->console->info("Found settings node regex:{}", re.str());
 
+		const pugi::xml_node parameters = settings.child("Parameters");
 		for (const char* old : {"length", "gap", "tau"}) {
-			if (not settings.attribute(old).empty()) {
+			if (not settings.attribute(old).empty() or not parameters.attribute(old).empty()) {
 				this->console->error("TimingAnalyzer settings attribute {} is no longer used, the trapezoid timing was replaced by a digital CFD (fraction, average, baseline)", old);
 				throw std::runtime_error(std::string("obsolete TimingAnalyzer settings attribute ") + old);
 			}
 		}
-		check_node_attribute(settings, "baseline");
-		check_node_attribute(settings, "min");
-		check_node_attribute(settings, "max");
+		// everything except for the channel is in the Parameters node
+		for (const auto& attribute : settings.attributes()) {
+			const std::string name = attribute.name();
+			if (name != "Crate" and name != "Module" and name != "Channel") {
+				this->console->error("The {} attribute has to be in a Parameters node inside of the TimingAnalyzer settings, not in the settings tag", name);
+				throw std::runtime_error("TimingAnalyzer settings : " + name + " has to be in the Parameters node");
+			}
+		}
+		if (parameters.empty()) {
+			this->console->error("Missing Parameters node in TimingAnalyzer settings");
+			throw std::runtime_error("Missing Parameters node in TimingAnalyzer settings");
+		}
+		check_node_attribute(parameters, "baseline");
+		check_node_attribute(parameters, "min");
+		check_node_attribute(parameters, "max");
 
-		double fraction = settings.attribute("fraction").as_double(0.5);
-		int average = settings.attribute("average").as_int(2);
-		int baseline = settings.attribute("baseline").as_int();
-		std::string polstr = settings.attribute("polarity").as_string("auto");
+		double fraction = parameters.attribute("fraction").as_double(0.5);
+		int average = parameters.attribute("average").as_int(2);
+		int baseline = parameters.attribute("baseline").as_int();
+		std::string polstr = parameters.attribute("polarity").as_string("auto");
 		int polarity = 0;
 		if (polstr == "positive" or polstr == "+1" or polstr == "1") {
 			polarity = 1;
@@ -157,13 +170,13 @@ void TimingAnalyzer::Init(const pugi::xml_node& config) {
 		if (average < 1 or baseline < 1) {
 			throw std::runtime_error("TimingAnalyzer average and baseline must be at least 1 sample");
 		}
-		auto lo = settings.attribute("min").as_uint();
-		auto hi = settings.attribute("max").as_uint();
+		auto lo = parameters.attribute("min").as_uint();
+		auto hi = parameters.attribute("max").as_uint();
 		if (hi <= lo) {
 			throw std::runtime_error("TimingAnalyzer settings need min < max");
 		}
-		double threshold = settings.attribute("threshold").as_double(0.0);
-		double offset = settings.attribute("offset").as_double(0.0);
+		double threshold = parameters.attribute("threshold").as_double(0.0);
+		double offset = parameters.attribute("offset").as_double(0.0);
 		this->console->info("CFD fraction {} average {} baseline {} polarity {} window [{}, {}) threshold {} offset {} ns", fraction, average, baseline, polstr, lo, hi, threshold, offset);
 		this->Settings.push_back(TimingSettings{re, DigitalCFD<float>(fraction, average, baseline, polarity), lo, hi, threshold, offset});
 	}
