@@ -88,9 +88,9 @@ void EBSSProcessor::Finalize() {
 }
 
 void EBSSProcessor::DeclarePlots(PLOTS::PlotRegistry* hismanager) {
-	hismanager->RegisterPlot<TH2F>("EBSS_1", "NaI Paddle Calibrated; Energy (keV); Paddle Index", this->h2dsettings.at(100));
-	hismanager->RegisterPlot<TH1F>("EBSS_2", "NaI Paddle Total Event Energy; Energy (keV); Counts", this->h1dsettings.at(200));
-	hismanager->RegisterPlot<TH2F>("EBSS_3", "NaI Paddle vs Total; Total Energy (keV); Energy (keV)", this->h2dsettings.at(300));
+	hismanager->RegisterPlot<TH2D>("EBSS_1", "NaI Paddle Calibrated; Energy (keV); Paddle Index", this->h2dsettings.at(100));
+	hismanager->RegisterPlot<TH1D>("EBSS_2", "NaI Paddle Total Event Energy; Energy (keV); Counts", this->h1dsettings.at(200));
+	hismanager->RegisterPlot<TH2D>("EBSS_3", "NaI Paddle vs Total; Total Energy (keV); Energy (keV)", this->h2dsettings.at(300));
 
 	this->console->info("Finished Declaring Plots");
 }

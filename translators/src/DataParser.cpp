@@ -97,6 +97,14 @@ DataParser::DataParser(DataParser::DataFileType dft, const std::string& log) {
 	}
 }
 
+void DataParser::SetKeepFileOrder(bool keep) {
+	this->DataTranslator->SetKeepFileOrder(keep);
+}
+
+const std::vector<std::string>& DataParser::GetInputFiles() const {
+	return this->DataTranslator->GetInputFiles();
+}
+
 void DataParser::SetInputFiles(std::vector<std::string>& filelist) {
 	for (const auto& file : filelist) {
 		if (not this->DataTranslator->AddFile(file)) {

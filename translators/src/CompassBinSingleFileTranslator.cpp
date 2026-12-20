@@ -127,10 +127,11 @@ int CompassBinSingleFileTranslator::ReadNext() {
 	}
 
 	double TimeStampInNS = timestamp * 1.0e-3;
-	this->Leftovers.push_back(PhysicsData(0, 0, 0, board, channel,
+	// built directly in the list, a temporary PhysicsData would have to be moved in
+	this->Leftovers.emplace_back(0, 0, 0, board, channel,
 					      this->CMap->GetGlobalBoardID(0, board),
 					      this->CMap->GetGlobalChanID(0, board, channel),
-					      raw_energy, timestamp / 1000));
+					      raw_energy, timestamp / 1000);
 
 	this->Leftovers.back().SetTimeStamp(TimeStampInNS);
 	this->Leftovers.back().SetCFDTimeStamp(TimeStampInNS);

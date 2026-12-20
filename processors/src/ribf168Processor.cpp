@@ -303,18 +303,18 @@ void ribf168Processor::DeclarePlots(PLOTS::PlotRegistry* hismanager) {
 	this->PSPMTProc->DeclarePlots(hismanager);
 	this->VetoProc->DeclarePlots(hismanager);
 
-	hismanager->RegisterPlot<TH2F>("RIBF168_1901_ABOVE", "Low Gain Image Max IonChamber Gated; Position (arb.); Position (arb.)", this->h2dsettings.at(1901));
-	hismanager->RegisterPlot<TH2F>("RIBF168_1902_ABOVE", "High Gain Image Max IonChamber Gated; Position (arb.); Position (arb.)", this->h2dsettings.at(1901));
-	hismanager->RegisterPlot<TH2F>("RIBF168_1901_BELOW", "Low Gain Image Max IonChamber Gated; Position (arb.); Position (arb.)", this->h2dsettings.at(1901));
-	hismanager->RegisterPlot<TH2F>("RIBF168_1902_BELOW", "High Gain Image Max IonChamber Gated; Position (arb.); Position (arb.)", this->h2dsettings.at(1901));
+	hismanager->RegisterPlot<TH2D>("RIBF168_1901_ABOVE", "Low Gain Image Max IonChamber Gated; Position (arb.); Position (arb.)", this->h2dsettings.at(1901));
+	hismanager->RegisterPlot<TH2D>("RIBF168_1902_ABOVE", "High Gain Image Max IonChamber Gated; Position (arb.); Position (arb.)", this->h2dsettings.at(1901));
+	hismanager->RegisterPlot<TH2D>("RIBF168_1901_BELOW", "Low Gain Image Max IonChamber Gated; Position (arb.); Position (arb.)", this->h2dsettings.at(1901));
+	hismanager->RegisterPlot<TH2D>("RIBF168_1902_BELOW", "High Gain Image Max IonChamber Gated; Position (arb.); Position (arb.)", this->h2dsettings.at(1901));
 
-	hismanager->RegisterPlot<TH1F>("RIBF168_1001", "TDiff", this->h1dsettings.at(1001));
-	hismanager->RegisterPlot<TH1F>("RIBF168_1002", "TDiff", this->h1dsettings.at(1002));
-	hismanager->RegisterPlot<TH1F>("RIBF168_1003", "TDiff", this->h1dsettings.at(1003));
-	hismanager->RegisterPlot<TH1F>("RIBF168_1004", "TDiff", this->h1dsettings.at(1004));
+	hismanager->RegisterPlot<TH1D>("RIBF168_1001", "TDiff", this->h1dsettings.at(1001));
+	hismanager->RegisterPlot<TH1D>("RIBF168_1002", "TDiff", this->h1dsettings.at(1002));
+	hismanager->RegisterPlot<TH1D>("RIBF168_1003", "TDiff", this->h1dsettings.at(1003));
+	hismanager->RegisterPlot<TH1D>("RIBF168_1004", "TDiff", this->h1dsettings.at(1004));
 
-	hismanager->RegisterPlot<TH2F>("RIBF168_2003", "Pid", this->h2dsettings.at(2003));
-	hismanager->RegisterPlot<TH2F>("RIBF168_2004", "Pid", this->h2dsettings.at(2004));
+	hismanager->RegisterPlot<TH2D>("RIBF168_2003", "Pid", this->h2dsettings.at(2003));
+	hismanager->RegisterPlot<TH2D>("RIBF168_2004", "Pid", this->h2dsettings.at(2004));
 
 	this->console->info("Finished Declaring Plots");
 }

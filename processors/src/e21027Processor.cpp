@@ -198,7 +198,7 @@ e21027Processor::e21027Processor(const std::string& log)
 		this->FirstTime = 1.0e-9 * (summary->GetRawEvents().front().GetTimeStamp());
 	}
 	this->LastTime = 1.0e-9 * (summary->GetRawEvents().front().GetTimeStamp());
-	auto types = summary->GetKnownTypes();
+	const auto& types = summary->GetKnownTypes();
 
 	this->HasMTAS = (types.find("mtas") != types.end());
 	this->HasSIPM = (types.find("mtasimplant") != types.end());
@@ -357,164 +357,164 @@ void e21027Processor::DeclarePlots(PLOTS::PlotRegistry* hismanager) {
 	this->PidProc->DeclarePlots(hismanager);
 	this->VetoProc->DeclarePlots(hismanager);
 
-	hismanager->RegisterPlot<TH2F>("EXP_10000", "Pin 1 Energy vs DB3P0A-FP1XP1 Low Gain Dynode Gated; TDiff (ns); Energy (keV)", this->PidProc->Get2DSetting(9));
-	hismanager->RegisterPlot<TH2F>("EXP_10001", "Pin 2 Energy vs DB3P0A-FP1XP1 Low Gain Dynode Gated; TDiff (ns); Energy (keV)", this->PidProc->Get2DSetting(10));
-	hismanager->RegisterPlot<TH2F>("EXP_10002", "Pin 3 Energy vs DB3P0A-FP1XP1 Low Gain Dynode Gated; TDiff (ns); Energy (keV)", this->PidProc->Get2DSetting(11));
-	hismanager->RegisterPlot<TH2F>("EXP_10003", "Pin 4 Energy vs DB3P0A-FP1XP1 Low Gain Dynode Gated; TDiff (ns); Energy (keV)", this->PidProc->Get2DSetting(12));
+	hismanager->RegisterPlot<TH2D>("EXP_10000", "Pin 1 Energy vs DB3P0A-FP1XP1 Low Gain Dynode Gated; TDiff (ns); Energy (keV)", this->PidProc->Get2DSetting(9));
+	hismanager->RegisterPlot<TH2D>("EXP_10001", "Pin 2 Energy vs DB3P0A-FP1XP1 Low Gain Dynode Gated; TDiff (ns); Energy (keV)", this->PidProc->Get2DSetting(10));
+	hismanager->RegisterPlot<TH2D>("EXP_10002", "Pin 3 Energy vs DB3P0A-FP1XP1 Low Gain Dynode Gated; TDiff (ns); Energy (keV)", this->PidProc->Get2DSetting(11));
+	hismanager->RegisterPlot<TH2D>("EXP_10003", "Pin 4 Energy vs DB3P0A-FP1XP1 Low Gain Dynode Gated; TDiff (ns); Energy (keV)", this->PidProc->Get2DSetting(12));
 
-	hismanager->RegisterPlot<TH2F>("EXP_10004", "Pin 1 Energy vs DB3P1A-FP1XP1 Low Gain Dynode Gated; TDiff (ns); Energy (keV)", this->PidProc->Get2DSetting(13));
-	hismanager->RegisterPlot<TH2F>("EXP_10005", "Pin 2 Energy vs DB3P1A-FP1XP1 Low Gain Dynode Gated; TDiff (ns); Energy (keV)", this->PidProc->Get2DSetting(14));
-	hismanager->RegisterPlot<TH2F>("EXP_10006", "Pin 3 Energy vs DB3P1A-FP1XP1 Low Gain Dynode Gated; TDiff (ns); Energy (keV)", this->PidProc->Get2DSetting(15));
-	hismanager->RegisterPlot<TH2F>("EXP_10007", "Pin 4 Energy vs DB3P1A-FP1XP1 Low Gain Dynode Gated; TDiff (ns); Energy (keV)", this->PidProc->Get2DSetting(16));
+	hismanager->RegisterPlot<TH2D>("EXP_10004", "Pin 1 Energy vs DB3P1A-FP1XP1 Low Gain Dynode Gated; TDiff (ns); Energy (keV)", this->PidProc->Get2DSetting(13));
+	hismanager->RegisterPlot<TH2D>("EXP_10005", "Pin 2 Energy vs DB3P1A-FP1XP1 Low Gain Dynode Gated; TDiff (ns); Energy (keV)", this->PidProc->Get2DSetting(14));
+	hismanager->RegisterPlot<TH2D>("EXP_10006", "Pin 3 Energy vs DB3P1A-FP1XP1 Low Gain Dynode Gated; TDiff (ns); Energy (keV)", this->PidProc->Get2DSetting(15));
+	hismanager->RegisterPlot<TH2D>("EXP_10007", "Pin 4 Energy vs DB3P1A-FP1XP1 Low Gain Dynode Gated; TDiff (ns); Energy (keV)", this->PidProc->Get2DSetting(16));
 
-	hismanager->RegisterPlot<TH2F>("EXP_10008", "Pin 1 Energy vs DB3SL-FP1XP1  Low Gain Dynode Gated; TDiff (ns); Energy (keV)", this->PidProc->Get2DSetting(17));
-	hismanager->RegisterPlot<TH2F>("EXP_10009", "Pin 2 Energy vs DB3SL-FP1XP1  Low Gain Dynode Gated; TDiff (ns); Energy (keV)", this->PidProc->Get2DSetting(18));
-	hismanager->RegisterPlot<TH2F>("EXP_10010", "Pin 3 Energy vs DB3SL-FP1XP1  Low Gain Dynode Gated; TDiff (ns); Energy (keV)", this->PidProc->Get2DSetting(19));
-	hismanager->RegisterPlot<TH2F>("EXP_10011", "Pin 4 Energy vs DB3SL-FP1XP1  Low Gain Dynode Gated; TDiff (ns); Energy (keV)", this->PidProc->Get2DSetting(20));
+	hismanager->RegisterPlot<TH2D>("EXP_10008", "Pin 1 Energy vs DB3SL-FP1XP1  Low Gain Dynode Gated; TDiff (ns); Energy (keV)", this->PidProc->Get2DSetting(17));
+	hismanager->RegisterPlot<TH2D>("EXP_10009", "Pin 2 Energy vs DB3SL-FP1XP1  Low Gain Dynode Gated; TDiff (ns); Energy (keV)", this->PidProc->Get2DSetting(18));
+	hismanager->RegisterPlot<TH2D>("EXP_10010", "Pin 3 Energy vs DB3SL-FP1XP1  Low Gain Dynode Gated; TDiff (ns); Energy (keV)", this->PidProc->Get2DSetting(19));
+	hismanager->RegisterPlot<TH2D>("EXP_10011", "Pin 4 Energy vs DB3SL-FP1XP1  Low Gain Dynode Gated; TDiff (ns); Energy (keV)", this->PidProc->Get2DSetting(20));
 
-	hismanager->RegisterPlot<TH2F>("EXP_10012", "Pin 1 Energy vs DB3SR-FP1XP1  Low Gain Dynode Gated; TDiff (ns); Energy (keV)", this->PidProc->Get2DSetting(21));
-	hismanager->RegisterPlot<TH2F>("EXP_10013", "Pin 2 Energy vs DB3SR-FP1XP1  Low Gain Dynode Gated; TDiff (ns); Energy (keV)", this->PidProc->Get2DSetting(22));
-	hismanager->RegisterPlot<TH2F>("EXP_10014", "Pin 3 Energy vs DB3SR-FP1XP1  Low Gain Dynode Gated; TDiff (ns); Energy (keV)", this->PidProc->Get2DSetting(23));
-	hismanager->RegisterPlot<TH2F>("EXP_10015", "Pin 4 Energy vs DB3SR-FP1XP1  Low Gain Dynode Gated; TDiff (ns); Energy (keV)", this->PidProc->Get2DSetting(24));
+	hismanager->RegisterPlot<TH2D>("EXP_10012", "Pin 1 Energy vs DB3SR-FP1XP1  Low Gain Dynode Gated; TDiff (ns); Energy (keV)", this->PidProc->Get2DSetting(21));
+	hismanager->RegisterPlot<TH2D>("EXP_10013", "Pin 2 Energy vs DB3SR-FP1XP1  Low Gain Dynode Gated; TDiff (ns); Energy (keV)", this->PidProc->Get2DSetting(22));
+	hismanager->RegisterPlot<TH2D>("EXP_10014", "Pin 3 Energy vs DB3SR-FP1XP1  Low Gain Dynode Gated; TDiff (ns); Energy (keV)", this->PidProc->Get2DSetting(23));
+	hismanager->RegisterPlot<TH2D>("EXP_10015", "Pin 4 Energy vs DB3SR-FP1XP1  Low Gain Dynode Gated; TDiff (ns); Energy (keV)", this->PidProc->Get2DSetting(24));
 
-	hismanager->RegisterPlot<TH2F>("EXP_11000", "Pin 1 Energy vs DB3P0A-FP1XP1 Low Gain Dynode Gated Rear Ion Vetoed; TDiff (ns); Energy (keV)", this->PidProc->Get2DSetting(9));
-	hismanager->RegisterPlot<TH2F>("EXP_11001", "Pin 2 Energy vs DB3P0A-FP1XP1 Low Gain Dynode Gated Rear Ion Vetoed; TDiff (ns); Energy (keV)", this->PidProc->Get2DSetting(10));
-	hismanager->RegisterPlot<TH2F>("EXP_11002", "Pin 3 Energy vs DB3P0A-FP1XP1 Low Gain Dynode Gated Rear Ion Vetoed; TDiff (ns); Energy (keV)", this->PidProc->Get2DSetting(11));
-	hismanager->RegisterPlot<TH2F>("EXP_11003", "Pin 4 Energy vs DB3P0A-FP1XP1 Low Gain Dynode Gated Rear Ion Vetoed; TDiff (ns); Energy (keV)", this->PidProc->Get2DSetting(12));
+	hismanager->RegisterPlot<TH2D>("EXP_11000", "Pin 1 Energy vs DB3P0A-FP1XP1 Low Gain Dynode Gated Rear Ion Vetoed; TDiff (ns); Energy (keV)", this->PidProc->Get2DSetting(9));
+	hismanager->RegisterPlot<TH2D>("EXP_11001", "Pin 2 Energy vs DB3P0A-FP1XP1 Low Gain Dynode Gated Rear Ion Vetoed; TDiff (ns); Energy (keV)", this->PidProc->Get2DSetting(10));
+	hismanager->RegisterPlot<TH2D>("EXP_11002", "Pin 3 Energy vs DB3P0A-FP1XP1 Low Gain Dynode Gated Rear Ion Vetoed; TDiff (ns); Energy (keV)", this->PidProc->Get2DSetting(11));
+	hismanager->RegisterPlot<TH2D>("EXP_11003", "Pin 4 Energy vs DB3P0A-FP1XP1 Low Gain Dynode Gated Rear Ion Vetoed; TDiff (ns); Energy (keV)", this->PidProc->Get2DSetting(12));
 
-	hismanager->RegisterPlot<TH2F>("EXP_11004", "Pin 1 Energy vs DB3P1A-FP1XP1 Low Gain Dynode Gated Rear Ion Vetoed; TDiff (ns); Energy (keV)", this->PidProc->Get2DSetting(13));
-	hismanager->RegisterPlot<TH2F>("EXP_11005", "Pin 2 Energy vs DB3P1A-FP1XP1 Low Gain Dynode Gated Rear Ion Vetoed; TDiff (ns); Energy (keV)", this->PidProc->Get2DSetting(14));
-	hismanager->RegisterPlot<TH2F>("EXP_11006", "Pin 3 Energy vs DB3P1A-FP1XP1 Low Gain Dynode Gated Rear Ion Vetoed; TDiff (ns); Energy (keV)", this->PidProc->Get2DSetting(15));
-	hismanager->RegisterPlot<TH2F>("EXP_11007", "Pin 4 Energy vs DB3P1A-FP1XP1 Low Gain Dynode Gated Rear Ion Vetoed; TDiff (ns); Energy (keV)", this->PidProc->Get2DSetting(16));
+	hismanager->RegisterPlot<TH2D>("EXP_11004", "Pin 1 Energy vs DB3P1A-FP1XP1 Low Gain Dynode Gated Rear Ion Vetoed; TDiff (ns); Energy (keV)", this->PidProc->Get2DSetting(13));
+	hismanager->RegisterPlot<TH2D>("EXP_11005", "Pin 2 Energy vs DB3P1A-FP1XP1 Low Gain Dynode Gated Rear Ion Vetoed; TDiff (ns); Energy (keV)", this->PidProc->Get2DSetting(14));
+	hismanager->RegisterPlot<TH2D>("EXP_11006", "Pin 3 Energy vs DB3P1A-FP1XP1 Low Gain Dynode Gated Rear Ion Vetoed; TDiff (ns); Energy (keV)", this->PidProc->Get2DSetting(15));
+	hismanager->RegisterPlot<TH2D>("EXP_11007", "Pin 4 Energy vs DB3P1A-FP1XP1 Low Gain Dynode Gated Rear Ion Vetoed; TDiff (ns); Energy (keV)", this->PidProc->Get2DSetting(16));
 
-	hismanager->RegisterPlot<TH2F>("EXP_11008", "Pin 1 Energy vs DB3SL-FP1XP1  Low Gain Dynode Gated Rear Ion Vetoed; TDiff (ns); Energy (keV)", this->PidProc->Get2DSetting(17));
-	hismanager->RegisterPlot<TH2F>("EXP_11009", "Pin 2 Energy vs DB3SL-FP1XP1  Low Gain Dynode Gated Rear Ion Vetoed; TDiff (ns); Energy (keV)", this->PidProc->Get2DSetting(18));
-	hismanager->RegisterPlot<TH2F>("EXP_11010", "Pin 3 Energy vs DB3SL-FP1XP1  Low Gain Dynode Gated Rear Ion Vetoed; TDiff (ns); Energy (keV)", this->PidProc->Get2DSetting(19));
-	hismanager->RegisterPlot<TH2F>("EXP_11011", "Pin 4 Energy vs DB3SL-FP1XP1  Low Gain Dynode Gated Rear Ion Vetoed; TDiff (ns); Energy (keV)", this->PidProc->Get2DSetting(20));
+	hismanager->RegisterPlot<TH2D>("EXP_11008", "Pin 1 Energy vs DB3SL-FP1XP1  Low Gain Dynode Gated Rear Ion Vetoed; TDiff (ns); Energy (keV)", this->PidProc->Get2DSetting(17));
+	hismanager->RegisterPlot<TH2D>("EXP_11009", "Pin 2 Energy vs DB3SL-FP1XP1  Low Gain Dynode Gated Rear Ion Vetoed; TDiff (ns); Energy (keV)", this->PidProc->Get2DSetting(18));
+	hismanager->RegisterPlot<TH2D>("EXP_11010", "Pin 3 Energy vs DB3SL-FP1XP1  Low Gain Dynode Gated Rear Ion Vetoed; TDiff (ns); Energy (keV)", this->PidProc->Get2DSetting(19));
+	hismanager->RegisterPlot<TH2D>("EXP_11011", "Pin 4 Energy vs DB3SL-FP1XP1  Low Gain Dynode Gated Rear Ion Vetoed; TDiff (ns); Energy (keV)", this->PidProc->Get2DSetting(20));
 
-	hismanager->RegisterPlot<TH2F>("EXP_11012", "Pin 1 Energy vs DB3SR-FP1XP1  Low Gain Dynode Gated Rear Ion Vetoed; TDiff (ns); Energy (keV)", this->PidProc->Get2DSetting(21));
-	hismanager->RegisterPlot<TH2F>("EXP_11013", "Pin 2 Energy vs DB3SR-FP1XP1  Low Gain Dynode Gated Rear Ion Vetoed; TDiff (ns); Energy (keV)", this->PidProc->Get2DSetting(22));
-	hismanager->RegisterPlot<TH2F>("EXP_11014", "Pin 3 Energy vs DB3SR-FP1XP1  Low Gain Dynode Gated Rear Ion Vetoed; TDiff (ns); Energy (keV)", this->PidProc->Get2DSetting(23));
-	hismanager->RegisterPlot<TH2F>("EXP_11015", "Pin 4 Energy vs DB3SR-FP1XP1  Low Gain Dynode Gated Rear Ion Vetoed; TDiff (ns); Energy (keV)", this->PidProc->Get2DSetting(24));
+	hismanager->RegisterPlot<TH2D>("EXP_11012", "Pin 1 Energy vs DB3SR-FP1XP1  Low Gain Dynode Gated Rear Ion Vetoed; TDiff (ns); Energy (keV)", this->PidProc->Get2DSetting(21));
+	hismanager->RegisterPlot<TH2D>("EXP_11013", "Pin 2 Energy vs DB3SR-FP1XP1  Low Gain Dynode Gated Rear Ion Vetoed; TDiff (ns); Energy (keV)", this->PidProc->Get2DSetting(22));
+	hismanager->RegisterPlot<TH2D>("EXP_11014", "Pin 3 Energy vs DB3SR-FP1XP1  Low Gain Dynode Gated Rear Ion Vetoed; TDiff (ns); Energy (keV)", this->PidProc->Get2DSetting(23));
+	hismanager->RegisterPlot<TH2D>("EXP_11015", "Pin 4 Energy vs DB3SR-FP1XP1  Low Gain Dynode Gated Rear Ion Vetoed; TDiff (ns); Energy (keV)", this->PidProc->Get2DSetting(24));
 
-	hismanager->RegisterPlot<TH2F>("BETA_3650", "High Gain Dynode vs MTAS Total; MTAS Total Energy (keV); Dynode Energy (keV);", this->h2dsettings.at(3650));
-	hismanager->RegisterPlot<TH2F>("BETA_3651", "High Gain Dynode vs MTAS Center Sum; MTAS Center Energy (keV); Dynode Energy (keV);", this->h2dsettings.at(3651));
-	hismanager->RegisterPlot<TH2F>("BETA_3652", "High Gain Dynode vs MTAS Center Individual; MTAS Center Crystal Energy (keV); Dynode Energy (keV);", this->h2dsettings.at(3652));
-	hismanager->RegisterPlot<TH2F>("BETA_36508", "High Gain Dynode vs MTAS Total; MTAS Total Energy (8 keV/bin); Dynode Energy (8 keV/bin);", this->h2dsettings.at(36508));
-	hismanager->RegisterPlot<TH2F>("BETA_36518", "High Gain Dynode vs MTAS Center Sum; MTAS Center Energy (8 keV/bin); Dynode Energy (8 keV/bin);", this->h2dsettings.at(36518));
-	hismanager->RegisterPlot<TH2F>("BETA_36528", "High Gain Dynode vs MTAS Center Individual; MTAS Center Crystal Energy (8 keV/bin); Dynode Energy (8 keV/bin);", this->h2dsettings.at(36528));
+	hismanager->RegisterPlot<TH2D>("BETA_3650", "High Gain Dynode vs MTAS Total; MTAS Total Energy (keV); Dynode Energy (keV);", this->h2dsettings.at(3650));
+	hismanager->RegisterPlot<TH2D>("BETA_3651", "High Gain Dynode vs MTAS Center Sum; MTAS Center Energy (keV); Dynode Energy (keV);", this->h2dsettings.at(3651));
+	hismanager->RegisterPlot<TH2D>("BETA_3652", "High Gain Dynode vs MTAS Center Individual; MTAS Center Crystal Energy (keV); Dynode Energy (keV);", this->h2dsettings.at(3652));
+	hismanager->RegisterPlot<TH2D>("BETA_36508", "High Gain Dynode vs MTAS Total; MTAS Total Energy (8 keV/bin); Dynode Energy (8 keV/bin);", this->h2dsettings.at(36508));
+	hismanager->RegisterPlot<TH2D>("BETA_36518", "High Gain Dynode vs MTAS Center Sum; MTAS Center Energy (8 keV/bin); Dynode Energy (8 keV/bin);", this->h2dsettings.at(36518));
+	hismanager->RegisterPlot<TH2D>("BETA_36528", "High Gain Dynode vs MTAS Center Individual; MTAS Center Crystal Energy (8 keV/bin); Dynode Energy (8 keV/bin);", this->h2dsettings.at(36528));
 
-	hismanager->RegisterPlot<TH1F>("BETA_2000", "High Gain Dynode + MTAS Total; Energy (keV)", this->h1dsettings.at(2000));
-	hismanager->RegisterPlot<TH1F>("BETA_2010", "High Gain Dynode + MTAS Center Sum; Energy (keV)", this->h1dsettings.at(2010));
-	hismanager->RegisterPlot<TH1F>("BETA_2020", "High Gain Dynode + MTAS Inner Sum; Energy (keV)", this->h1dsettings.at(2020));
-	hismanager->RegisterPlot<TH1F>("BETA_2030", "High Gain Dynode + MTAS Middle Sum; Energy (keV)", this->h1dsettings.at(2030));
-	hismanager->RegisterPlot<TH1F>("BETA_2040", "High Gain Dynode + MTAS Outer Sum; Energy (keV)", this->h1dsettings.at(2040));
-	hismanager->RegisterPlot<TH1F>("BETA_2015", "High Gain Dynode + MTAS Center Ind.; Energy (keV)", this->h1dsettings.at(2015));
-	hismanager->RegisterPlot<TH1F>("BETA_2025", "High Gain Dynode + MTAS Inner Ind.; Energy (keV)", this->h1dsettings.at(2025));
-	hismanager->RegisterPlot<TH1F>("BETA_2035", "High Gain Dynode + MTAS Middle Ind.; Energy (keV)", this->h1dsettings.at(2035));
-	hismanager->RegisterPlot<TH1F>("BETA_2045", "High Gain Dynode + MTAS Outer Ind.; Energy (keV)", this->h1dsettings.at(2045));
+	hismanager->RegisterPlot<TH1D>("BETA_2000", "High Gain Dynode + MTAS Total; Energy (keV)", this->h1dsettings.at(2000));
+	hismanager->RegisterPlot<TH1D>("BETA_2010", "High Gain Dynode + MTAS Center Sum; Energy (keV)", this->h1dsettings.at(2010));
+	hismanager->RegisterPlot<TH1D>("BETA_2020", "High Gain Dynode + MTAS Inner Sum; Energy (keV)", this->h1dsettings.at(2020));
+	hismanager->RegisterPlot<TH1D>("BETA_2030", "High Gain Dynode + MTAS Middle Sum; Energy (keV)", this->h1dsettings.at(2030));
+	hismanager->RegisterPlot<TH1D>("BETA_2040", "High Gain Dynode + MTAS Outer Sum; Energy (keV)", this->h1dsettings.at(2040));
+	hismanager->RegisterPlot<TH1D>("BETA_2015", "High Gain Dynode + MTAS Center Ind.; Energy (keV)", this->h1dsettings.at(2015));
+	hismanager->RegisterPlot<TH1D>("BETA_2025", "High Gain Dynode + MTAS Inner Ind.; Energy (keV)", this->h1dsettings.at(2025));
+	hismanager->RegisterPlot<TH1D>("BETA_2035", "High Gain Dynode + MTAS Middle Ind.; Energy (keV)", this->h1dsettings.at(2035));
+	hismanager->RegisterPlot<TH1D>("BETA_2045", "High Gain Dynode + MTAS Outer Ind.; Energy (keV)", this->h1dsettings.at(2045));
 
-	hismanager->RegisterPlot<TH2F>("ION_3750", "Low Gain Dynode vs MTAS Total; MTAS Total Energy (keV); Dynode Energy (keV);", this->h2dsettings.at(3750));
-	hismanager->RegisterPlot<TH2F>("ION_3751", "Low Gain Dynode vs MTAS Center Sum; MTAS Center Energy (keV); Dynode Energy (keV);", this->h2dsettings.at(3751));
-	hismanager->RegisterPlot<TH2F>("ION_3752", "Low Gain Dynode vs MTAS Center Individual; MTAS Center Crystal Energy (keV); Dynode Energy (keV);", this->h2dsettings.at(3752));
+	hismanager->RegisterPlot<TH2D>("ION_3750", "Low Gain Dynode vs MTAS Total; MTAS Total Energy (keV); Dynode Energy (keV);", this->h2dsettings.at(3750));
+	hismanager->RegisterPlot<TH2D>("ION_3751", "Low Gain Dynode vs MTAS Center Sum; MTAS Center Energy (keV); Dynode Energy (keV);", this->h2dsettings.at(3751));
+	hismanager->RegisterPlot<TH2D>("ION_3752", "Low Gain Dynode vs MTAS Center Individual; MTAS Center Crystal Energy (keV); Dynode Energy (keV);", this->h2dsettings.at(3752));
 
-	hismanager->RegisterPlot<TH2F>("ION_37508", "Low Gain Dynode vs MTAS Total; MTAS Total Energy (8 keV/bin); Dynode Energy (8 keV/bin);", this->h2dsettings.at(37508));
-	hismanager->RegisterPlot<TH2F>("ION_37518", "Low Gain Dynode vs MTAS Center Sum; MTAS Center Energy (8 keV/bin); Dynode Energy (8 keV/bin);", this->h2dsettings.at(37518));
-	hismanager->RegisterPlot<TH2F>("ION_37528", "Low Gain Dynode vs MTAS Center Individual; MTAS Center Crystal Energy (8 keV/bin); Dynode Energy (8 keV/bin);", this->h2dsettings.at(37528));
+	hismanager->RegisterPlot<TH2D>("ION_37508", "Low Gain Dynode vs MTAS Total; MTAS Total Energy (8 keV/bin); Dynode Energy (8 keV/bin);", this->h2dsettings.at(37508));
+	hismanager->RegisterPlot<TH2D>("ION_37518", "Low Gain Dynode vs MTAS Center Sum; MTAS Center Energy (8 keV/bin); Dynode Energy (8 keV/bin);", this->h2dsettings.at(37518));
+	hismanager->RegisterPlot<TH2D>("ION_37528", "Low Gain Dynode vs MTAS Center Individual; MTAS Center Crystal Energy (8 keV/bin); Dynode Energy (8 keV/bin);", this->h2dsettings.at(37528));
 
-	hismanager->RegisterPlot<TH1F>("ION_2100", "High Gain Dynode + MTAS Total; Energy (keV)", this->h1dsettings.at(2100));
-	hismanager->RegisterPlot<TH1F>("ION_2110", "High Gain Dynode + MTAS Center Sum; Energy (keV)", this->h1dsettings.at(2110));
-	hismanager->RegisterPlot<TH1F>("ION_2120", "High Gain Dynode + MTAS Inner Sum; Energy (keV)", this->h1dsettings.at(2120));
-	hismanager->RegisterPlot<TH1F>("ION_2130", "High Gain Dynode + MTAS Middle Sum; Energy (keV)", this->h1dsettings.at(2130));
-	hismanager->RegisterPlot<TH1F>("ION_2140", "High Gain Dynode + MTAS Outer Sum; Energy (keV)", this->h1dsettings.at(2140));
-	hismanager->RegisterPlot<TH1F>("ION_2115", "High Gain Dynode + MTAS Center Ind.; Energy (keV)", this->h1dsettings.at(2115));
-	hismanager->RegisterPlot<TH1F>("ION_2125", "High Gain Dynode + MTAS Inner Ind.; Energy (keV)", this->h1dsettings.at(2125));
-	hismanager->RegisterPlot<TH1F>("ION_2135", "High Gain Dynode + MTAS Middle Ind.; Energy (keV)", this->h1dsettings.at(2135));
-	hismanager->RegisterPlot<TH1F>("ION_2145", "High Gain Dynode + MTAS Outer Ind.; Energy (keV)", this->h1dsettings.at(2145));
+	hismanager->RegisterPlot<TH1D>("ION_2100", "High Gain Dynode + MTAS Total; Energy (keV)", this->h1dsettings.at(2100));
+	hismanager->RegisterPlot<TH1D>("ION_2110", "High Gain Dynode + MTAS Center Sum; Energy (keV)", this->h1dsettings.at(2110));
+	hismanager->RegisterPlot<TH1D>("ION_2120", "High Gain Dynode + MTAS Inner Sum; Energy (keV)", this->h1dsettings.at(2120));
+	hismanager->RegisterPlot<TH1D>("ION_2130", "High Gain Dynode + MTAS Middle Sum; Energy (keV)", this->h1dsettings.at(2130));
+	hismanager->RegisterPlot<TH1D>("ION_2140", "High Gain Dynode + MTAS Outer Sum; Energy (keV)", this->h1dsettings.at(2140));
+	hismanager->RegisterPlot<TH1D>("ION_2115", "High Gain Dynode + MTAS Center Ind.; Energy (keV)", this->h1dsettings.at(2115));
+	hismanager->RegisterPlot<TH1D>("ION_2125", "High Gain Dynode + MTAS Inner Ind.; Energy (keV)", this->h1dsettings.at(2125));
+	hismanager->RegisterPlot<TH1D>("ION_2135", "High Gain Dynode + MTAS Middle Ind.; Energy (keV)", this->h1dsettings.at(2135));
+	hismanager->RegisterPlot<TH1D>("ION_2145", "High Gain Dynode + MTAS Outer Ind.; Energy (keV)", this->h1dsettings.at(2145));
 
-	hismanager->RegisterPlot<TH2F>("BETA_8000", "Beta Radius vs Energy; Energy (keV); Radius (pixels)", this->h2dsettings.at(8000));
-	hismanager->RegisterPlot<TH2F>("BETA_8001", "Beta X vs Energy; Energy (keV); X (pixels)", this->h2dsettings.at(8001));
-	hismanager->RegisterPlot<TH2F>("BETA_8002", "Beta Y vs Energy; Energy (keV); Y (pixels)", this->h2dsettings.at(8002));
-	hismanager->RegisterPlot<TH2F>("BETA_8003", "Beta Image ; X (pixel); Y (pixels)", this->h2dsettings.at(8003));
+	hismanager->RegisterPlot<TH2D>("BETA_8000", "Beta Radius vs Energy; Energy (keV); Radius (pixels)", this->h2dsettings.at(8000));
+	hismanager->RegisterPlot<TH2D>("BETA_8001", "Beta X vs Energy; Energy (keV); X (pixels)", this->h2dsettings.at(8001));
+	hismanager->RegisterPlot<TH2D>("BETA_8002", "Beta Y vs Energy; Energy (keV); Y (pixels)", this->h2dsettings.at(8002));
+	hismanager->RegisterPlot<TH2D>("BETA_8003", "Beta Image ; X (pixel); Y (pixels)", this->h2dsettings.at(8003));
 
 	for (size_t ii = 0; ii < this->MTAS_Total_Gates.size(); ++ii) {
 		std::string label = "BETA_900" + std::to_string(ii);
 		std::string title = "Beta Image Gated on MTAS Total [";
 		title += std::to_string(this->MTAS_Total_Gates.at(ii).GetLowerBound()) + "," + std::to_string(this->MTAS_Total_Gates.at(ii).GetUpperBound());
 		title += "; X (pixel); Y (pixel)";
-		hismanager->RegisterPlot<TH2F>(label, title, this->h2dsettings.at(9000));
+		hismanager->RegisterPlot<TH2D>(label, title, this->h2dsettings.at(9000));
 	}
 
 	for (size_t ii = 0; ii < this->isotopetags.size(); ++ii) {
 		std::string label = "ION_600" + std::to_string(ii);
 		std::string title = "Ion Image Gated on " + this->isotopetags.at(ii) + "; X (pixel); Y (pixel)";
-		hismanager->RegisterPlot<TH2F>(label, title, this->h2dsettings.at(6000));
+		hismanager->RegisterPlot<TH2D>(label, title, this->h2dsettings.at(6000));
 
 		// decay curves
 		label = "DECAY_4000" + std::to_string(ii);
 		title = "Beta - Ion TDiff Gated on " + this->isotopetags.at(ii) + "; TDiff (us)";
-		hismanager->RegisterPlot<TH1F>(label, title, this->h1dsettings.at(4000));
+		hismanager->RegisterPlot<TH1D>(label, title, this->h1dsettings.at(4000));
 
 		label = "DECAY_4001" + std::to_string(ii);
 		title = "Beta - Ion TDiff Gated on " + this->isotopetags.at(ii) + "; TDiff (ms)";
-		hismanager->RegisterPlot<TH1F>(label, title, this->h1dsettings.at(4001));
+		hismanager->RegisterPlot<TH1D>(label, title, this->h1dsettings.at(4001));
 
 		label = "DECAY_4002" + std::to_string(ii);
 		title = "Beta - Ion TDiff Gated on " + this->isotopetags.at(ii) + "; TDiff (s)";
-		hismanager->RegisterPlot<TH1F>(label, title, this->h1dsettings.at(4002));
+		hismanager->RegisterPlot<TH1D>(label, title, this->h1dsettings.at(4002));
 
 		label = "DECAY_4003" + std::to_string(ii);
 		title = "Beta - Ion TDiff Gated on " + this->isotopetags.at(ii) + "; TDiff (min)";
-		hismanager->RegisterPlot<TH1F>(label, title, this->h1dsettings.at(4003));
+		hismanager->RegisterPlot<TH1D>(label, title, this->h1dsettings.at(4003));
 
 		label = "DECAY_8000" + std::to_string(ii);
 		title = "Beta - Ion Radius Gated on " + this->isotopetags.at(ii) + "; Radius (arb.)";
-		hismanager->RegisterPlot<TH1F>(label, title, this->h1dsettings.at(8000));
+		hismanager->RegisterPlot<TH1D>(label, title, this->h1dsettings.at(8000));
 
 		label = "DECAY_5000" + std::to_string(ii);
 		title = "Beta - Ion TDiff vs Radius Gated on " + this->isotopetags.at(ii) + "; Radius (arb.); TDiff (us)";
-		hismanager->RegisterPlot<TH2F>(label, title, this->h2dsettings.at(5000));
+		hismanager->RegisterPlot<TH2D>(label, title, this->h2dsettings.at(5000));
 
 		label = "DECAY_5001" + std::to_string(ii);
 		title = "Beta - Ion TDiff vs Radius Gated on " + this->isotopetags.at(ii) + "; Radius (arb.); TDiff (ms)";
-		hismanager->RegisterPlot<TH2F>(label, title, this->h2dsettings.at(5001));
+		hismanager->RegisterPlot<TH2D>(label, title, this->h2dsettings.at(5001));
 
 		label = "DECAY_5002" + std::to_string(ii);
 		title = "Beta - Ion TDiff vs Radius Gated on " + this->isotopetags.at(ii) + "; Radius (arb.); TDiff (s)";
-		hismanager->RegisterPlot<TH2F>(label, title, this->h2dsettings.at(5002));
+		hismanager->RegisterPlot<TH2D>(label, title, this->h2dsettings.at(5002));
 
 		label = "DECAY_5003" + std::to_string(ii);
 		title = "Beta - Ion TDiff vs Radius Gated on " + this->isotopetags.at(ii) + "); Radius (arb.); TDiff (min)";
-		hismanager->RegisterPlot<TH2F>(label, title, this->h2dsettings.at(5003));
+		hismanager->RegisterPlot<TH2D>(label, title, this->h2dsettings.at(5003));
 
 		label = "DECAY_7000" + std::to_string(ii);
 		title = "Beta - Ion Radius vs Beta Energy Gated on " + this->isotopetags.at(ii) + "; Energy (keV); Radius (arb.)";
-		hismanager->RegisterPlot<TH2F>(label, title, this->h2dsettings.at(7000));
+		hismanager->RegisterPlot<TH2D>(label, title, this->h2dsettings.at(7000));
 
 		label = "DECAY_7001" + std::to_string(ii);
 		title = "Beta - Ion Radius vs Ion Energy Gated on " + this->isotopetags.at(ii) + "; Energy (keV); Radius (arb.)";
-		hismanager->RegisterPlot<TH2F>(label, title, this->h2dsettings.at(7001));
+		hismanager->RegisterPlot<TH2D>(label, title, this->h2dsettings.at(7001));
 
 		label = "POS_3300" + std::to_string(ii);
 		title = "Beta - Ion Positive Times MTAS Total Energy Gated on " + this->isotopetags.at(ii) + "; Energy (keV)";
-		hismanager->RegisterPlot<TH1F>(label, title, this->h1dsettings.at(3300));
+		hismanager->RegisterPlot<TH1D>(label, title, this->h1dsettings.at(3300));
 
 		label = "NEG_3300" + std::to_string(ii);
 		title = "Beta - Ion Negative Times MTAS Total Energy Gated on " + this->isotopetags.at(ii) + "; Energy (keV)";
-		hismanager->RegisterPlot<TH1F>(label, title, this->h1dsettings.at(3300));
+		hismanager->RegisterPlot<TH1D>(label, title, this->h1dsettings.at(3300));
 	}
 	// this->isotopetags = this->PidProc->GetIsotopeTags();
 
-	hismanager->RegisterPlot<TH2F>("ION_8005", "Ion Radius vs Energy; Energy (keV); Radius (pixels)", this->h2dsettings.at(8005));
-	hismanager->RegisterPlot<TH2F>("ION_8006", "Ion X vs Energy; Energy (keV); X (pixels)", this->h2dsettings.at(8006));
-	hismanager->RegisterPlot<TH2F>("ION_8007", "Ion Y vs Energy; Energy (keV); Y (pixels)", this->h2dsettings.at(8007));
-	hismanager->RegisterPlot<TH2F>("ION_8008", "Ion Image ; X (pixel); Y (pixels)", this->h2dsettings.at(8008));
+	hismanager->RegisterPlot<TH2D>("ION_8005", "Ion Radius vs Energy; Energy (keV); Radius (pixels)", this->h2dsettings.at(8005));
+	hismanager->RegisterPlot<TH2D>("ION_8006", "Ion X vs Energy; Energy (keV); X (pixels)", this->h2dsettings.at(8006));
+	hismanager->RegisterPlot<TH2D>("ION_8007", "Ion Y vs Energy; Energy (keV); Y (pixels)", this->h2dsettings.at(8007));
+	hismanager->RegisterPlot<TH2D>("ION_8008", "Ion Image ; X (pixel); Y (pixels)", this->h2dsettings.at(8008));
 
-	hismanager->RegisterPlot<TH2F>("ISOMER_3700", "Mtas prev-#beta curr-no-#beta; Energy (keV); Time (ns)", this->h2dsettings.at(3700));
-	hismanager->RegisterPlot<TH2F>("ISOMER_3701", "Mtas prev-#beta curr-no-#beta; Energy (keV); Time (us)", this->h2dsettings.at(3701));
+	hismanager->RegisterPlot<TH2D>("ISOMER_3700", "Mtas prev-#beta curr-no-#beta; Energy (keV); Time (ns)", this->h2dsettings.at(3700));
+	hismanager->RegisterPlot<TH2D>("ISOMER_3701", "Mtas prev-#beta curr-no-#beta; Energy (keV); Time (us)", this->h2dsettings.at(3701));
 
-	hismanager->RegisterPlot<TH2F>("ISOMER_3800", "Mtas prev-#gamma curr-#beta; Energy (keV); Time (ns)", this->h2dsettings.at(3800));
-	hismanager->RegisterPlot<TH2F>("ISOMER_3801", "Mtas prev-#gamma curr-#beta; Energy (keV); Time (us)", this->h2dsettings.at(3801));
+	hismanager->RegisterPlot<TH2D>("ISOMER_3800", "Mtas prev-#gamma curr-#beta; Energy (keV); Time (ns)", this->h2dsettings.at(3800));
+	hismanager->RegisterPlot<TH2D>("ISOMER_3801", "Mtas prev-#gamma curr-#beta; Energy (keV); Time (us)", this->h2dsettings.at(3801));
 
 	for (const auto& t : this->isotopetags) {
 		this->console->info("Found Isotope Tag : {}", t);

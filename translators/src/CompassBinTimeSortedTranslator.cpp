@@ -123,10 +123,11 @@ int CompassBinTimeSortedTranslator::ReadNext(boost::container::devector<PhysicsD
 
 	// this->console->info("{} {} {} {} {}",board,channel,raw_energy,timestamp,energy_short);
 	double TimeStampInNS = timestamp * 1.0e-3;
-	RawEvents.push_back(PhysicsData(0, 0, 0, board, channel,
+	// built directly in the list, a temporary PhysicsData would have to be moved in
+	RawEvents.emplace_back(0, 0, 0, board, channel,
 					this->CMap->GetGlobalBoardID(0, board),
 					this->CMap->GetGlobalChanID(0, board, channel),
-					raw_energy, timestamp / 1000));
+					raw_energy, timestamp / 1000);
 
 	RawEvents.back().SetTimeStamp(TimeStampInNS);
 	RawEvents.back().SetCFDTimeStamp(TimeStampInNS);

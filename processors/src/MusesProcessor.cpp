@@ -129,14 +129,14 @@ void MusesProcessor::Finalize() {
 
 void MusesProcessor::DeclarePlots(PLOTS::PlotRegistry* hismanager) {
 	// Muses diagnostic plots, always want these no matter what
-	hismanager->RegisterPlot<TH1F>("SILICON_1000", "Max Si Energy; Energy (keV)", this->h1dsettings.at(1000));
-	hismanager->RegisterPlot<TH1F>("SILICON_1500", "Largest Si Position ; Pixel (arb.)", this->h1dsettings.at(1500));
+	hismanager->RegisterPlot<TH1D>("SILICON_1000", "Max Si Energy; Energy (keV)", this->h1dsettings.at(1000));
+	hismanager->RegisterPlot<TH1D>("SILICON_1500", "Largest Si Position ; Pixel (arb.)", this->h1dsettings.at(1500));
 
-	hismanager->RegisterPlot<TH2F>("SILICON_2000", "Si Energy; Energy (keV); Pixel (arb.)", this->h2dsettings.at(2000));
-	hismanager->RegisterPlot<TH2F>("SILICON_2500", "Max Si Energy; Energy (keV); Pixel (arb.)", this->h2dsettings.at(2500));
-	hismanager->RegisterPlot<TH2F>("SILICON_3000", "Si-Si Matrix; Energy (keV); Energy (keV)", this->h2dsettings.at(3000));
-	hismanager->RegisterPlot<TH2F>("SILICON_30008", "Si-Si Matrix; Energy (keV); Energy (keV)", this->h2dsettings.at(30008));
-	hismanager->RegisterPlot<TH2F>("SILICON_4000", "Hit Map; Pixel (arb.); Pixel (arb.)", this->h2dsettings.at(4000));
+	hismanager->RegisterPlot<TH2D>("SILICON_2000", "Si Energy; Energy (keV); Pixel (arb.)", this->h2dsettings.at(2000));
+	hismanager->RegisterPlot<TH2D>("SILICON_2500", "Max Si Energy; Energy (keV); Pixel (arb.)", this->h2dsettings.at(2500));
+	hismanager->RegisterPlot<TH2D>("SILICON_3000", "Si-Si Matrix; Energy (keV); Energy (keV)", this->h2dsettings.at(3000));
+	hismanager->RegisterPlot<TH2D>("SILICON_30008", "Si-Si Matrix; Energy (keV); Energy (keV)", this->h2dsettings.at(30008));
+	hismanager->RegisterPlot<TH2D>("SILICON_4000", "Hit Map; Pixel (arb.); Pixel (arb.)", this->h2dsettings.at(4000));
 	this->console->info("Finished Declaring Plots");
 }
 

@@ -6,8 +6,6 @@
 #include <TAxis.h>
 #include <TColor.h>
 #include <TGraph.h>
-#include <TH2.h>
-#include <TH2F.h>
 #include <TH2Poly.h>
 #include <TList.h>
 #include <TMath.h>
@@ -55,14 +53,14 @@ Super3HenProcessor::Super3HenProcessor(const std::string& log)
     auto S3H_15 = hismanager->GetPlot<TH2*>("S3H_15");
     auto S3H_12 = hismanager->GetPlot<TH2*>("S3H_12");
 
-    const auto removeEmptyOutline = [](TH2Poly* histogram,
-                                       std::map<std::string, TGraph*>& outlines,
-                                       const std::string& holeID) {
-        const auto outline = outlines.find(holeID);
-        if (outline != outlines.end()) {
-            histogram->GetListOfFunctions()->Remove(outline->second);
-            delete outline->second;
-            outlines.erase(outline);
+    // take the outline drawn over an empty hole off a map once the hole is hit in it
+    const auto removeEmptyOutline = [this](TH2Poly* histogram, size_t plotIndex, HolePosition& position, const std::string& holeID) {
+        TGraph*& outline = position.outlines[plotIndex];
+        if (outline != nullptr) {
+            histogram->GetListOfFunctions()->Remove(outline);
+            delete outline;
+            outline = nullptr;
+            this->EmptyHoleOutlines[plotIndex].erase(holeID);
         }
     };
     
@@ -70,28 +68,12 @@ Super3HenProcessor::Super3HenProcessor(const std::string& log)
 
     for (const auto& evt : this->SummaryData) {
 
-        const std::string holeID = evt->GetSubType();
-        const auto [tubeType, tubeClass] = ClassifyTube(*evt);
-        const int typeIndex = static_cast<int>(tubeType) - 1;
-        const std::string preamp = evt->GetGroup();
-        const std::string direction = evt->HasTag("U") ? "U" : "D";
-        const std::string holeLabel = (holeID.empty() ? "(unassigned)" : holeID) + (direction.empty() ? "" : " " + direction);
-        int holeTypeIndex = -1;
-        if (tubeType == TubeType::TwoIn) {
-            holeTypeIndex = 0;
-        } else if (tubeType == TubeType::VPMC) {
-            holeTypeIndex = 1;
-        } else if (tubeType == TubeType::TenatmShort) {
-            // TenatmShort includes both TenatmShort and FRIB10 tubes
-            holeTypeIndex = 2;
-        } else if (tubeType == TubeType::FRIB4) {
-            holeTypeIndex = 3;
-        }
-        
-   
-        rootstruct.holeLabel = holeLabel;
-        rootstruct.tubeClass = tubeClass;
-        rootstruct.preamp = preamp;
+        // what the channel labels give is worked out on the first hit of each channel
+        ChannelRecord& record = this->FindChannelRecord(*evt);
+
+        rootstruct.holeLabel = record.holeLabel;
+        rootstruct.tubeClass = record.tubeClass;
+        rootstruct.preamp = record.preamp;
         rootstruct.energy = evt->GetEnergy();
         rootstruct.timeStamp = evt->GetTimeStamp();
         rootstruct.pileup = evt->GetPileup();
@@ -108,101 +90,76 @@ Super3HenProcessor::Super3HenProcessor(const std::string& log)
         if (energy >= this->PeakThresholdLow && energy <= this->PeakThresholdHigh) {
             S3H_04->Fill(energy);
         }
-        
-        if (preamp.size() == 1 && preamp[0] >= 'A' && preamp[0] <= 'T') {
-            const int preampIndex = preamp[0] - 'A';
-            S3H_11->Fill(evt->GetEnergy(), preampIndex);
-        }
-        
-        
-        const HoleKey holeKey{tubeType, holeLabel};
-        auto holeBin = this->HoleBins.find(holeKey);
 
-        if (holeBin == this->HoleBins.end()) {
-            if (this->HoleBinCounts[typeIndex] >= this->TubeTypeBinCapacities[typeIndex]) [[unlikely]] {
-                this->console->warn("S3H {} bin range is full; retaining hole '{}' in the output tree", tubeClass, holeLabel);
-            } else {
-                const int binIndex = this->TubeTypeBinOffsets[typeIndex] + this->HoleBinCounts[typeIndex]++;
-                holeBin = this->HoleBins.emplace(holeKey, binIndex).first;
-            }
-        }
-        if (holeBin != this->HoleBins.end()) {
-            S3H_10->Fill(evt->GetEnergy(), holeBin->second);
+        if (record.preampIndex >= 0) {
+            S3H_11->Fill(evt->GetEnergy(), record.preampIndex);
         }
 
-        if (!evt->HasTag("U") && holeTypeIndex >= 0) {
-            auto& holes = this->HoleMultiplicitiesByType[holeTypeIndex];
-            auto hole = holes.find(holeID);
-            if (hole == holes.end()) {
-                if (holes.size() >= static_cast<size_t>(this->HoleTypeBinRanges[holeTypeIndex].capacity)) {
-                    this->console->warn("S3H hole type {} capacity full; skipping subtype '{}'", holeTypeIndex + 1, holeID);
-                } else {
-                    const int localBin = static_cast<int>(holes.size());
-                    hole = holes.emplace(holeID, HoleMultiplicity{localBin}).first;
-                }
+        if (record.holeBin >= 0) {
+            S3H_10->Fill(evt->GetEnergy(), record.holeBin);
+        }
+
+        if (record.multiplicity != nullptr) {
+            HoleMultiplicity& multiplicity = *record.multiplicity;
+            if (multiplicity.ungated == 0) {
+                // first hit of this hole in the event
+                this->HolesHit.emplace_back(this->HoleTypeBinRanges[record.holeTypeIndex].offset + multiplicity.bin, &multiplicity);
             }
-            if (hole != holes.end()) {
-                HoleMultiplicity& multiplicity = hole->second;
-                ++multiplicity.ungated;
+            ++multiplicity.ungated;
+            if (energy >= this->CoarseThreshold) {
+                ++multiplicity.coarse;
+            }
+            if (energy >= this->PeakThresholdLow && energy <= this->PeakThresholdHigh) {
+                ++multiplicity.peak;
+            }
+        }
+
+        if (record.position != nullptr) {
+            HolePosition& position = *record.position;
+            if (!record.upstream) {
+                hismanager->FillPolyBin(this->S3H_100, position.bins[0], position.x, position.y, 1.0);
+                removeEmptyOutline(this->S3H_100, 0, position, record.holeID);
                 if (energy >= this->CoarseThreshold) {
-                    ++multiplicity.coarse;
+                    hismanager->FillPolyBin(this->S3H_101, position.bins[1], position.x, position.y, 1.0);
+                    removeEmptyOutline(this->S3H_101, 1, position, record.holeID);
                 }
                 if (energy >= this->PeakThresholdLow && energy <= this->PeakThresholdHigh) {
-                    ++multiplicity.peak;
+                    hismanager->FillPolyBin(this->S3H_102, position.bins[2], position.x, position.y, 1.0);
+                    removeEmptyOutline(this->S3H_102, 2, position, record.holeID);
                 }
+            }
+            hismanager->FillPolyBin(this->S3H_110, position.bins[3], position.x, position.y, 1.0);
+            removeEmptyOutline(this->S3H_110, 3, position, record.holeID);
+            if (energy >= this->CoarseThreshold) {
+                hismanager->FillPolyBin(this->S3H_111, position.bins[4], position.x, position.y, 1.0);
+                removeEmptyOutline(this->S3H_111, 4, position, record.holeID);
+            }
+            if (energy >= this->PeakThresholdLow && energy <= this->PeakThresholdHigh) {
+                hismanager->FillPolyBin(this->S3H_112, position.bins[5], position.x, position.y, 1.0);
+                removeEmptyOutline(this->S3H_112, 5, position, record.holeID);
             }
         }
 
-        const auto position = this->MechanicalHolePositions.find(holeID);
-        if (!evt->HasTag("U") && position != this->MechanicalHolePositions.end()) {
-            this->S3H_100->Fill(position->second.x, position->second.y, 1.0);
-            removeEmptyOutline(this->S3H_100, this->EmptyHoleOutlines[0], holeID);
-            if (energy >= this->CoarseThreshold) {
-                this->S3H_101->Fill(position->second.x, position->second.y, 1.0);
-                removeEmptyOutline(this->S3H_101, this->EmptyHoleOutlines[1], holeID);
-            }
-            if (energy >= this->PeakThresholdLow && energy <= this->PeakThresholdHigh) {
-                this->S3H_102->Fill(position->second.x, position->second.y, 1.0);
-                removeEmptyOutline(this->S3H_102, this->EmptyHoleOutlines[2], holeID);
-            }
-        }
-        if (position != this->MechanicalHolePositions.end()) {
-            this->S3H_110->Fill(position->second.x, position->second.y, 1.0);
-            removeEmptyOutline(this->S3H_110, this->EmptyHoleOutlines[3], holeID);
-            if (energy >= this->CoarseThreshold) {
-                this->S3H_111->Fill(position->second.x, position->second.y, 1.0);
-                removeEmptyOutline(this->S3H_111, this->EmptyHoleOutlines[4], holeID);
-            }
-            if (energy >= this->PeakThresholdLow && energy <= this->PeakThresholdHigh) {
-                this->S3H_112->Fill(position->second.x, position->second.y, 1.0);
-                removeEmptyOutline(this->S3H_112, this->EmptyHoleOutlines[5], holeID);
-            }
-        }
-        
-        S3H_12->Fill(energy, typeIndex);
+        S3H_12->Fill(energy, record.typeIndex);
 
     }
     
     S3H_02->Fill(this->SummaryData.size());
-    for (size_t holeTypeIndex = 0; holeTypeIndex < this->HoleMultiplicitiesByType.size(); ++holeTypeIndex) {
-        const int offset = this->HoleTypeBinRanges[holeTypeIndex].offset;
-        for (auto& [holeID, multiplicity] : this->HoleMultiplicitiesByType[holeTypeIndex]) {
-             const int flatBin = offset + multiplicity.bin;
-            if (multiplicity.ungated != 0) {
-                S3H_13->Fill(flatBin, multiplicity.ungated);
-            }
-            if (multiplicity.coarse != 0) {
-                S3H_14->Fill(flatBin, multiplicity.coarse);
-            }
-            if (multiplicity.peak != 0) {
-                S3H_15->Fill(flatBin, multiplicity.peak);
-            }
-            multiplicity.ungated = 0;
-            multiplicity.coarse = 0;
-            multiplicity.peak = 0;
+    // only the holes hit in this event, going through every known hole is slow
+    for (auto& [flatBin, multiplicity] : this->HolesHit) {
+        S3H_13->Fill(flatBin, multiplicity->ungated);
+        if (multiplicity->coarse != 0) {
+            S3H_14->Fill(flatBin, multiplicity->coarse);
         }
+        if (multiplicity->peak != 0) {
+            S3H_15->Fill(flatBin, multiplicity->peak);
+        }
+        multiplicity->ungated = 0;
+        multiplicity->coarse = 0;
+        multiplicity->peak = 0;
     }
-    this->EndProcess();
+    this->HolesHit.clear();
+    Processor::EndProcess();
     return true;
 }
 
@@ -234,17 +191,17 @@ void Super3HenProcessor::Finalize() {
 }
 
 void Super3HenProcessor::DeclarePlots(PLOTS::PlotRegistry* hismanager) {
-    hismanager->RegisterPlot<TH1F>("S3H_01", "3Hen energy spectrum; Energy; Counts", this->h1dsettings.at(1));
-    hismanager->RegisterPlot<TH1F>("S3H_02", "3Hen hit multiplicity spectrum; Hits per event; Counts", this->h1dsettings.at(2));
-    hismanager->RegisterPlot<TH1F>("S3H_03", "3Hen energy above coarse neutron threshold; Calibrated energy; Counts", this->h1dsettings.at(3));
-    hismanager->RegisterPlot<TH1F>("S3H_04", "3Hen energy within peak neutron window; Calibrated energy; Counts", this->h1dsettings.at(4));
-    hismanager->RegisterPlot<TH2F>("S3H_10", "3He Energy ; Energy; Hole ID ()", this->h2dsettings.at(10));
-    hismanager->RegisterPlot<TH2F>("S3H_11", "3Hen Energy by preamp; Energy; Preamp", this->h2dsettings.at(11));
-    hismanager->RegisterPlot<TH2F>("S3H_12", "3Hen energy by type;  Energy; Type", this->h2dsettings.at(12));
+    hismanager->RegisterPlot<TH1D>("S3H_01", "3Hen energy spectrum; Energy; Counts", this->h1dsettings.at(1));
+    hismanager->RegisterPlot<TH1D>("S3H_02", "3Hen hit multiplicity spectrum; Hits per event; Counts", this->h1dsettings.at(2));
+    hismanager->RegisterPlot<TH1D>("S3H_03", "3Hen energy above coarse neutron threshold; Calibrated energy; Counts", this->h1dsettings.at(3));
+    hismanager->RegisterPlot<TH1D>("S3H_04", "3Hen energy within peak neutron window; Calibrated energy; Counts", this->h1dsettings.at(4));
+    hismanager->RegisterPlot<TH2D>("S3H_10", "3He Energy ; Energy; Hole ID ()", this->h2dsettings.at(10));
+    hismanager->RegisterPlot<TH2D>("S3H_11", "3Hen Energy by preamp; Energy; Preamp", this->h2dsettings.at(11));
+    hismanager->RegisterPlot<TH2D>("S3H_12", "3Hen energy by type;  Energy; Type", this->h2dsettings.at(12));
 
-    hismanager->RegisterPlot<TH2F>("S3H_13", "3Hen ungated hit multiplicity by moderator hole; Hole ID; Hits per event", this->h2dsettings.at(13));
-    hismanager->RegisterPlot<TH2F>("S3H_14", "3He coarse-threshold hit multiplicity by moderator hole; Hole ID / Direction; Hits per event", this->h2dsettings.at(14));
-    hismanager->RegisterPlot<TH2F>("S3H_15", "3He peak-window hit multiplicity by moderator hole; Hole ID / Direction; Hits per event", this->h2dsettings.at(15));
+    hismanager->RegisterPlot<TH2D>("S3H_13", "3Hen ungated hit multiplicity by moderator hole; Hole ID; Hits per event", this->h2dsettings.at(13));
+    hismanager->RegisterPlot<TH2D>("S3H_14", "3He coarse-threshold hit multiplicity by moderator hole; Hole ID / Direction; Hits per event", this->h2dsettings.at(14));
+    hismanager->RegisterPlot<TH2D>("S3H_15", "3He peak-window hit multiplicity by moderator hole; Hole ID / Direction; Hits per event", this->h2dsettings.at(15));
     
 	
     this->S3H_100 = hismanager->RegisterPlot("S3H_100", "3Hen hit map (Downstream only); X (drawing units); Y (drawing units)");
@@ -277,7 +234,7 @@ void Super3HenProcessor::DeclarePlots(PLOTS::PlotRegistry* hismanager) {
             this->S3H_110->AddBin(polygonVertices, polygonX.data(), polygonY.data());
             this->S3H_111->AddBin(polygonVertices, polygonX.data(), polygonY.data());
             this->S3H_112->AddBin(polygonVertices, polygonX.data(), polygonY.data());
-            this->MechanicalHolePositions.emplace(holeID, HolePosition{centerX, row.y});
+            HolePosition& position = this->MechanicalHolePositions.emplace(holeID, HolePosition{centerX, row.y, {}, {}}).first->second;
 
             std::array<double, polygonVertices + 1> outlineX{};
             std::array<double, polygonVertices + 1> outlineY{};
@@ -296,10 +253,21 @@ void Super3HenProcessor::DeclarePlots(PLOTS::PlotRegistry* hismanager) {
                 outline->SetLineWidth(1);
                 (spatialMaps[plotIndex])->GetListOfFunctions()->Add(outline, "FL");
                 this->EmptyHoleOutlines[plotIndex].emplace(holeID, outline);
+                position.outlines[plotIndex] = outline;
             }
         }
     }
     
+    // keep the bin of each hole in the six hit maps, so the fills don't search for it every time
+    for (auto& [holeID, position] : this->MechanicalHolePositions) {
+        const int bin = this->S3H_100->FindBin(position.x, position.y);
+        for (size_t plotIndex = 0; plotIndex < spatialMaps.size(); ++plotIndex) {
+            if (bin >= 1 && bin <= spatialMaps[plotIndex]->GetNumberOfBins()) {
+                position.bins[plotIndex] = static_cast<TH2PolyBin*>(spatialMaps[plotIndex]->GetBins()->At(bin - 1));
+            }
+        }
+    }
+
     auto preampPlot = hismanager->GetPlot<TH2*>("S3H_11");
     auto* preampAxis = preampPlot->GetYaxis();
     for (int bin = 1; bin <= 20; ++bin) {
@@ -326,6 +294,77 @@ void Super3HenProcessor::CleanupTree() {
     this->s3h_vec.clear();
 }
 
+
+Super3HenProcessor::ChannelRecord& Super3HenProcessor::FindChannelRecord(const PhysicsData& evt) {
+    auto [entry, isNew] = this->ChannelRecords.try_emplace(evt.GetChannelLabels());
+    ChannelRecord& record = entry->second;
+    if (record.complete) [[likely]] {
+        return record;
+    }
+
+    if (isNew) {
+        record.holeID = evt.GetSubType();
+        const auto [tubeType, tubeClass] = this->ClassifyTube(evt);
+        record.tubeType = tubeType;
+        record.tubeClass = tubeClass;
+        record.typeIndex = static_cast<int>(tubeType) - 1;
+        record.upstream = evt.HasTag("U");
+        record.holeLabel = (record.holeID.empty() ? "(unassigned)" : record.holeID) + (record.upstream ? " U" : " D");
+        if (tubeType == TubeType::TwoIn) {
+            record.holeTypeIndex = 0;
+        } else if (tubeType == TubeType::VPMC) {
+            record.holeTypeIndex = 1;
+        } else if (tubeType == TubeType::TenatmShort) {
+            // TenatmShort includes both TenatmShort and FRIB10 tubes
+            record.holeTypeIndex = 2;
+        } else if (tubeType == TubeType::FRIB4) {
+            record.holeTypeIndex = 3;
+        }
+        record.preamp = evt.GetGroup();
+        if (record.preamp.size() == 1 && record.preamp[0] >= 'A' && record.preamp[0] <= 'T') {
+            record.preampIndex = record.preamp[0] - 'A';
+        }
+        const auto position = this->MechanicalHolePositions.find(record.holeID);
+        if (position != this->MechanicalHolePositions.end()) {
+            record.position = &position->second;
+        }
+    }
+
+    // these fail while the bin range of the type is full, so they are tried again on every hit as before
+    if (record.holeBin < 0) {
+        const HoleKey holeKey{record.tubeType, record.holeLabel};
+        auto holeBin = this->HoleBins.find(holeKey);
+        if (holeBin == this->HoleBins.end()) {
+            if (this->HoleBinCounts[record.typeIndex] >= this->TubeTypeBinCapacities[record.typeIndex]) [[unlikely]] {
+                this->console->warn("S3H {} bin range is full; retaining hole '{}' in the output tree", record.tubeClass, record.holeLabel);
+            } else {
+                const int binIndex = this->TubeTypeBinOffsets[record.typeIndex] + this->HoleBinCounts[record.typeIndex]++;
+                holeBin = this->HoleBins.emplace(holeKey, binIndex).first;
+            }
+        }
+        if (holeBin != this->HoleBins.end()) {
+            record.holeBin = holeBin->second;
+        }
+    }
+    const bool countsHits = !record.upstream && record.holeTypeIndex >= 0;
+    if (countsHits && record.multiplicity == nullptr) {
+        auto& holes = this->HoleMultiplicitiesByType[record.holeTypeIndex];
+        auto hole = holes.find(record.holeID);
+        if (hole == holes.end()) {
+            if (holes.size() >= static_cast<size_t>(this->HoleTypeBinRanges[record.holeTypeIndex].capacity)) {
+                this->console->warn("S3H hole type {} capacity full; skipping subtype '{}'", record.holeTypeIndex + 1, record.holeID);
+            } else {
+                const int localBin = static_cast<int>(holes.size());
+                hole = holes.emplace(record.holeID, HoleMultiplicity{localBin}).first;
+            }
+        }
+        if (hole != holes.end()) {
+            record.multiplicity = &hole->second;
+        }
+    }
+    record.complete = record.holeBin >= 0 && (!countsHits || record.multiplicity != nullptr);
+    return record;
+}
 
 std::pair<Super3HenProcessor::TubeType, std::string> Super3HenProcessor::ClassifyTube(const PhysicsData& evt) const {
     // Make sure to update the S3H_12 bin labels if new tube types are added here

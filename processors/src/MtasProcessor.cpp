@@ -4,11 +4,35 @@
 #include "HistogramManager.hpp"
 #include <TTree.h>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <stdexcept>
 #include <string>
 #include <vector>
+
+// names of the per-crystal center position plots, the hashes are worked out when compiling
+// so the event loop doesn't build and hash a new string for each fill
+namespace {
+	constexpr std::array<PLOTS::PlotName, 6> MTAS_326X_F = {
+		"MTAS_3260_F", "MTAS_3261_F", "MTAS_3262_F", "MTAS_3263_F", "MTAS_3264_F", "MTAS_3265_F"};
+	constexpr std::array<PLOTS::PlotName, 6> MTAS_326X_B = {
+		"MTAS_3260_B", "MTAS_3261_B", "MTAS_3262_B", "MTAS_3263_B", "MTAS_3264_B", "MTAS_3265_B"};
+	constexpr std::array<PLOTS::PlotName, 6> MTAS_326X = {
+		"MTAS_3260", "MTAS_3261", "MTAS_3262", "MTAS_3263", "MTAS_3264", "MTAS_3265"};
+	constexpr std::array<PLOTS::PlotName, 6> MTAS_336X_F = {
+		"MTAS_3360_F", "MTAS_3361_F", "MTAS_3362_F", "MTAS_3363_F", "MTAS_3364_F", "MTAS_3365_F"};
+	constexpr std::array<PLOTS::PlotName, 6> MTAS_336X_B = {
+		"MTAS_3360_B", "MTAS_3361_B", "MTAS_3362_B", "MTAS_3363_B", "MTAS_3364_B", "MTAS_3365_B"};
+	constexpr std::array<PLOTS::PlotName, 6> MTAS_336X = {
+		"MTAS_3360", "MTAS_3361", "MTAS_3362", "MTAS_3363", "MTAS_3364", "MTAS_3365"};
+	constexpr std::array<PLOTS::PlotName, 6> MTAS_316X_F = {
+		"MTAS_3160_F", "MTAS_3161_F", "MTAS_3162_F", "MTAS_3163_F", "MTAS_3164_F", "MTAS_3165_F"};
+	constexpr std::array<PLOTS::PlotName, 6> MTAS_316X_B = {
+		"MTAS_3160_B", "MTAS_3161_B", "MTAS_3162_B", "MTAS_3163_B", "MTAS_3164_B", "MTAS_3165_B"};
+	constexpr std::array<PLOTS::PlotName, 6> MTAS_316X = {
+		"MTAS_3160", "MTAS_3161", "MTAS_3162", "MTAS_3163", "MTAS_3164", "MTAS_3165"};
+} // namespace
 
 MtasProcessor::MtasProcessor(const std::string& log)
 	: Processor(log, "MtasProcessor", {"mtas"}) {
@@ -17,6 +41,7 @@ MtasProcessor::MtasProcessor(const std::string& log)
 	this->currsubtype = SUBTYPE::UNKNOWN;
 	this->foundfirstevt = false;
 	this->globalfirsttime = 0.0;
+	this->currevttime = 0.0;
 
 	this->h1dsettings = {
 		{3100, {16384, 0, 16384}},
@@ -344,8 +369,8 @@ MtasProcessor::MtasProcessor(const std::string& log)
 	auto summary = eventhistory->GetCurrentEventSummary();
 	summary->GetDetectorSummary(this->AllDefaultRegex["mtas"], this->SummaryData);
 	for (const auto& evt : this->SummaryData) {
-		auto subtype = evt->GetSubType();
-		auto group = evt->GetGroup();
+		const auto& subtype = evt->GetSubType();
+		const auto& group = evt->GetGroup();
 
 		auto isfront = evt->HasTag(this->fronttag);
 		auto isback = evt->HasTag(this->backtag);
@@ -589,71 +614,75 @@ MtasProcessor::MtasProcessor(const std::string& log)
 		hismanager->Fill("MTAS_3272", this->currevttime / (60.0 * 60.0));
 		for (int ii = 0; ii < 6; ++ii) {
 			auto currhx = this->HexagonShapes[ii].center;
+			auto currbin = this->HexagonBins[ii];
 			if (this->CenterHits[2 * ii]) {
 				for (size_t jj = 0; jj < this->CenterHits[2 * ii]; ++jj) {
-					this->MTAS_2501->Fill(currhx.first, currhx.second, 1.0);
-					this->MTAS_2503->Fill(currhx.first, currhx.second, 1.0);
+					hismanager->FillPolyBin(this->MTAS_2501, currbin, currhx.first, currhx.second, 1.0);
+					hismanager->FillPolyBin(this->MTAS_2503, currbin, currhx.first, currhx.second, 1.0);
 				}
 			}
 			if (this->CenterHits[2 * ii + 1]) {
 				for (size_t jj = 0; jj < this->CenterHits[2 * ii + 1]; ++jj) {
-					this->MTAS_2502->Fill(currhx.first, currhx.second, 1.0);
-					this->MTAS_2503->Fill(currhx.first, currhx.second, -1.0);
+					hismanager->FillPolyBin(this->MTAS_2502, currbin, currhx.first, currhx.second, 1.0);
+					hismanager->FillPolyBin(this->MTAS_2503, currbin, currhx.first, currhx.second, -1.0);
 				}
 			}
 			if (this->CenterHits[2 * ii] and this->CenterHits[2 * ii + 1]) {
-				this->MTAS_2500->Fill(currhx.first, currhx.second, 1.0);
+				hismanager->FillPolyBin(this->MTAS_2500, currbin, currhx.first, currhx.second, 1.0);
 			}
 
 			currhx = this->HexagonShapes[ii + 6].center;
+			currbin = this->HexagonBins[ii + 6];
 			if (this->InnerHits[2 * ii]) {
 				for (size_t jj = 0; jj < this->InnerHits[2 * ii]; ++jj) {
-					this->MTAS_2501->Fill(currhx.first, currhx.second, 1.0);
-					this->MTAS_2503->Fill(currhx.first, currhx.second, 1.0);
+					hismanager->FillPolyBin(this->MTAS_2501, currbin, currhx.first, currhx.second, 1.0);
+					hismanager->FillPolyBin(this->MTAS_2503, currbin, currhx.first, currhx.second, 1.0);
 				}
 			}
 			if (this->InnerHits[2 * ii + 1]) {
 				for (size_t jj = 0; jj < this->InnerHits[2 * ii + 1]; ++jj) {
-					this->MTAS_2502->Fill(currhx.first, currhx.second, 1.0);
-					this->MTAS_2503->Fill(currhx.first, currhx.second, -1.0);
+					hismanager->FillPolyBin(this->MTAS_2502, currbin, currhx.first, currhx.second, 1.0);
+					hismanager->FillPolyBin(this->MTAS_2503, currbin, currhx.first, currhx.second, -1.0);
 				}
 			}
 			if (this->InnerHits[2 * ii] and this->InnerHits[2 * ii + 1]) {
-				this->MTAS_2500->Fill(currhx.first, currhx.second, 1.0);
+				hismanager->FillPolyBin(this->MTAS_2500, currbin, currhx.first, currhx.second, 1.0);
 			}
 
 			currhx = this->HexagonShapes[ii + 12].center;
+			currbin = this->HexagonBins[ii + 12];
 			if (this->MiddleHits[2 * ii]) {
 				for (size_t jj = 0; jj < this->MiddleHits[2 * ii]; ++jj) {
-					this->MTAS_2501->Fill(currhx.first, currhx.second, 1.0);
-					this->MTAS_2503->Fill(currhx.first, currhx.second, 1.0);
+					hismanager->FillPolyBin(this->MTAS_2501, currbin, currhx.first, currhx.second, 1.0);
+					hismanager->FillPolyBin(this->MTAS_2503, currbin, currhx.first, currhx.second, 1.0);
 				}
 			}
 			if (this->MiddleHits[2 * ii + 1]) {
 				for (size_t jj = 0; jj < this->MiddleHits[2 * ii + 1]; ++jj) {
-					this->MTAS_2502->Fill(currhx.first, currhx.second, 1.0);
-					this->MTAS_2503->Fill(currhx.first, currhx.second, -1.0);
+					hismanager->FillPolyBin(this->MTAS_2502, currbin, currhx.first, currhx.second, 1.0);
+					hismanager->FillPolyBin(this->MTAS_2503, currbin, currhx.first, currhx.second, -1.0);
 				}
 			}
 			if (this->MiddleHits[2 * ii] and this->MiddleHits[2 * ii + 1]) {
-				this->MTAS_2500->Fill(currhx.first, currhx.second, 1.0);
+				hismanager->FillPolyBin(this->MTAS_2500, currbin, currhx.first, currhx.second, 1.0);
 			}
 
 			currhx = this->HexagonShapes[ii + 18].center;
+			currbin = this->HexagonBins[ii + 18];
 			if (this->OuterHits[2 * ii]) {
 				for (size_t jj = 0; jj < this->OuterHits[2 * ii]; ++jj) {
-					this->MTAS_2501->Fill(currhx.first, currhx.second, 1.0);
-					this->MTAS_2503->Fill(currhx.first, currhx.second, 1.0);
+					hismanager->FillPolyBin(this->MTAS_2501, currbin, currhx.first, currhx.second, 1.0);
+					hismanager->FillPolyBin(this->MTAS_2503, currbin, currhx.first, currhx.second, 1.0);
 				}
 			}
 			if (this->OuterHits[2 * ii + 1]) {
 				for (size_t jj = 0; jj < this->OuterHits[2 * ii + 1]; ++jj) {
-					this->MTAS_2502->Fill(currhx.first, currhx.second, 1.0);
-					this->MTAS_2503->Fill(currhx.first, currhx.second, -1.0);
+					hismanager->FillPolyBin(this->MTAS_2502, currbin, currhx.first, currhx.second, 1.0);
+					hismanager->FillPolyBin(this->MTAS_2503, currbin, currhx.first, currhx.second, -1.0);
 				}
 			}
 			if (this->OuterHits[2 * ii] and this->OuterHits[2 * ii + 1]) {
-				this->MTAS_2500->Fill(currhx.first, currhx.second, 1.0);
+				hismanager->FillPolyBin(this->MTAS_2500, currbin, currhx.first, currhx.second, 1.0);
 			}
 		}
 
@@ -694,10 +723,10 @@ MtasProcessor::MtasProcessor(const std::string& log)
 
 		hismanager->Fill("MTAS_3200", this->TotalEnergy[0]);
 
-		hismanager->Fill("MTAS_3210", this->TotalEnergy[1]);
-		hismanager->Fill("MTAS_3220", this->TotalEnergy[2]);
-		hismanager->Fill("MTAS_3230", this->TotalEnergy[3]);
-		hismanager->Fill("MTAS_3240", this->TotalEnergy[4]);
+		hismanager->RepeatedFill("MTAS_3210", this->TotalEnergy[1]);
+		hismanager->RepeatedFill("MTAS_3220", this->TotalEnergy[2]);
+		hismanager->RepeatedFill("MTAS_3230", this->TotalEnergy[3]);
+		hismanager->RepeatedFill("MTAS_3240", this->TotalEnergy[4]);
 
 		hismanager->Fill("MTAS_3251", this->TotalEnergy[0], this->TotalEnergy[1]);
 		hismanager->Fill("MTAS_32518", this->TotalEnergy[0], this->TotalEnergy[1]);
@@ -706,8 +735,8 @@ MtasProcessor::MtasProcessor(const std::string& log)
 			hismanager->Fill("MTAS_3257", this->TotalEnergy[0], this->TotalEnergy[1]);
 			hismanager->Fill("MTAS_32578", this->TotalEnergy[0], this->TotalEnergy[1]);
 			if (not this->InnerFire) {
-				hismanager->Fill("MTAS_3256", this->TotalEnergy[0], this->TotalEnergy[1]);
-				hismanager->Fill("MTAS_32568", this->TotalEnergy[0], this->TotalEnergy[1]);
+				hismanager->RepeatedFill("MTAS_3256", this->TotalEnergy[0], this->TotalEnergy[1]);
+				hismanager->RepeatedFill("MTAS_32568", this->TotalEnergy[0], this->TotalEnergy[1]);
 			}
 		}
 
@@ -750,89 +779,84 @@ MtasProcessor::MtasProcessor(const std::string& log)
 		}
 
 		// prefetch these histograms because grabbing them every single loop is expensive
-		auto MTAS_3201 = hismanager->GetPlot<TH2*>("MTAS_3201");
+		auto MTAS_3201 = hismanager->GetRepeated("MTAS_3201", 48);
 		auto MTAS_6200 = hismanager->GetPlot<TH2*>("MTAS_6200");
-		auto MTAS_6202 = hismanager->GetPlot<TH2*>("MTAS_6202");
+		auto MTAS_6202 = hismanager->GetRepeated("MTAS_6202", 48);
 		for (int ii = 0; ii < 24; ++ii) {
-			MTAS_3201->Fill(this->CrystalEnergy[ii], ii);
+			MTAS_3201->Fill(ii, this->CrystalEnergy[ii], ii);
 			MTAS_6200->Fill(2 * ii, this->SegmentDataVec[ii].fronttimestamp - this->FirstTime);
 			MTAS_6200->Fill(2 * ii + 1, this->SegmentDataVec[ii].backtimestamp - this->FirstTime);
-			MTAS_6202->Fill(ii, this->SegmentDataVec[ii].fronttimestamp - this->SegmentDataVec[ii].backtimestamp);
+			MTAS_6202->Fill(ii, ii, this->SegmentDataVec[ii].fronttimestamp - this->SegmentDataVec[ii].backtimestamp);
 		}
 
 		// prefetch these histograms because grabbing them every single loop is expensive
-		auto MTAS_3202 = hismanager->GetPlot<TH2*>("MTAS_3202");
-		auto MTAS_3203 = hismanager->GetPlot<TH2*>("MTAS_3203");
-		auto MTAS_6201 = hismanager->GetPlot<TH2*>("MTAS_6201");
+		auto MTAS_3202 = hismanager->GetRepeated("MTAS_3202", 48);
+		auto MTAS_3203 = hismanager->GetRepeated("MTAS_3203", 48);
+		auto MTAS_6201 = hismanager->GetRepeated("MTAS_6201", 48);
 		for (int ii = 0; ii < 12; ++ii) {
-			MTAS_3202->Fill(this->RawCenter[ii], ii);
-			MTAS_3202->Fill(this->RawInner[ii], ii + 12);
-			MTAS_3202->Fill(this->RawMiddle[ii], ii + 24);
-			MTAS_3202->Fill(this->RawOuter[ii], ii + 36);
+			MTAS_3202->Fill(ii, this->RawCenter[ii], ii);
+			MTAS_3202->Fill(ii + 12, this->RawInner[ii], ii + 12);
+			MTAS_3202->Fill(ii + 24, this->RawMiddle[ii], ii + 24);
+			MTAS_3202->Fill(ii + 36, this->RawOuter[ii], ii + 36);
 
-			MTAS_3203->Fill(this->Center[ii], ii);
-			MTAS_3203->Fill(this->Inner[ii], ii + 12);
-			MTAS_3203->Fill(this->Middle[ii], ii + 24);
-			MTAS_3203->Fill(this->Outer[ii], ii + 36);
+			MTAS_3203->Fill(ii, this->Center[ii], ii);
+			MTAS_3203->Fill(ii + 12, this->Inner[ii], ii + 12);
+			MTAS_3203->Fill(ii + 24, this->Middle[ii], ii + 24);
+			MTAS_3203->Fill(ii + 36, this->Outer[ii], ii + 36);
 
-			MTAS_6201->Fill(ii, this->CenterHits[ii]);
-			MTAS_6201->Fill(ii + 12, this->InnerHits[ii]);
-			MTAS_6201->Fill(ii + 24, this->MiddleHits[ii]);
-			MTAS_6201->Fill(ii + 36, this->OuterHits[ii]);
+			MTAS_6201->Fill(ii, ii, this->CenterHits[ii]);
+			MTAS_6201->Fill(ii + 12, ii + 12, this->InnerHits[ii]);
+			MTAS_6201->Fill(ii + 24, ii + 24, this->MiddleHits[ii]);
+			MTAS_6201->Fill(ii + 36, ii + 36, this->OuterHits[ii]);
 		}
 
 		// prefetch these histograms because grabbing them every single loop is expensive
-		auto MTAS_3250 = hismanager->GetPlot<TH2*>("MTAS_3250");
-		auto MTAS_32508 = hismanager->GetPlot<TH2*>("MTAS_32508");
-		auto MTAS_3215 = hismanager->GetPlot<TH1*>("MTAS_3215");
-		auto MTAS_3225 = hismanager->GetPlot<TH1*>("MTAS_3225");
-		auto MTAS_3235 = hismanager->GetPlot<TH1*>("MTAS_3235");
-		auto MTAS_3245 = hismanager->GetPlot<TH1*>("MTAS_3245");
-		auto MTAS_3252 = hismanager->GetPlot<TH2*>("MTAS_3252");
-		auto MTAS_32528 = hismanager->GetPlot<TH2*>("MTAS_32528");
-		auto MTAS_3253 = hismanager->GetPlot<TH2*>("MTAS_3253");
-		auto MTAS_32538 = hismanager->GetPlot<TH2*>("MTAS_32538");
-		auto MTAS_3254 = hismanager->GetPlot<TH2*>("MTAS_3254");
-		auto MTAS_32548 = hismanager->GetPlot<TH2*>("MTAS_32548");
-		auto MTAS_3255 = hismanager->GetPlot<TH2*>("MTAS_3255");
-		auto MTAS_32558 = hismanager->GetPlot<TH2*>("MTAS_32558");
+		auto MTAS_3250 = hismanager->GetRepeated("MTAS_3250", 1);
+		auto MTAS_32508 = hismanager->GetRepeated("MTAS_32508", 1);
+		auto MTAS_3215 = hismanager->GetRepeated("MTAS_3215", 6);
+		auto MTAS_3225 = hismanager->GetRepeated("MTAS_3225", 6);
+		auto MTAS_3235 = hismanager->GetRepeated("MTAS_3235", 6);
+		auto MTAS_3245 = hismanager->GetRepeated("MTAS_3245", 6);
+		auto MTAS_3252 = hismanager->GetRepeated("MTAS_3252", 1);
+		auto MTAS_32528 = hismanager->GetRepeated("MTAS_32528", 1);
+		auto MTAS_3253 = hismanager->GetRepeated("MTAS_3253", 1);
+		auto MTAS_32538 = hismanager->GetRepeated("MTAS_32538", 1);
+		auto MTAS_3254 = hismanager->GetRepeated("MTAS_3254", 1);
+		auto MTAS_32548 = hismanager->GetRepeated("MTAS_32548", 1);
+		auto MTAS_3255 = hismanager->GetRepeated("MTAS_3255", 1);
+		auto MTAS_32558 = hismanager->GetRepeated("MTAS_32558", 1);
 		for (int ii = 0; ii < 6; ++ii) {
-			std::string id = std::to_string(ii);
+			hismanager->RepeatedFill(MTAS_326X_F[ii], this->Position[ii], this->RawCenter[2 * ii]);
 
-			std::string name = "MTAS_326" + id + "_F";
-			hismanager->Fill(name, this->Position[ii], this->RawCenter[2 * ii]);
+			hismanager->RepeatedFill(MTAS_326X_B[ii], this->Position[ii], this->RawCenter[2 * ii + 1]);
 
-			name = "MTAS_326" + id + "_B";
-			hismanager->Fill(name, this->Position[ii], this->RawCenter[2 * ii + 1]);
+			hismanager->RepeatedFill(MTAS_326X[ii], this->Position[ii], (this->RawCenter[2 * ii] + this->RawCenter[2 * ii + 1]) / 2.0);
 
-			name = "MTAS_326" + id;
-			hismanager->Fill(name, this->Position[ii], (this->RawCenter[2 * ii] + this->RawCenter[2 * ii + 1]) / 2.0);
+			MTAS_3215->Fill(ii, this->CrystalEnergy[ii]);
+			MTAS_3225->Fill(ii, this->CrystalEnergy[ii + 6]);
+			MTAS_3235->Fill(ii, this->CrystalEnergy[ii + 12]);
+			MTAS_3245->Fill(ii, this->CrystalEnergy[ii + 18]);
 
-			MTAS_3215->Fill(this->CrystalEnergy[ii]);
-			MTAS_3225->Fill(this->CrystalEnergy[ii + 6]);
-			MTAS_3235->Fill(this->CrystalEnergy[ii + 12]);
-			MTAS_3245->Fill(this->CrystalEnergy[ii + 18]);
+			MTAS_3250->Fill(0, this->TotalEnergy[0], this->CrystalEnergy[ii + 6]);
+			MTAS_3250->Fill(0, this->TotalEnergy[0], this->CrystalEnergy[ii + 12]);
+			MTAS_3250->Fill(0, this->TotalEnergy[0], this->CrystalEnergy[ii + 18]);
 
-			MTAS_3250->Fill(this->TotalEnergy[0], this->CrystalEnergy[ii + 6]);
-			MTAS_3250->Fill(this->TotalEnergy[0], this->CrystalEnergy[ii + 12]);
-			MTAS_3250->Fill(this->TotalEnergy[0], this->CrystalEnergy[ii + 18]);
+			MTAS_3252->Fill(0, this->TotalEnergy[0], this->CrystalEnergy[ii]);
+			MTAS_3253->Fill(0, this->TotalEnergy[1], this->CrystalEnergy[ii]);
 
-			MTAS_3252->Fill(this->TotalEnergy[0], this->CrystalEnergy[ii]);
-			MTAS_3253->Fill(this->TotalEnergy[1], this->CrystalEnergy[ii]);
+			MTAS_32508->Fill(0, this->TotalEnergy[0], this->CrystalEnergy[ii + 6]);
+			MTAS_32508->Fill(0, this->TotalEnergy[0], this->CrystalEnergy[ii + 12]);
+			MTAS_32508->Fill(0, this->TotalEnergy[0], this->CrystalEnergy[ii + 18]);
 
-			MTAS_32508->Fill(this->TotalEnergy[0], this->CrystalEnergy[ii + 6]);
-			MTAS_32508->Fill(this->TotalEnergy[0], this->CrystalEnergy[ii + 12]);
-			MTAS_32508->Fill(this->TotalEnergy[0], this->CrystalEnergy[ii + 18]);
-
-			MTAS_32528->Fill(this->TotalEnergy[0], this->CrystalEnergy[ii]);
-			MTAS_32538->Fill(this->TotalEnergy[1], this->CrystalEnergy[ii]);
+			MTAS_32528->Fill(0, this->TotalEnergy[0], this->CrystalEnergy[ii]);
+			MTAS_32538->Fill(0, this->TotalEnergy[1], this->CrystalEnergy[ii]);
 
 			if ((not this->MiddleFire) and (not this->OuterFire)) {
-				MTAS_3255->Fill(this->TotalEnergy[0], this->CrystalEnergy[ii]);
-				MTAS_32558->Fill(this->TotalEnergy[0], this->CrystalEnergy[ii]);
+				MTAS_3255->Fill(0, this->TotalEnergy[0], this->CrystalEnergy[ii]);
+				MTAS_32558->Fill(0, this->TotalEnergy[0], this->CrystalEnergy[ii]);
 				if (not this->InnerFire) {
-					MTAS_3254->Fill(this->TotalEnergy[0], this->CrystalEnergy[ii]);
-					MTAS_32548->Fill(this->TotalEnergy[0], this->CrystalEnergy[ii]);
+					MTAS_3254->Fill(0, this->TotalEnergy[0], this->CrystalEnergy[ii]);
+					MTAS_32548->Fill(0, this->TotalEnergy[0], this->CrystalEnergy[ii]);
 				}
 			}
 		}
@@ -1074,76 +1098,82 @@ void MtasProcessor::DeclarePlots(PLOTS::PlotRegistry* hismanager) {
 		this->MTAS_2603->AddBin(6, hx.xcoords, hx.ycoords);
 	}
 
-	hismanager->RegisterPlot<TH2F>("MTAS_6200", "Mtas Internal TDiff; PMT (arb.); TDiff (ns)", this->h2dsettings.at(6200));
-	hismanager->RegisterPlot<TH2F>("MTAS_6201", "Mtas Hit Multiplicity; PMT (arb.); Multiplicity (arb.)", this->h2dsettings.at(6201));
-	hismanager->RegisterPlot<TH2F>("MTAS_6202", "Mtas Segment TDiff (F-B) #beta-gated; Segment (arb.); TDiff (ns)", this->h2dsettings.at(6202));
+	// all hit maps get the same hexagons in the same order, so they share the bin numbers
+	this->HexagonBins.clear();
+	for (const auto& hx : this->HexagonShapes) {
+		this->HexagonBins.push_back(this->MTAS_2500->FindBin(hx.center.first, hx.center.second));
+	}
+
+	hismanager->RegisterPlot<TH2D>("MTAS_6200", "Mtas Internal TDiff; PMT (arb.); TDiff (ns)", this->h2dsettings.at(6200));
+	hismanager->RegisterPlot<TH2D>("MTAS_6201", "Mtas Hit Multiplicity; PMT (arb.); Multiplicity (arb.)", this->h2dsettings.at(6201));
+	hismanager->RegisterPlot<TH2D>("MTAS_6202", "Mtas Segment TDiff (F-B) #beta-gated; Segment (arb.); TDiff (ns)", this->h2dsettings.at(6202));
 
 	// MTAS diagnostic plots, always want these no matter what
-	hismanager->RegisterPlot<TH1F>("MTAS_3270", "Mtas Total Scalar Rate (s); Time (s)", this->h1dsettings.at(3270));
-	hismanager->RegisterPlot<TH1F>("MTAS_3271", "Mtas Total Scalar Rate (min); Time (min)", this->h1dsettings.at(3271));
-	hismanager->RegisterPlot<TH1F>("MTAS_3272", "Mtas Total Scalar Rate (hr); Time (hr)", this->h1dsettings.at(3272));
+	hismanager->RegisterPlot<TH1D>("MTAS_3270", "Mtas Total Scalar Rate (s); Time (s)", this->h1dsettings.at(3270));
+	hismanager->RegisterPlot<TH1D>("MTAS_3271", "Mtas Total Scalar Rate (min); Time (min)", this->h1dsettings.at(3271));
+	hismanager->RegisterPlot<TH1D>("MTAS_3272", "Mtas Total Scalar Rate (hr); Time (hr)", this->h1dsettings.at(3272));
 
-	hismanager->RegisterPlot<TH1F>("MTAS_3200", "Mtas Total; Energy (keV)", this->h1dsettings.at(3200));
-	hismanager->RegisterPlot<TH2F>("MTAS_3201", "Sum F+B; Energy (keV); F+B Pair (arb.)", this->h2dsettings.at(3201));
-	hismanager->RegisterPlot<TH2F>("MTAS_3202", "Raw Individual PMT; Channel (arb.); PMT Number (arb.)", this->h2dsettings.at(3202));
-	hismanager->RegisterPlot<TH2F>("MTAS_3203", "Cal Individual PMT; Energy (keV); PMT Number (arb.)", this->h2dsettings.at(3203));
+	hismanager->RegisterPlot<TH1D>("MTAS_3200", "Mtas Total; Energy (keV)", this->h1dsettings.at(3200));
+	hismanager->RegisterPlot<TH2D>("MTAS_3201", "Sum F+B; Energy (keV); F+B Pair (arb.)", this->h2dsettings.at(3201));
+	hismanager->RegisterPlot<TH2D>("MTAS_3202", "Raw Individual PMT; Channel (arb.); PMT Number (arb.)", this->h2dsettings.at(3202));
+	hismanager->RegisterPlot<TH2D>("MTAS_3203", "Cal Individual PMT; Energy (keV); PMT Number (arb.)", this->h2dsettings.at(3203));
 
-	hismanager->RegisterPlot<TH1F>("MTAS_3210", "Mtas Center Sum; Energy (keV)", this->h1dsettings.at(3210));
-	hismanager->RegisterPlot<TH1F>("MTAS_3215", "Mtas Center Stack; Energy (keV)", this->h1dsettings.at(3215));
+	hismanager->RegisterPlot<TH1D>("MTAS_3210", "Mtas Center Sum; Energy (keV)", this->h1dsettings.at(3210));
+	hismanager->RegisterPlot<TH1D>("MTAS_3215", "Mtas Center Stack; Energy (keV)", this->h1dsettings.at(3215));
 
-	hismanager->RegisterPlot<TH1F>("MTAS_3220", "Mtas Inner Sum; Energy (keV)", this->h1dsettings.at(3220));
-	hismanager->RegisterPlot<TH1F>("MTAS_3225", "Mtas Inner Stack; Energy (keV)", this->h1dsettings.at(3225));
+	hismanager->RegisterPlot<TH1D>("MTAS_3220", "Mtas Inner Sum; Energy (keV)", this->h1dsettings.at(3220));
+	hismanager->RegisterPlot<TH1D>("MTAS_3225", "Mtas Inner Stack; Energy (keV)", this->h1dsettings.at(3225));
 
-	hismanager->RegisterPlot<TH1F>("MTAS_3230", "Mtas Middle Sum; Energy (keV)", this->h1dsettings.at(3230));
-	hismanager->RegisterPlot<TH1F>("MTAS_3235", "Mtas Middle Stack; Energy (keV)", this->h1dsettings.at(3235));
+	hismanager->RegisterPlot<TH1D>("MTAS_3230", "Mtas Middle Sum; Energy (keV)", this->h1dsettings.at(3230));
+	hismanager->RegisterPlot<TH1D>("MTAS_3235", "Mtas Middle Stack; Energy (keV)", this->h1dsettings.at(3235));
 
-	hismanager->RegisterPlot<TH1F>("MTAS_3240", "Mtas Outer Sum; Energy (keV)", this->h1dsettings.at(3240));
-	hismanager->RegisterPlot<TH1F>("MTAS_3245", "Mtas Outer Stack; Energy (keV)", this->h1dsettings.at(3245));
+	hismanager->RegisterPlot<TH1D>("MTAS_3240", "Mtas Outer Sum; Energy (keV)", this->h1dsettings.at(3240));
+	hismanager->RegisterPlot<TH1D>("MTAS_3245", "Mtas Outer Stack; Energy (keV)", this->h1dsettings.at(3245));
 
-	hismanager->RegisterPlot<TH2F>("MTAS_3250", "I,M,O vs Mtas Total; Energy (keV); Energy (keV)", this->h2dsettings.at(3250));
-	hismanager->RegisterPlot<TH2F>("MTAS_3251", "C vs Mtas Total; Energy (keV); Energy (keV)", this->h2dsettings.at(3251));
-	hismanager->RegisterPlot<TH2F>("MTAS_3252", "C Segment vs Mtas Total; Energy (keV); Energy (keV)", this->h2dsettings.at(3252));
-	hismanager->RegisterPlot<TH2F>("MTAS_3253", "C Segment vs C; Energy (keV); Energy (keV)", this->h2dsettings.at(3253));
-	hismanager->RegisterPlot<TH2F>("MTAS_3254", "C Segment vs Mtas Total (veto any I,M,O) ; Energy (keV); Energy (keV)", this->h2dsettings.at(3254));
-	hismanager->RegisterPlot<TH2F>("MTAS_3255", "C Segment vs Mtas Total (veto any M,O) ; Energy (keV); Energy (keV)", this->h2dsettings.at(3255));
-	hismanager->RegisterPlot<TH2F>("MTAS_3256", "C vs Mtas Total (veto any I,M,O) ; Energy (keV); Energy (keV)", this->h2dsettings.at(3256));
-	hismanager->RegisterPlot<TH2F>("MTAS_3257", "C vs Mtas Total (veto any M,O) ; Energy (keV); Energy (keV)", this->h2dsettings.at(3257));
+	hismanager->RegisterPlot<TH2D>("MTAS_3250", "I,M,O vs Mtas Total; Energy (keV); Energy (keV)", this->h2dsettings.at(3250));
+	hismanager->RegisterPlot<TH2D>("MTAS_3251", "C vs Mtas Total; Energy (keV); Energy (keV)", this->h2dsettings.at(3251));
+	hismanager->RegisterPlot<TH2D>("MTAS_3252", "C Segment vs Mtas Total; Energy (keV); Energy (keV)", this->h2dsettings.at(3252));
+	hismanager->RegisterPlot<TH2D>("MTAS_3253", "C Segment vs C; Energy (keV); Energy (keV)", this->h2dsettings.at(3253));
+	hismanager->RegisterPlot<TH2D>("MTAS_3254", "C Segment vs Mtas Total (veto any I,M,O) ; Energy (keV); Energy (keV)", this->h2dsettings.at(3254));
+	hismanager->RegisterPlot<TH2D>("MTAS_3255", "C Segment vs Mtas Total (veto any M,O) ; Energy (keV); Energy (keV)", this->h2dsettings.at(3255));
+	hismanager->RegisterPlot<TH2D>("MTAS_3256", "C vs Mtas Total (veto any I,M,O) ; Energy (keV); Energy (keV)", this->h2dsettings.at(3256));
+	hismanager->RegisterPlot<TH2D>("MTAS_3257", "C vs Mtas Total (veto any M,O) ; Energy (keV); Energy (keV)", this->h2dsettings.at(3257));
 
-	hismanager->RegisterPlot<TH2F>("MTAS_32508", "I,M,O vs Mtas Total; Energy (8 keV/bin); Energy (8 keV/bin)", this->h2dsettings.at(32508));
-	hismanager->RegisterPlot<TH2F>("MTAS_32518", "C vs Mtas Total; Energy (8 keV/bin); Energy (8 keV/bin)", this->h2dsettings.at(32518));
-	hismanager->RegisterPlot<TH2F>("MTAS_32528", "C Segment vs Mtas Total; Energy (8 keV/bin); Energy (8 keV/bin)", this->h2dsettings.at(32528));
-	hismanager->RegisterPlot<TH2F>("MTAS_32538", "C Segment vs C; Energy (8 keV/bin); Energy (8 keV/bin)", this->h2dsettings.at(32538));
-	hismanager->RegisterPlot<TH2F>("MTAS_32548", "C Segment vs Mtas Total (veto any I,M,O) ; Energy (8 keV/bin); Energy (8 keV/bin)", this->h2dsettings.at(32548));
-	hismanager->RegisterPlot<TH2F>("MTAS_32558", "C Segment vs Mtas Total (veto any M,O) ; Energy (8 keV/bin); Energy (8 keV/bin)", this->h2dsettings.at(32558));
-	hismanager->RegisterPlot<TH2F>("MTAS_32568", "C Segment vs Mtas Total (veto any I,M,O) ; Energy (8 keV/bin); Energy (8 keV/bin)", this->h2dsettings.at(32568));
-	hismanager->RegisterPlot<TH2F>("MTAS_32578", "C Segment vs Mtas Total (veto any M,O) ; Energy (8 keV/bin); Energy (8 keV/bin)", this->h2dsettings.at(32578));
+	hismanager->RegisterPlot<TH2D>("MTAS_32508", "I,M,O vs Mtas Total; Energy (8 keV/bin); Energy (8 keV/bin)", this->h2dsettings.at(32508));
+	hismanager->RegisterPlot<TH2D>("MTAS_32518", "C vs Mtas Total; Energy (8 keV/bin); Energy (8 keV/bin)", this->h2dsettings.at(32518));
+	hismanager->RegisterPlot<TH2D>("MTAS_32528", "C Segment vs Mtas Total; Energy (8 keV/bin); Energy (8 keV/bin)", this->h2dsettings.at(32528));
+	hismanager->RegisterPlot<TH2D>("MTAS_32538", "C Segment vs C; Energy (8 keV/bin); Energy (8 keV/bin)", this->h2dsettings.at(32538));
+	hismanager->RegisterPlot<TH2D>("MTAS_32548", "C Segment vs Mtas Total (veto any I,M,O) ; Energy (8 keV/bin); Energy (8 keV/bin)", this->h2dsettings.at(32548));
+	hismanager->RegisterPlot<TH2D>("MTAS_32558", "C Segment vs Mtas Total (veto any M,O) ; Energy (8 keV/bin); Energy (8 keV/bin)", this->h2dsettings.at(32558));
+	hismanager->RegisterPlot<TH2D>("MTAS_32568", "C Segment vs Mtas Total (veto any I,M,O) ; Energy (8 keV/bin); Energy (8 keV/bin)", this->h2dsettings.at(32568));
+	hismanager->RegisterPlot<TH2D>("MTAS_32578", "C Segment vs Mtas Total (veto any M,O) ; Energy (8 keV/bin); Energy (8 keV/bin)", this->h2dsettings.at(32578));
 
 	// center position correction plots
 	for (size_t ii = 0; ii < 6; ++ii) {
 		std::string name = "MTAS_326" + std::to_string(ii) + "_F";
 		std::string title = "C" + std::to_string(ii + 1) + "F vs Center Position; Position (arb.); Energy (channel)";
-		hismanager->RegisterPlot<TH2F>(name, title, this->h2dsettings.at(3260));
+		hismanager->RegisterPlot<TH2D>(name, title, this->h2dsettings.at(3260));
 
 		name = "MTAS_326" + std::to_string(ii) + "_B";
 		title = "C" + std::to_string(ii + 1) + "B vs Center Position; Position (arb.); Energy (channel)";
-		hismanager->RegisterPlot<TH2F>(name, title, this->h2dsettings.at(3260));
+		hismanager->RegisterPlot<TH2D>(name, title, this->h2dsettings.at(3260));
 
 		name = "MTAS_326" + std::to_string(ii);
 		title = "C" + std::to_string(ii + 1) + " vs Center Position Sum; Position (arb.); Energy (channel)";
-		hismanager->RegisterPlot<TH2F>(name, title, this->h2dsettings.at(3260));
+		hismanager->RegisterPlot<TH2D>(name, title, this->h2dsettings.at(3260));
 	}
 
 	if (this->gammagammaplots) {
-		hismanager->RegisterPlot<TH2F>("MTAS_5200", "I,M,O, Gamma-Gamma Matrix; Energy (keV); Energy (keV)", this->h2dsettings.at(5200));
-		hismanager->RegisterPlot<TH2F>("MTAS_5201", "C Gamma-Gamma Matrix; Energy (keV); Energy (keV)", this->h2dsettings.at(5201));
-		hismanager->RegisterPlot<TH2F>("MTAS_5202", "C,I,M,O, Gamma-Gamma Matrix; Energy (keV); Energy (keV)", this->h2dsettings.at(5202));
-		hismanager->RegisterPlot<TH2F>("MTAS_52008", "I,M,O, Gamma-Gamma Matrix; Energy (keV); Energy (keV)", this->h2dsettings.at(52008));
-		hismanager->RegisterPlot<TH2F>("MTAS_52018", "C Gamma-Gamma Matrix; Energy (keV); Energy (keV)", this->h2dsettings.at(52018));
-		hismanager->RegisterPlot<TH2F>("MTAS_52028", "C,I,M,O, Gamma-Gamma Matrix; Energy (keV); Energy (keV)", this->h2dsettings.at(52028));
+		hismanager->RegisterPlot<TH2D>("MTAS_5200", "I,M,O, Gamma-Gamma Matrix; Energy (keV); Energy (keV)", this->h2dsettings.at(5200));
+		hismanager->RegisterPlot<TH2D>("MTAS_5201", "C Gamma-Gamma Matrix; Energy (keV); Energy (keV)", this->h2dsettings.at(5201));
+		hismanager->RegisterPlot<TH2D>("MTAS_5202", "C,I,M,O, Gamma-Gamma Matrix; Energy (keV); Energy (keV)", this->h2dsettings.at(5202));
+		hismanager->RegisterPlot<TH2D>("MTAS_52008", "I,M,O, Gamma-Gamma Matrix; Energy (keV); Energy (keV)", this->h2dsettings.at(52008));
+		hismanager->RegisterPlot<TH2D>("MTAS_52018", "C Gamma-Gamma Matrix; Energy (keV); Energy (keV)", this->h2dsettings.at(52018));
+		hismanager->RegisterPlot<TH2D>("MTAS_52028", "C,I,M,O, Gamma-Gamma Matrix; Energy (keV); Energy (keV)", this->h2dsettings.at(52028));
 	}
 
 	if (this->UseOldCenter) {
-		hismanager->RegisterPlot<TH2F>("MTAS_5520", "Num Center PMT Fire vs Center Sum Before Zero; Energy (keV); count (arb.)", this->h2dsettings.at(5520));
+		hismanager->RegisterPlot<TH2D>("MTAS_5520", "Num Center PMT Fire vs Center Sum Before Zero; Energy (keV); count (arb.)", this->h2dsettings.at(5520));
 	}
 
 	// declare the beta gated and not-beta histograms, but we don't fill them until parent processor has told which we are
@@ -1157,265 +1187,265 @@ void MtasProcessor::DeclarePlots(PLOTS::PlotRegistry* hismanager) {
 }
 
 void MtasProcessor::DeclareNoLogicPlots(PLOTS::PlotRegistry* hismanager) {
-	hismanager->RegisterPlot<TH2F>("MTAS_4200", "Run Time (s) vs Mtas Total; Energy (keV); Run Time (s)", this->h2dsettings.at(4200));
-	hismanager->RegisterPlot<TH2F>("MTAS_4201", "Run Time (min) vs Mtas Total; Energy (keV); Run Time (min)", this->h2dsettings.at(4201));
-	hismanager->RegisterPlot<TH2F>("MTAS_4202", "Run Time (hr) vs Mtas Total; Energy (keV); Run Time (hr)", this->h2dsettings.at(4202));
+	hismanager->RegisterPlot<TH2D>("MTAS_4200", "Run Time (s) vs Mtas Total; Energy (keV); Run Time (s)", this->h2dsettings.at(4200));
+	hismanager->RegisterPlot<TH2D>("MTAS_4201", "Run Time (min) vs Mtas Total; Energy (keV); Run Time (min)", this->h2dsettings.at(4201));
+	hismanager->RegisterPlot<TH2D>("MTAS_4202", "Run Time (hr) vs Mtas Total; Energy (keV); Run Time (hr)", this->h2dsettings.at(4202));
 
-	hismanager->RegisterPlot<TH2F>("MTAS_4210", "Run Time (s) vs Mtas Center Sum; Energy (keV); Run Time (s)", this->h2dsettings.at(4210));
-	hismanager->RegisterPlot<TH2F>("MTAS_4211", "Run Time (min) vs Mtas Center Sum; Energy (keV); Run Time (min)", this->h2dsettings.at(4211));
-	hismanager->RegisterPlot<TH2F>("MTAS_4212", "Run Time (hr) vs Mtas Center Sum; Energy (keV); Run Time (hr)", this->h2dsettings.at(4212));
+	hismanager->RegisterPlot<TH2D>("MTAS_4210", "Run Time (s) vs Mtas Center Sum; Energy (keV); Run Time (s)", this->h2dsettings.at(4210));
+	hismanager->RegisterPlot<TH2D>("MTAS_4211", "Run Time (min) vs Mtas Center Sum; Energy (keV); Run Time (min)", this->h2dsettings.at(4211));
+	hismanager->RegisterPlot<TH2D>("MTAS_4212", "Run Time (hr) vs Mtas Center Sum; Energy (keV); Run Time (hr)", this->h2dsettings.at(4212));
 
-	hismanager->RegisterPlot<TH2F>("MTAS_4215", "Run Time (s) vs Mtas Center Stack; Energy (keV); Run Time (s)", this->h2dsettings.at(4215));
-	hismanager->RegisterPlot<TH2F>("MTAS_4216", "Run Time (min) vs Mtas Center Stack; Energy (keV); Run Time (min)", this->h2dsettings.at(4216));
-	hismanager->RegisterPlot<TH2F>("MTAS_4217", "Run Time (hr) vs Mtas Center Stack; Energy (keV); Run Time (hr)", this->h2dsettings.at(4217));
+	hismanager->RegisterPlot<TH2D>("MTAS_4215", "Run Time (s) vs Mtas Center Stack; Energy (keV); Run Time (s)", this->h2dsettings.at(4215));
+	hismanager->RegisterPlot<TH2D>("MTAS_4216", "Run Time (min) vs Mtas Center Stack; Energy (keV); Run Time (min)", this->h2dsettings.at(4216));
+	hismanager->RegisterPlot<TH2D>("MTAS_4217", "Run Time (hr) vs Mtas Center Stack; Energy (keV); Run Time (hr)", this->h2dsettings.at(4217));
 
-	hismanager->RegisterPlot<TH2F>("MTAS_4220", "Run Time (s) vs Mtas Inner Sum; Energy (keV); Run Time (s)", this->h2dsettings.at(4220));
-	hismanager->RegisterPlot<TH2F>("MTAS_4221", "Run Time (min) vs Mtas Inner Sum; Energy (keV); Run Time (min)", this->h2dsettings.at(4221));
-	hismanager->RegisterPlot<TH2F>("MTAS_4222", "Run Time (hr) vs Mtas Inner Sum; Energy (keV); Run Time (hr)", this->h2dsettings.at(4222));
+	hismanager->RegisterPlot<TH2D>("MTAS_4220", "Run Time (s) vs Mtas Inner Sum; Energy (keV); Run Time (s)", this->h2dsettings.at(4220));
+	hismanager->RegisterPlot<TH2D>("MTAS_4221", "Run Time (min) vs Mtas Inner Sum; Energy (keV); Run Time (min)", this->h2dsettings.at(4221));
+	hismanager->RegisterPlot<TH2D>("MTAS_4222", "Run Time (hr) vs Mtas Inner Sum; Energy (keV); Run Time (hr)", this->h2dsettings.at(4222));
 
-	hismanager->RegisterPlot<TH2F>("MTAS_4230", "Run Time (s) vs Mtas Middle Sum; Energy (keV); Run Time (s)", this->h2dsettings.at(4230));
-	hismanager->RegisterPlot<TH2F>("MTAS_4231", "Run Time (min) vs Mtas Middle Sum; Energy (keV); Run Time (min)", this->h2dsettings.at(4231));
-	hismanager->RegisterPlot<TH2F>("MTAS_4232", "Run Time (hr) vs Mtas Middle Sum; Energy (keV); Run Time (hr)", this->h2dsettings.at(4232));
+	hismanager->RegisterPlot<TH2D>("MTAS_4230", "Run Time (s) vs Mtas Middle Sum; Energy (keV); Run Time (s)", this->h2dsettings.at(4230));
+	hismanager->RegisterPlot<TH2D>("MTAS_4231", "Run Time (min) vs Mtas Middle Sum; Energy (keV); Run Time (min)", this->h2dsettings.at(4231));
+	hismanager->RegisterPlot<TH2D>("MTAS_4232", "Run Time (hr) vs Mtas Middle Sum; Energy (keV); Run Time (hr)", this->h2dsettings.at(4232));
 
-	hismanager->RegisterPlot<TH2F>("MTAS_4240", "Run Time (s) vs Mtas Outer Sum; Energy (keV); Run Time (s)", this->h2dsettings.at(4240));
-	hismanager->RegisterPlot<TH2F>("MTAS_4241", "Run Time (min) vs Mtas Outer Sum; Energy (keV); Run Time (min)", this->h2dsettings.at(4241));
-	hismanager->RegisterPlot<TH2F>("MTAS_4242", "Run Time (hr) vs Mtas Outer Sum; Energy (keV); Run Time (hr)", this->h2dsettings.at(4242));
+	hismanager->RegisterPlot<TH2D>("MTAS_4240", "Run Time (s) vs Mtas Outer Sum; Energy (keV); Run Time (s)", this->h2dsettings.at(4240));
+	hismanager->RegisterPlot<TH2D>("MTAS_4241", "Run Time (min) vs Mtas Outer Sum; Energy (keV); Run Time (min)", this->h2dsettings.at(4241));
+	hismanager->RegisterPlot<TH2D>("MTAS_4242", "Run Time (hr) vs Mtas Outer Sum; Energy (keV); Run Time (hr)", this->h2dsettings.at(4242));
 
-	hismanager->RegisterPlot<TH2F>("MTAS_42008", "Run Time (s) vs Mtas Total; Energy (8 keV/bin); Run Time (s)", this->h2dsettings.at(42008));
-	hismanager->RegisterPlot<TH2F>("MTAS_42018", "Run Time (min) vs Mtas Total; Energy (8 keV/bin); Run Time (min)", this->h2dsettings.at(42018));
-	hismanager->RegisterPlot<TH2F>("MTAS_42028", "Run Time (hr) vs Mtas Total; Energy (8 keV/bin); Run Time (hr)", this->h2dsettings.at(42028));
+	hismanager->RegisterPlot<TH2D>("MTAS_42008", "Run Time (s) vs Mtas Total; Energy (8 keV/bin); Run Time (s)", this->h2dsettings.at(42008));
+	hismanager->RegisterPlot<TH2D>("MTAS_42018", "Run Time (min) vs Mtas Total; Energy (8 keV/bin); Run Time (min)", this->h2dsettings.at(42018));
+	hismanager->RegisterPlot<TH2D>("MTAS_42028", "Run Time (hr) vs Mtas Total; Energy (8 keV/bin); Run Time (hr)", this->h2dsettings.at(42028));
 
 	this->DeclareNoLogicBetaPlots(hismanager);
 	this->DeclareNoLogicAntiBetaPlots(hismanager);
 }
 
 void MtasProcessor::DeclareNoLogicBetaPlots(PLOTS::PlotRegistry* hismanager) {
-	hismanager->RegisterPlot<TH2F>("MTAS_4300", "Run Time (s) vs Mtas Total #beta-gated; Energy (keV); Run Time (s)", this->h2dsettings.at(4300));
-	hismanager->RegisterPlot<TH2F>("MTAS_4301", "Run Time (min) vs Mtas Total #beta-gated; Energy (keV); Run Time (min)", this->h2dsettings.at(4301));
-	hismanager->RegisterPlot<TH2F>("MTAS_4302", "Run Time (hr) vs Mtas Total #beta-gated; Energy (keV); Run Time (hr)", this->h2dsettings.at(4302));
+	hismanager->RegisterPlot<TH2D>("MTAS_4300", "Run Time (s) vs Mtas Total #beta-gated; Energy (keV); Run Time (s)", this->h2dsettings.at(4300));
+	hismanager->RegisterPlot<TH2D>("MTAS_4301", "Run Time (min) vs Mtas Total #beta-gated; Energy (keV); Run Time (min)", this->h2dsettings.at(4301));
+	hismanager->RegisterPlot<TH2D>("MTAS_4302", "Run Time (hr) vs Mtas Total #beta-gated; Energy (keV); Run Time (hr)", this->h2dsettings.at(4302));
 
-	hismanager->RegisterPlot<TH2F>("MTAS_4310", "Run Time (s) vs Mtas Center Sum #beta-gated; Energy (keV); Run Time (s)", this->h2dsettings.at(4310));
-	hismanager->RegisterPlot<TH2F>("MTAS_4311", "Run Time (min) vs Mtas Center Sum #beta-gated; Energy (keV); Run Time (min)", this->h2dsettings.at(4311));
-	hismanager->RegisterPlot<TH2F>("MTAS_4312", "Run Time (hr) vs Mtas Center Sum #beta-gated; Energy (keV); Run Time (hr)", this->h2dsettings.at(4312));
+	hismanager->RegisterPlot<TH2D>("MTAS_4310", "Run Time (s) vs Mtas Center Sum #beta-gated; Energy (keV); Run Time (s)", this->h2dsettings.at(4310));
+	hismanager->RegisterPlot<TH2D>("MTAS_4311", "Run Time (min) vs Mtas Center Sum #beta-gated; Energy (keV); Run Time (min)", this->h2dsettings.at(4311));
+	hismanager->RegisterPlot<TH2D>("MTAS_4312", "Run Time (hr) vs Mtas Center Sum #beta-gated; Energy (keV); Run Time (hr)", this->h2dsettings.at(4312));
 
-	hismanager->RegisterPlot<TH2F>("MTAS_4315", "Run Time (s) vs Mtas Center Stack #beta-gated; Energy (keV); Run Time (s)", this->h2dsettings.at(4315));
-	hismanager->RegisterPlot<TH2F>("MTAS_4316", "Run Time (min) vs Mtas Center Stack #beta-gated; Energy (keV); Run Time (min)", this->h2dsettings.at(4316));
-	hismanager->RegisterPlot<TH2F>("MTAS_4317", "Run Time (hr) vs Mtas Center Stack #beta-gated; Energy (keV); Run Time (hr)", this->h2dsettings.at(4317));
+	hismanager->RegisterPlot<TH2D>("MTAS_4315", "Run Time (s) vs Mtas Center Stack #beta-gated; Energy (keV); Run Time (s)", this->h2dsettings.at(4315));
+	hismanager->RegisterPlot<TH2D>("MTAS_4316", "Run Time (min) vs Mtas Center Stack #beta-gated; Energy (keV); Run Time (min)", this->h2dsettings.at(4316));
+	hismanager->RegisterPlot<TH2D>("MTAS_4317", "Run Time (hr) vs Mtas Center Stack #beta-gated; Energy (keV); Run Time (hr)", this->h2dsettings.at(4317));
 
-	hismanager->RegisterPlot<TH2F>("MTAS_4320", "Run Time (s) vs Mtas Inner Sum #beta-gated; Energy (keV); Run Time (s)", this->h2dsettings.at(4320));
-	hismanager->RegisterPlot<TH2F>("MTAS_4321", "Run Time (min) vs Mtas Inner Sum #beta-gated; Energy (keV); Run Time (min)", this->h2dsettings.at(4321));
-	hismanager->RegisterPlot<TH2F>("MTAS_4322", "Run Time (hr) vs Mtas Inner Sum #beta-gated; Energy (keV); Run Time (hr)", this->h2dsettings.at(4322));
+	hismanager->RegisterPlot<TH2D>("MTAS_4320", "Run Time (s) vs Mtas Inner Sum #beta-gated; Energy (keV); Run Time (s)", this->h2dsettings.at(4320));
+	hismanager->RegisterPlot<TH2D>("MTAS_4321", "Run Time (min) vs Mtas Inner Sum #beta-gated; Energy (keV); Run Time (min)", this->h2dsettings.at(4321));
+	hismanager->RegisterPlot<TH2D>("MTAS_4322", "Run Time (hr) vs Mtas Inner Sum #beta-gated; Energy (keV); Run Time (hr)", this->h2dsettings.at(4322));
 
-	hismanager->RegisterPlot<TH2F>("MTAS_4330", "Run Time (s) vs Mtas Middle Sum #beta-gated; Energy (keV); Run Time (s)", this->h2dsettings.at(4330));
-	hismanager->RegisterPlot<TH2F>("MTAS_4331", "Run Time (min) vs Mtas Middle Sum #beta-gated; Energy (keV); Run Time (min)", this->h2dsettings.at(4331));
-	hismanager->RegisterPlot<TH2F>("MTAS_4332", "Run Time (hr) vs Mtas Middle Sum #beta-gated; Energy (keV); Run Time (hr)", this->h2dsettings.at(4332));
+	hismanager->RegisterPlot<TH2D>("MTAS_4330", "Run Time (s) vs Mtas Middle Sum #beta-gated; Energy (keV); Run Time (s)", this->h2dsettings.at(4330));
+	hismanager->RegisterPlot<TH2D>("MTAS_4331", "Run Time (min) vs Mtas Middle Sum #beta-gated; Energy (keV); Run Time (min)", this->h2dsettings.at(4331));
+	hismanager->RegisterPlot<TH2D>("MTAS_4332", "Run Time (hr) vs Mtas Middle Sum #beta-gated; Energy (keV); Run Time (hr)", this->h2dsettings.at(4332));
 
-	hismanager->RegisterPlot<TH2F>("MTAS_4340", "Run Time (s) vs Mtas Outer Sum #beta-gated; Energy (keV); Run Time (s)", this->h2dsettings.at(4340));
-	hismanager->RegisterPlot<TH2F>("MTAS_4341", "Run Time (min) vs Mtas Outer Sum #beta-gated; Energy (keV); Run Time (min)", this->h2dsettings.at(4341));
-	hismanager->RegisterPlot<TH2F>("MTAS_4342", "Run Time (hr) vs Mtas Outer Sum #beta-gated; Energy (keV); Run Time (hr)", this->h2dsettings.at(4342));
+	hismanager->RegisterPlot<TH2D>("MTAS_4340", "Run Time (s) vs Mtas Outer Sum #beta-gated; Energy (keV); Run Time (s)", this->h2dsettings.at(4340));
+	hismanager->RegisterPlot<TH2D>("MTAS_4341", "Run Time (min) vs Mtas Outer Sum #beta-gated; Energy (keV); Run Time (min)", this->h2dsettings.at(4341));
+	hismanager->RegisterPlot<TH2D>("MTAS_4342", "Run Time (hr) vs Mtas Outer Sum #beta-gated; Energy (keV); Run Time (hr)", this->h2dsettings.at(4342));
 
-	hismanager->RegisterPlot<TH2F>("MTAS_43008", "Run Time (s) vs Mtas Total #beta-gated; Energy (8 keV/bin); Run Time (s)", this->h2dsettings.at(43008));
-	hismanager->RegisterPlot<TH2F>("MTAS_43018", "Run Time (min) vs Mtas Total #beta-gated; Energy (8 keV/bin); Run Time (min)", this->h2dsettings.at(43018));
-	hismanager->RegisterPlot<TH2F>("MTAS_43028", "Run Time (hr) vs Mtas Total #beta-gated; Energy (8 keV/bin); Run Time (hr)", this->h2dsettings.at(43028));
+	hismanager->RegisterPlot<TH2D>("MTAS_43008", "Run Time (s) vs Mtas Total #beta-gated; Energy (8 keV/bin); Run Time (s)", this->h2dsettings.at(43008));
+	hismanager->RegisterPlot<TH2D>("MTAS_43018", "Run Time (min) vs Mtas Total #beta-gated; Energy (8 keV/bin); Run Time (min)", this->h2dsettings.at(43018));
+	hismanager->RegisterPlot<TH2D>("MTAS_43028", "Run Time (hr) vs Mtas Total #beta-gated; Energy (8 keV/bin); Run Time (hr)", this->h2dsettings.at(43028));
 }
 
 void MtasProcessor::DeclareNoLogicAntiBetaPlots(PLOTS::PlotRegistry* hismanager) {
-	hismanager->RegisterPlot<TH2F>("MTAS_4100", "Run Time (s) vs Mtas Total anti-#beta-gated; Energy (keV); Run Time (s)", this->h2dsettings.at(4100));
-	hismanager->RegisterPlot<TH2F>("MTAS_4101", "Run Time (min) vs Mtas Total anti-#beta-gated; Energy (keV); Run Time (min)", this->h2dsettings.at(4101));
-	hismanager->RegisterPlot<TH2F>("MTAS_4102", "Run Time (hr) vs Mtas Total anti-#beta-gated; Energy (keV); Run Time (hr)", this->h2dsettings.at(4102));
+	hismanager->RegisterPlot<TH2D>("MTAS_4100", "Run Time (s) vs Mtas Total anti-#beta-gated; Energy (keV); Run Time (s)", this->h2dsettings.at(4100));
+	hismanager->RegisterPlot<TH2D>("MTAS_4101", "Run Time (min) vs Mtas Total anti-#beta-gated; Energy (keV); Run Time (min)", this->h2dsettings.at(4101));
+	hismanager->RegisterPlot<TH2D>("MTAS_4102", "Run Time (hr) vs Mtas Total anti-#beta-gated; Energy (keV); Run Time (hr)", this->h2dsettings.at(4102));
 
-	hismanager->RegisterPlot<TH2F>("MTAS_4110", "Run Time (s) vs Mtas Center Sum anti-#beta-gated; Energy (keV); Run Time (s)", this->h2dsettings.at(4110));
-	hismanager->RegisterPlot<TH2F>("MTAS_4111", "Run Time (min) vs Mtas Center Sum anti-#beta-gated; Energy (keV); Run Time (min)", this->h2dsettings.at(4111));
-	hismanager->RegisterPlot<TH2F>("MTAS_4112", "Run Time (hr) vs Mtas Center Sum anti-#beta-gated; Energy (keV); Run Time (hr)", this->h2dsettings.at(4112));
+	hismanager->RegisterPlot<TH2D>("MTAS_4110", "Run Time (s) vs Mtas Center Sum anti-#beta-gated; Energy (keV); Run Time (s)", this->h2dsettings.at(4110));
+	hismanager->RegisterPlot<TH2D>("MTAS_4111", "Run Time (min) vs Mtas Center Sum anti-#beta-gated; Energy (keV); Run Time (min)", this->h2dsettings.at(4111));
+	hismanager->RegisterPlot<TH2D>("MTAS_4112", "Run Time (hr) vs Mtas Center Sum anti-#beta-gated; Energy (keV); Run Time (hr)", this->h2dsettings.at(4112));
 
-	hismanager->RegisterPlot<TH2F>("MTAS_4115", "Run Time (s) vs Mtas Center Stack anti-#beta-gated; Energy (keV); Run Time (s)", this->h2dsettings.at(4115));
-	hismanager->RegisterPlot<TH2F>("MTAS_4116", "Run Time (min) vs Mtas Center Stack anti-#beta-gated; Energy (keV); Run Time (min)", this->h2dsettings.at(4116));
-	hismanager->RegisterPlot<TH2F>("MTAS_4117", "Run Time (hr) vs Mtas Center Stack anti-#beta-gated; Energy (keV); Run Time (hr)", this->h2dsettings.at(4117));
+	hismanager->RegisterPlot<TH2D>("MTAS_4115", "Run Time (s) vs Mtas Center Stack anti-#beta-gated; Energy (keV); Run Time (s)", this->h2dsettings.at(4115));
+	hismanager->RegisterPlot<TH2D>("MTAS_4116", "Run Time (min) vs Mtas Center Stack anti-#beta-gated; Energy (keV); Run Time (min)", this->h2dsettings.at(4116));
+	hismanager->RegisterPlot<TH2D>("MTAS_4117", "Run Time (hr) vs Mtas Center Stack anti-#beta-gated; Energy (keV); Run Time (hr)", this->h2dsettings.at(4117));
 
-	hismanager->RegisterPlot<TH2F>("MTAS_4120", "Run Time (s) vs Mtas Inner Sum anti-#beta-gated; Energy (keV); Run Time (s)", this->h2dsettings.at(4120));
-	hismanager->RegisterPlot<TH2F>("MTAS_4121", "Run Time (min) vs Mtas Inner Sum anti-#beta-gated; Energy (keV); Run Time (min)", this->h2dsettings.at(4121));
-	hismanager->RegisterPlot<TH2F>("MTAS_4122", "Run Time (hr) vs Mtas Inner Sum anti-#beta-gated; Energy (keV); Run Time (hr)", this->h2dsettings.at(4122));
+	hismanager->RegisterPlot<TH2D>("MTAS_4120", "Run Time (s) vs Mtas Inner Sum anti-#beta-gated; Energy (keV); Run Time (s)", this->h2dsettings.at(4120));
+	hismanager->RegisterPlot<TH2D>("MTAS_4121", "Run Time (min) vs Mtas Inner Sum anti-#beta-gated; Energy (keV); Run Time (min)", this->h2dsettings.at(4121));
+	hismanager->RegisterPlot<TH2D>("MTAS_4122", "Run Time (hr) vs Mtas Inner Sum anti-#beta-gated; Energy (keV); Run Time (hr)", this->h2dsettings.at(4122));
 
-	hismanager->RegisterPlot<TH2F>("MTAS_4130", "Run Time (s) vs Mtas Middle Sum anti-#beta-gated; Energy (keV); Run Time (s)", this->h2dsettings.at(4130));
-	hismanager->RegisterPlot<TH2F>("MTAS_4131", "Run Time (min) vs Mtas Middle Sum anti-#beta-gated; Energy (keV); Run Time (min)", this->h2dsettings.at(4131));
-	hismanager->RegisterPlot<TH2F>("MTAS_4132", "Run Time (hr) vs Mtas Middle Sum anti-#beta-gated; Energy (keV); Run Time (hr)", this->h2dsettings.at(4132));
+	hismanager->RegisterPlot<TH2D>("MTAS_4130", "Run Time (s) vs Mtas Middle Sum anti-#beta-gated; Energy (keV); Run Time (s)", this->h2dsettings.at(4130));
+	hismanager->RegisterPlot<TH2D>("MTAS_4131", "Run Time (min) vs Mtas Middle Sum anti-#beta-gated; Energy (keV); Run Time (min)", this->h2dsettings.at(4131));
+	hismanager->RegisterPlot<TH2D>("MTAS_4132", "Run Time (hr) vs Mtas Middle Sum anti-#beta-gated; Energy (keV); Run Time (hr)", this->h2dsettings.at(4132));
 
-	hismanager->RegisterPlot<TH2F>("MTAS_4140", "Run Time (s) vs Mtas Outer Sum anti-#beta-gated; Energy (keV); Run Time (s)", this->h2dsettings.at(4140));
-	hismanager->RegisterPlot<TH2F>("MTAS_4141", "Run Time (min) vs Mtas Outer Sum anti-#beta-gated; Energy (keV); Run Time (min)", this->h2dsettings.at(4141));
-	hismanager->RegisterPlot<TH2F>("MTAS_4142", "Run Time (hr) vs Mtas Outer Sum anti-#beta-gated; Energy (keV); Run Time (hr)", this->h2dsettings.at(4142));
+	hismanager->RegisterPlot<TH2D>("MTAS_4140", "Run Time (s) vs Mtas Outer Sum anti-#beta-gated; Energy (keV); Run Time (s)", this->h2dsettings.at(4140));
+	hismanager->RegisterPlot<TH2D>("MTAS_4141", "Run Time (min) vs Mtas Outer Sum anti-#beta-gated; Energy (keV); Run Time (min)", this->h2dsettings.at(4141));
+	hismanager->RegisterPlot<TH2D>("MTAS_4142", "Run Time (hr) vs Mtas Outer Sum anti-#beta-gated; Energy (keV); Run Time (hr)", this->h2dsettings.at(4142));
 
-	hismanager->RegisterPlot<TH2F>("MTAS_41008", "Run Time (s) vs Mtas Total anti-#beta-gated; Energy (8 keV/bin); Run Time (s)", this->h2dsettings.at(41008));
-	hismanager->RegisterPlot<TH2F>("MTAS_41018", "Run Time (min) vs Mtas Total anti-#beta-gated; Energy (8 keV/bin); Run Time (min)", this->h2dsettings.at(41018));
-	hismanager->RegisterPlot<TH2F>("MTAS_41028", "Run Time (hr) vs Mtas Total anti-#beta-gated; Energy (8 keV/bin); Run Time (hr)", this->h2dsettings.at(41028));
+	hismanager->RegisterPlot<TH2D>("MTAS_41008", "Run Time (s) vs Mtas Total anti-#beta-gated; Energy (8 keV/bin); Run Time (s)", this->h2dsettings.at(41008));
+	hismanager->RegisterPlot<TH2D>("MTAS_41018", "Run Time (min) vs Mtas Total anti-#beta-gated; Energy (8 keV/bin); Run Time (min)", this->h2dsettings.at(41018));
+	hismanager->RegisterPlot<TH2D>("MTAS_41028", "Run Time (hr) vs Mtas Total anti-#beta-gated; Energy (8 keV/bin); Run Time (hr)", this->h2dsettings.at(41028));
 }
 
 void MtasProcessor::DeclareBetaPlots(PLOTS::PlotRegistry* hismanager) {
-	hismanager->RegisterPlot<TH2F>("MTAS_6300", "Mtas Internal TDiff #beta-gated; PMT (arb.); TDiff (ns)", this->h2dsettings.at(6300));
-	hismanager->RegisterPlot<TH2F>("MTAS_6301", "Mtas Hit Multiplicity #beta-gated; PMT (arb.); Multiplicity (arb.)", this->h2dsettings.at(6301));
-	hismanager->RegisterPlot<TH2F>("MTAS_6302", "Mtas Segment TDiff (F-B) #beta-gated; Segment (arb.); TDiff (ns)", this->h2dsettings.at(6302));
+	hismanager->RegisterPlot<TH2D>("MTAS_6300", "Mtas Internal TDiff #beta-gated; PMT (arb.); TDiff (ns)", this->h2dsettings.at(6300));
+	hismanager->RegisterPlot<TH2D>("MTAS_6301", "Mtas Hit Multiplicity #beta-gated; PMT (arb.); Multiplicity (arb.)", this->h2dsettings.at(6301));
+	hismanager->RegisterPlot<TH2D>("MTAS_6302", "Mtas Segment TDiff (F-B) #beta-gated; Segment (arb.); TDiff (ns)", this->h2dsettings.at(6302));
 	// beta event
-	hismanager->RegisterPlot<TH1F>("MTAS_3370", "Mtas Total Scalar Rate #beta-gated (s); Time (s)", this->h1dsettings.at(3370));
-	hismanager->RegisterPlot<TH1F>("MTAS_3371", "Mtas Total Scalar Rate #beta-gated (min); Time (min)", this->h1dsettings.at(3371));
-	hismanager->RegisterPlot<TH1F>("MTAS_3372", "Mtas Total Scalar Rate #beta-gated (hr); Time (hr)", this->h1dsettings.at(3372));
+	hismanager->RegisterPlot<TH1D>("MTAS_3370", "Mtas Total Scalar Rate #beta-gated (s); Time (s)", this->h1dsettings.at(3370));
+	hismanager->RegisterPlot<TH1D>("MTAS_3371", "Mtas Total Scalar Rate #beta-gated (min); Time (min)", this->h1dsettings.at(3371));
+	hismanager->RegisterPlot<TH1D>("MTAS_3372", "Mtas Total Scalar Rate #beta-gated (hr); Time (hr)", this->h1dsettings.at(3372));
 
-	hismanager->RegisterPlot<TH1F>("MTAS_3300", "Mtas Total #beta-gated; Energy (keV)", this->h1dsettings.at(3300));
-	hismanager->RegisterPlot<TH2F>("MTAS_3301", "Sum F+B #beta-gated; Energy (keV); F+B Pair (arb.)", this->h2dsettings.at(3301));
-	hismanager->RegisterPlot<TH2F>("MTAS_3302", "Individual PMT #beta-gated; Channel (arb.); PMT Number (arb.)", this->h2dsettings.at(3302));
-	hismanager->RegisterPlot<TH2F>("MTAS_3303", "Individual PMT #beta-gated; Energy (keV); PMT Number (arb.)", this->h2dsettings.at(3303));
+	hismanager->RegisterPlot<TH1D>("MTAS_3300", "Mtas Total #beta-gated; Energy (keV)", this->h1dsettings.at(3300));
+	hismanager->RegisterPlot<TH2D>("MTAS_3301", "Sum F+B #beta-gated; Energy (keV); F+B Pair (arb.)", this->h2dsettings.at(3301));
+	hismanager->RegisterPlot<TH2D>("MTAS_3302", "Individual PMT #beta-gated; Channel (arb.); PMT Number (arb.)", this->h2dsettings.at(3302));
+	hismanager->RegisterPlot<TH2D>("MTAS_3303", "Individual PMT #beta-gated; Energy (keV); PMT Number (arb.)", this->h2dsettings.at(3303));
 
-	hismanager->RegisterPlot<TH1F>("MTAS_3310", "Mtas Center Sum #beta-gated; Energy (keV)", this->h1dsettings.at(3310));
-	hismanager->RegisterPlot<TH1F>("MTAS_3315", "Mtas Center Stack #beta-gated; Energy (keV)", this->h1dsettings.at(3315));
+	hismanager->RegisterPlot<TH1D>("MTAS_3310", "Mtas Center Sum #beta-gated; Energy (keV)", this->h1dsettings.at(3310));
+	hismanager->RegisterPlot<TH1D>("MTAS_3315", "Mtas Center Stack #beta-gated; Energy (keV)", this->h1dsettings.at(3315));
 
-	hismanager->RegisterPlot<TH1F>("MTAS_3320", "Mtas Inner Sum #beta-gated; Energy (keV)", this->h1dsettings.at(3320));
-	hismanager->RegisterPlot<TH1F>("MTAS_3325", "Mtas Inner Stack #beta-gated; Energy (keV)", this->h1dsettings.at(3325));
+	hismanager->RegisterPlot<TH1D>("MTAS_3320", "Mtas Inner Sum #beta-gated; Energy (keV)", this->h1dsettings.at(3320));
+	hismanager->RegisterPlot<TH1D>("MTAS_3325", "Mtas Inner Stack #beta-gated; Energy (keV)", this->h1dsettings.at(3325));
 
-	hismanager->RegisterPlot<TH1F>("MTAS_3330", "Mtas Middle Sum #beta-gated; Energy (keV)", this->h1dsettings.at(3330));
-	hismanager->RegisterPlot<TH1F>("MTAS_3335", "Mtas Middle Stack #beta-gated; Energy (keV)", this->h1dsettings.at(3335));
+	hismanager->RegisterPlot<TH1D>("MTAS_3330", "Mtas Middle Sum #beta-gated; Energy (keV)", this->h1dsettings.at(3330));
+	hismanager->RegisterPlot<TH1D>("MTAS_3335", "Mtas Middle Stack #beta-gated; Energy (keV)", this->h1dsettings.at(3335));
 
-	hismanager->RegisterPlot<TH1F>("MTAS_3340", "Mtas Outer Sum #beta-gated; Energy (keV)", this->h1dsettings.at(3340));
-	hismanager->RegisterPlot<TH1F>("MTAS_3345", "Mtas Outer Stack #beta-gated; Energy (keV)", this->h1dsettings.at(3345));
+	hismanager->RegisterPlot<TH1D>("MTAS_3340", "Mtas Outer Sum #beta-gated; Energy (keV)", this->h1dsettings.at(3340));
+	hismanager->RegisterPlot<TH1D>("MTAS_3345", "Mtas Outer Stack #beta-gated; Energy (keV)", this->h1dsettings.at(3345));
 
-	hismanager->RegisterPlot<TH2F>("MTAS_3350", "I,M,O vs Mtas Total #beta-gated; Energy (keV); Energy (keV)", this->h2dsettings.at(3350));
-	hismanager->RegisterPlot<TH2F>("MTAS_3351", "C vs Mtas Total #beta-gated; Energy (keV); Energy (keV)", this->h2dsettings.at(3351));
-	hismanager->RegisterPlot<TH2F>("MTAS_3352", "C Segment vs Mtas Total #beta-gated; Energy (keV); Energy (keV)", this->h2dsettings.at(3352));
-	hismanager->RegisterPlot<TH2F>("MTAS_3353", "C Segment vs C #beta-gated; Energy (keV); Energy (keV)", this->h2dsettings.at(3353));
-	hismanager->RegisterPlot<TH2F>("MTAS_3354", "C Segment vs Mtas Total (veto any I,M,O) #beta-gated; Energy (keV); Energy (keV)", this->h2dsettings.at(3354));
-	hismanager->RegisterPlot<TH2F>("MTAS_3355", "C Segment vs Mtas Total (veto any M,O) #beta-gated; Energy (keV); Energy (keV)", this->h2dsettings.at(3355));
-	hismanager->RegisterPlot<TH2F>("MTAS_3356", "C vs Mtas Total (veto any I,M,O) #beta-gated; Energy (keV); Energy (keV)", this->h2dsettings.at(3356));
-	hismanager->RegisterPlot<TH2F>("MTAS_3357", "C vs Mtas Total (veto any M,O) #beta-gated; Energy (keV); Energy (keV)", this->h2dsettings.at(3357));
+	hismanager->RegisterPlot<TH2D>("MTAS_3350", "I,M,O vs Mtas Total #beta-gated; Energy (keV); Energy (keV)", this->h2dsettings.at(3350));
+	hismanager->RegisterPlot<TH2D>("MTAS_3351", "C vs Mtas Total #beta-gated; Energy (keV); Energy (keV)", this->h2dsettings.at(3351));
+	hismanager->RegisterPlot<TH2D>("MTAS_3352", "C Segment vs Mtas Total #beta-gated; Energy (keV); Energy (keV)", this->h2dsettings.at(3352));
+	hismanager->RegisterPlot<TH2D>("MTAS_3353", "C Segment vs C #beta-gated; Energy (keV); Energy (keV)", this->h2dsettings.at(3353));
+	hismanager->RegisterPlot<TH2D>("MTAS_3354", "C Segment vs Mtas Total (veto any I,M,O) #beta-gated; Energy (keV); Energy (keV)", this->h2dsettings.at(3354));
+	hismanager->RegisterPlot<TH2D>("MTAS_3355", "C Segment vs Mtas Total (veto any M,O) #beta-gated; Energy (keV); Energy (keV)", this->h2dsettings.at(3355));
+	hismanager->RegisterPlot<TH2D>("MTAS_3356", "C vs Mtas Total (veto any I,M,O) #beta-gated; Energy (keV); Energy (keV)", this->h2dsettings.at(3356));
+	hismanager->RegisterPlot<TH2D>("MTAS_3357", "C vs Mtas Total (veto any M,O) #beta-gated; Energy (keV); Energy (keV)", this->h2dsettings.at(3357));
 
-	hismanager->RegisterPlot<TH2F>("MTAS_33508", "I,M,O vs Mtas Total #beta-gated; Energy (8 keV/bin); Energy (8 keV/bin)", this->h2dsettings.at(33508));
-	hismanager->RegisterPlot<TH2F>("MTAS_33518", "C vs Mtas Total #beta-gated; Energy (8 keV/bin); Energy (8 keV/bin)", this->h2dsettings.at(33518));
-	hismanager->RegisterPlot<TH2F>("MTAS_33528", "C Segment vs Mtas Total #beta-gated; Energy (8 keV/bin); Energy (8 keV/bin)", this->h2dsettings.at(33528));
-	hismanager->RegisterPlot<TH2F>("MTAS_33538", "C Segment vs C #beta-gated; Energy (8 keV/bin); Energy (8 keV/bin)", this->h2dsettings.at(33538));
-	hismanager->RegisterPlot<TH2F>("MTAS_33548", "C Segment vs Mtas Total (veto any I,M,O)  #beta-gated; Energy (8 keV/bin); Energy (8 keV/bin)", this->h2dsettings.at(33548));
-	hismanager->RegisterPlot<TH2F>("MTAS_33558", "C Segment vs Mtas Total (veto any M,O)  #beta-gated; Energy (8 keV/bin); Energy (8 keV/bin)", this->h2dsettings.at(33558));
-	hismanager->RegisterPlot<TH2F>("MTAS_33568", "C vs Mtas Total (veto any I,M,O)  #beta-gated; Energy (8 keV/bin); Energy (8 keV/bin)", this->h2dsettings.at(33568));
-	hismanager->RegisterPlot<TH2F>("MTAS_33578", "C vs Mtas Total (veto any M,O)  #beta-gated; Energy (8 keV/bin); Energy (8 keV/bin)", this->h2dsettings.at(33578));
+	hismanager->RegisterPlot<TH2D>("MTAS_33508", "I,M,O vs Mtas Total #beta-gated; Energy (8 keV/bin); Energy (8 keV/bin)", this->h2dsettings.at(33508));
+	hismanager->RegisterPlot<TH2D>("MTAS_33518", "C vs Mtas Total #beta-gated; Energy (8 keV/bin); Energy (8 keV/bin)", this->h2dsettings.at(33518));
+	hismanager->RegisterPlot<TH2D>("MTAS_33528", "C Segment vs Mtas Total #beta-gated; Energy (8 keV/bin); Energy (8 keV/bin)", this->h2dsettings.at(33528));
+	hismanager->RegisterPlot<TH2D>("MTAS_33538", "C Segment vs C #beta-gated; Energy (8 keV/bin); Energy (8 keV/bin)", this->h2dsettings.at(33538));
+	hismanager->RegisterPlot<TH2D>("MTAS_33548", "C Segment vs Mtas Total (veto any I,M,O)  #beta-gated; Energy (8 keV/bin); Energy (8 keV/bin)", this->h2dsettings.at(33548));
+	hismanager->RegisterPlot<TH2D>("MTAS_33558", "C Segment vs Mtas Total (veto any M,O)  #beta-gated; Energy (8 keV/bin); Energy (8 keV/bin)", this->h2dsettings.at(33558));
+	hismanager->RegisterPlot<TH2D>("MTAS_33568", "C vs Mtas Total (veto any I,M,O)  #beta-gated; Energy (8 keV/bin); Energy (8 keV/bin)", this->h2dsettings.at(33568));
+	hismanager->RegisterPlot<TH2D>("MTAS_33578", "C vs Mtas Total (veto any M,O)  #beta-gated; Energy (8 keV/bin); Energy (8 keV/bin)", this->h2dsettings.at(33578));
 
 	if (this->diagnosticplots) {
-		hismanager->RegisterPlot<TH2F>("MTAS_3431", "Raw IndividualPMT C PMTs #beta-gated; Energy (channel); PMT (arb.)", this->h2dsettings.at(3431));
-		hismanager->RegisterPlot<TH2F>("MTAS_3432", "Raw IndividualPMT I PMTs #beta-gated; Energy (channel); PMT (arb.)", this->h2dsettings.at(3432));
-		hismanager->RegisterPlot<TH2F>("MTAS_3433", "Raw IndividualPMT M PMTs #beta-gated; Energy (channel); PMT (arb.)", this->h2dsettings.at(3433));
-		hismanager->RegisterPlot<TH2F>("MTAS_3434", "Raw IndividualPMT O PMTs #beta-gated; Energy (channel); PMT (arb.)", this->h2dsettings.at(3434));
+		hismanager->RegisterPlot<TH2D>("MTAS_3431", "Raw IndividualPMT C PMTs #beta-gated; Energy (channel); PMT (arb.)", this->h2dsettings.at(3431));
+		hismanager->RegisterPlot<TH2D>("MTAS_3432", "Raw IndividualPMT I PMTs #beta-gated; Energy (channel); PMT (arb.)", this->h2dsettings.at(3432));
+		hismanager->RegisterPlot<TH2D>("MTAS_3433", "Raw IndividualPMT M PMTs #beta-gated; Energy (channel); PMT (arb.)", this->h2dsettings.at(3433));
+		hismanager->RegisterPlot<TH2D>("MTAS_3434", "Raw IndividualPMT O PMTs #beta-gated; Energy (channel); PMT (arb.)", this->h2dsettings.at(3434));
 
-		hismanager->RegisterPlot<TH2F>("MTAS_3531", "Calibrated IndividualPMT C PMTs #beta-gated; Energy (keV); PMT (arb.)", this->h2dsettings.at(3531));
-		hismanager->RegisterPlot<TH2F>("MTAS_3532", "Calibrated IndividualPMT I PMTs #beta-gated; Energy (keV); PMT (arb.)", this->h2dsettings.at(3532));
-		hismanager->RegisterPlot<TH2F>("MTAS_3533", "Calibrated IndividualPMT M PMTs #beta-gated; Energy (keV); PMT (arb.)", this->h2dsettings.at(3533));
-		hismanager->RegisterPlot<TH2F>("MTAS_3534", "Calibrated IndividualPMT O PMTs #beta-gated; Energy (keV); PMT (arb.)", this->h2dsettings.at(3534));
+		hismanager->RegisterPlot<TH2D>("MTAS_3531", "Calibrated IndividualPMT C PMTs #beta-gated; Energy (keV); PMT (arb.)", this->h2dsettings.at(3531));
+		hismanager->RegisterPlot<TH2D>("MTAS_3532", "Calibrated IndividualPMT I PMTs #beta-gated; Energy (keV); PMT (arb.)", this->h2dsettings.at(3532));
+		hismanager->RegisterPlot<TH2D>("MTAS_3533", "Calibrated IndividualPMT M PMTs #beta-gated; Energy (keV); PMT (arb.)", this->h2dsettings.at(3533));
+		hismanager->RegisterPlot<TH2D>("MTAS_3534", "Calibrated IndividualPMT O PMTs #beta-gated; Energy (keV); PMT (arb.)", this->h2dsettings.at(3534));
 	}
 
 	// center position correction plots
 	for (size_t ii = 0; ii < 6; ++ii) {
 		std::string name = "MTAS_336" + std::to_string(ii) + "_F";
 		std::string title = "C" + std::to_string(ii + 1) + "F vs Center Position #beta-gated; Position (arb.); Energy (channel)";
-		hismanager->RegisterPlot<TH2F>(name, title, this->h2dsettings.at(3360));
+		hismanager->RegisterPlot<TH2D>(name, title, this->h2dsettings.at(3360));
 
 		name = "MTAS_336" + std::to_string(ii) + "_B";
 		title = "C" + std::to_string(ii + 1) + "B vs Center Position #beta-gated; Position (arb.); Energy (channel)";
-		hismanager->RegisterPlot<TH2F>(name, title, this->h2dsettings.at(3360));
+		hismanager->RegisterPlot<TH2D>(name, title, this->h2dsettings.at(3360));
 
 		name = "MTAS_336" + std::to_string(ii);
 		title = "C" + std::to_string(ii + 1) + " vs Center Position Sum #beta-gated; Position (arb.); Energy (channel)";
-		hismanager->RegisterPlot<TH2F>(name, title, this->h2dsettings.at(3360));
+		hismanager->RegisterPlot<TH2D>(name, title, this->h2dsettings.at(3360));
 	}
 
 	if (this->gammagammaplots) {
-		hismanager->RegisterPlot<TH2F>("MTAS_5300", "I,M,O, Gamma-Gamma Matrix #beta-gated; Energy (keV); Energy (keV)", this->h2dsettings.at(5300));
-		hismanager->RegisterPlot<TH2F>("MTAS_5301", "C Gamma-Gamma Matrix #beta-gated; Energy (keV); Energy (keV)", this->h2dsettings.at(5301));
-		hismanager->RegisterPlot<TH2F>("MTAS_5302", "C,I,M,O, Gamma-Gamma Matrix #beta-gated; Energy (keV); Energy (keV)", this->h2dsettings.at(5302));
-		hismanager->RegisterPlot<TH2F>("MTAS_53008", "I,M,O, Gamma-Gamma Matrix #beta-gated; Energy (keV); Energy (keV)", this->h2dsettings.at(53008));
-		hismanager->RegisterPlot<TH2F>("MTAS_53018", "C Gamma-Gamma Matrix #beta-gated; Energy (keV); Energy (keV)", this->h2dsettings.at(53018));
-		hismanager->RegisterPlot<TH2F>("MTAS_53028", "C,I,M,O, Gamma-Gamma Matrix #beta-gated; Energy (keV); Energy (keV)", this->h2dsettings.at(53028));
+		hismanager->RegisterPlot<TH2D>("MTAS_5300", "I,M,O, Gamma-Gamma Matrix #beta-gated; Energy (keV); Energy (keV)", this->h2dsettings.at(5300));
+		hismanager->RegisterPlot<TH2D>("MTAS_5301", "C Gamma-Gamma Matrix #beta-gated; Energy (keV); Energy (keV)", this->h2dsettings.at(5301));
+		hismanager->RegisterPlot<TH2D>("MTAS_5302", "C,I,M,O, Gamma-Gamma Matrix #beta-gated; Energy (keV); Energy (keV)", this->h2dsettings.at(5302));
+		hismanager->RegisterPlot<TH2D>("MTAS_53008", "I,M,O, Gamma-Gamma Matrix #beta-gated; Energy (keV); Energy (keV)", this->h2dsettings.at(53008));
+		hismanager->RegisterPlot<TH2D>("MTAS_53018", "C Gamma-Gamma Matrix #beta-gated; Energy (keV); Energy (keV)", this->h2dsettings.at(53018));
+		hismanager->RegisterPlot<TH2D>("MTAS_53028", "C,I,M,O, Gamma-Gamma Matrix #beta-gated; Energy (keV); Energy (keV)", this->h2dsettings.at(53028));
 	}
 
 	if (this->UseOldCenter) {
-		hismanager->RegisterPlot<TH2F>("MTAS_5530", "Num Center PMT Fire vs Center Sum Before Zero #beta-gated; Energy (keV); count (arb.)", this->h2dsettings.at(5530));
+		hismanager->RegisterPlot<TH2D>("MTAS_5530", "Num Center PMT Fire vs Center Sum Before Zero #beta-gated; Energy (keV); count (arb.)", this->h2dsettings.at(5530));
 	}
 }
 
 void MtasProcessor::DeclareAntiBetaPlots(PLOTS::PlotRegistry* hismanager) {
-	hismanager->RegisterPlot<TH2F>("MTAS_6100", "Mtas Internal TDiff anti-#beta-gated; PMT (arb.); TDiff (ns)", this->h2dsettings.at(6100));
-	hismanager->RegisterPlot<TH2F>("MTAS_6101", "Mtas Hit Multiplicity anti-#beta-gated; PMT (arb.); Multiplicity (arb.)", this->h2dsettings.at(6101));
-	hismanager->RegisterPlot<TH2F>("MTAS_6102", "Mtas Segment TDiff (F-B) anti-#beta-gated; Segment (arb.); TDiff (ns)", this->h2dsettings.at(6102));
+	hismanager->RegisterPlot<TH2D>("MTAS_6100", "Mtas Internal TDiff anti-#beta-gated; PMT (arb.); TDiff (ns)", this->h2dsettings.at(6100));
+	hismanager->RegisterPlot<TH2D>("MTAS_6101", "Mtas Hit Multiplicity anti-#beta-gated; PMT (arb.); Multiplicity (arb.)", this->h2dsettings.at(6101));
+	hismanager->RegisterPlot<TH2D>("MTAS_6102", "Mtas Segment TDiff (F-B) anti-#beta-gated; Segment (arb.); TDiff (ns)", this->h2dsettings.at(6102));
 	// not beta event
-	hismanager->RegisterPlot<TH1F>("MTAS_3170", "Mtas Total Scalar Rate anti-#beta-gated (s); Time (s)", this->h1dsettings.at(3170));
-	hismanager->RegisterPlot<TH1F>("MTAS_3171", "Mtas Total Scalar Rate anti-#beta-gated (min); Time (min)", this->h1dsettings.at(3171));
-	hismanager->RegisterPlot<TH1F>("MTAS_3172", "Mtas Total Scalar Rate anti-#beta-gated (hr); Time (hr)", this->h1dsettings.at(3172));
+	hismanager->RegisterPlot<TH1D>("MTAS_3170", "Mtas Total Scalar Rate anti-#beta-gated (s); Time (s)", this->h1dsettings.at(3170));
+	hismanager->RegisterPlot<TH1D>("MTAS_3171", "Mtas Total Scalar Rate anti-#beta-gated (min); Time (min)", this->h1dsettings.at(3171));
+	hismanager->RegisterPlot<TH1D>("MTAS_3172", "Mtas Total Scalar Rate anti-#beta-gated (hr); Time (hr)", this->h1dsettings.at(3172));
 
-	hismanager->RegisterPlot<TH1F>("MTAS_3100", "Mtas Total anti-#beta-gated; Energy (keV)", this->h1dsettings.at(3100));
-	hismanager->RegisterPlot<TH2F>("MTAS_3101", "Sum F+B anti-#beta-gated; Energy (keV); F+B Pair (arb.)", this->h2dsettings.at(3101));
-	hismanager->RegisterPlot<TH2F>("MTAS_3102", "Individual PMT anti-#beta-gated; Channel (arb.); PMT Number (arb.)", this->h2dsettings.at(3102));
-	hismanager->RegisterPlot<TH2F>("MTAS_3103", "Individual PMT anti-#beta-gated; Energy (keV); PMT Number (arb.)", this->h2dsettings.at(3103));
+	hismanager->RegisterPlot<TH1D>("MTAS_3100", "Mtas Total anti-#beta-gated; Energy (keV)", this->h1dsettings.at(3100));
+	hismanager->RegisterPlot<TH2D>("MTAS_3101", "Sum F+B anti-#beta-gated; Energy (keV); F+B Pair (arb.)", this->h2dsettings.at(3101));
+	hismanager->RegisterPlot<TH2D>("MTAS_3102", "Individual PMT anti-#beta-gated; Channel (arb.); PMT Number (arb.)", this->h2dsettings.at(3102));
+	hismanager->RegisterPlot<TH2D>("MTAS_3103", "Individual PMT anti-#beta-gated; Energy (keV); PMT Number (arb.)", this->h2dsettings.at(3103));
 
-	hismanager->RegisterPlot<TH1F>("MTAS_3110", "Mtas Center Sum anti-#beta-gated; Energy (keV)", this->h1dsettings.at(3110));
-	hismanager->RegisterPlot<TH1F>("MTAS_3115", "Mtas Center Stack anti-#beta-gated; Energy (keV)", this->h1dsettings.at(3115));
+	hismanager->RegisterPlot<TH1D>("MTAS_3110", "Mtas Center Sum anti-#beta-gated; Energy (keV)", this->h1dsettings.at(3110));
+	hismanager->RegisterPlot<TH1D>("MTAS_3115", "Mtas Center Stack anti-#beta-gated; Energy (keV)", this->h1dsettings.at(3115));
 
-	hismanager->RegisterPlot<TH1F>("MTAS_3120", "Mtas Inner Sum anti-#beta-gated; Energy (keV)", this->h1dsettings.at(3120));
-	hismanager->RegisterPlot<TH1F>("MTAS_3125", "Mtas Inner Stack anti-#beta-gated; Energy (keV)", this->h1dsettings.at(3125));
+	hismanager->RegisterPlot<TH1D>("MTAS_3120", "Mtas Inner Sum anti-#beta-gated; Energy (keV)", this->h1dsettings.at(3120));
+	hismanager->RegisterPlot<TH1D>("MTAS_3125", "Mtas Inner Stack anti-#beta-gated; Energy (keV)", this->h1dsettings.at(3125));
 
-	hismanager->RegisterPlot<TH1F>("MTAS_3130", "Mtas Middle Sum anti-#beta-gated; Energy (keV)", this->h1dsettings.at(3130));
-	hismanager->RegisterPlot<TH1F>("MTAS_3135", "Mtas Middle Stack anti-#beta-gated; Energy (keV)", this->h1dsettings.at(3135));
+	hismanager->RegisterPlot<TH1D>("MTAS_3130", "Mtas Middle Sum anti-#beta-gated; Energy (keV)", this->h1dsettings.at(3130));
+	hismanager->RegisterPlot<TH1D>("MTAS_3135", "Mtas Middle Stack anti-#beta-gated; Energy (keV)", this->h1dsettings.at(3135));
 
-	hismanager->RegisterPlot<TH1F>("MTAS_3140", "Mtas Outer Sum anti-#beta-gated; Energy (keV)", this->h1dsettings.at(3140));
-	hismanager->RegisterPlot<TH1F>("MTAS_3145", "Mtas Outer Stack anti-#beta-gated; Energy (keV)", this->h1dsettings.at(3145));
+	hismanager->RegisterPlot<TH1D>("MTAS_3140", "Mtas Outer Sum anti-#beta-gated; Energy (keV)", this->h1dsettings.at(3140));
+	hismanager->RegisterPlot<TH1D>("MTAS_3145", "Mtas Outer Stack anti-#beta-gated; Energy (keV)", this->h1dsettings.at(3145));
 
-	hismanager->RegisterPlot<TH2F>("MTAS_3150", "I,M,O vs Mtas Total anti-#beta-gated; Energy (keV); Energy (keV)", this->h2dsettings.at(3150));
-	hismanager->RegisterPlot<TH2F>("MTAS_3151", "C vs Mtas Total anti-#beta-gated; Energy (keV); Energy (keV)", this->h2dsettings.at(3151));
-	hismanager->RegisterPlot<TH2F>("MTAS_3152", "C Segment vs Mtas Total anti-#beta-gated; Energy (keV); Energy (keV)", this->h2dsettings.at(3152));
-	hismanager->RegisterPlot<TH2F>("MTAS_3153", "C Segment vs C anti-#beta-gated; Energy (keV); Energy (keV)", this->h2dsettings.at(3153));
-	hismanager->RegisterPlot<TH2F>("MTAS_3154", "C Segment vs Mtas Total (veto any I,M,O) anti-#beta-gated; Energy (keV); Energy (keV)", this->h2dsettings.at(3154));
-	hismanager->RegisterPlot<TH2F>("MTAS_3155", "C Segment vs Mtas Total (veto any M,O) anti-#beta-gated; Energy (keV); Energy (keV)", this->h2dsettings.at(3155));
-	hismanager->RegisterPlot<TH2F>("MTAS_3156", "C vs Mtas Total (veto any I,M,O) anti-#beta-gated; Energy (keV); Energy (keV)", this->h2dsettings.at(3156));
-	hismanager->RegisterPlot<TH2F>("MTAS_3157", "C vs Mtas Total (veto any M,O) anti-#beta-gated; Energy (keV); Energy (keV)", this->h2dsettings.at(3157));
+	hismanager->RegisterPlot<TH2D>("MTAS_3150", "I,M,O vs Mtas Total anti-#beta-gated; Energy (keV); Energy (keV)", this->h2dsettings.at(3150));
+	hismanager->RegisterPlot<TH2D>("MTAS_3151", "C vs Mtas Total anti-#beta-gated; Energy (keV); Energy (keV)", this->h2dsettings.at(3151));
+	hismanager->RegisterPlot<TH2D>("MTAS_3152", "C Segment vs Mtas Total anti-#beta-gated; Energy (keV); Energy (keV)", this->h2dsettings.at(3152));
+	hismanager->RegisterPlot<TH2D>("MTAS_3153", "C Segment vs C anti-#beta-gated; Energy (keV); Energy (keV)", this->h2dsettings.at(3153));
+	hismanager->RegisterPlot<TH2D>("MTAS_3154", "C Segment vs Mtas Total (veto any I,M,O) anti-#beta-gated; Energy (keV); Energy (keV)", this->h2dsettings.at(3154));
+	hismanager->RegisterPlot<TH2D>("MTAS_3155", "C Segment vs Mtas Total (veto any M,O) anti-#beta-gated; Energy (keV); Energy (keV)", this->h2dsettings.at(3155));
+	hismanager->RegisterPlot<TH2D>("MTAS_3156", "C vs Mtas Total (veto any I,M,O) anti-#beta-gated; Energy (keV); Energy (keV)", this->h2dsettings.at(3156));
+	hismanager->RegisterPlot<TH2D>("MTAS_3157", "C vs Mtas Total (veto any M,O) anti-#beta-gated; Energy (keV); Energy (keV)", this->h2dsettings.at(3157));
 
-	hismanager->RegisterPlot<TH2F>("MTAS_31508", "I,M,O vs Mtas Total anti-#beta-gated; Energy (8 keV/bin); Energy (8 keV/bin)", this->h2dsettings.at(31508));
-	hismanager->RegisterPlot<TH2F>("MTAS_31518", "C vs Mtas Total anti-#beta-gated; Energy (8 keV/bin); Energy (8 keV/bin)", this->h2dsettings.at(31518));
-	hismanager->RegisterPlot<TH2F>("MTAS_31528", "C Segment vs Mtas Total anti-#beta-gated; Energy (8 keV/bin); Energy (8 keV/bin)", this->h2dsettings.at(31528));
-	hismanager->RegisterPlot<TH2F>("MTAS_31538", "C Segment vs Mtas Total anti-#beta-gated; Energy (8 keV/bin); Energy (8 keV/bin)", this->h2dsettings.at(31538));
-	hismanager->RegisterPlot<TH2F>("MTAS_31548", "C Segment vs Mtas Total (veto any I,M,O) anti-#beta-gated; Energy (8 keV/bin); Energy (8 keV/bin)", this->h2dsettings.at(31548));
-	hismanager->RegisterPlot<TH2F>("MTAS_31558", "C Segment vs Mtas Total (veto any M,O) anti-#beta-gated; Energy (8 keV/bin); Energy (8 keV/bin)", this->h2dsettings.at(31558));
-	hismanager->RegisterPlot<TH2F>("MTAS_31568", "C vs Mtas Total (veto any I,M,O) anti-#beta-gated; Energy (8 keV/bin); Energy (8 keV/bin)", this->h2dsettings.at(31568));
-	hismanager->RegisterPlot<TH2F>("MTAS_31578", "C vs Mtas Total (veto any M,O) anti-#beta-gated; Energy (8 keV/bin); Energy (8 keV/bin)", this->h2dsettings.at(31578));
+	hismanager->RegisterPlot<TH2D>("MTAS_31508", "I,M,O vs Mtas Total anti-#beta-gated; Energy (8 keV/bin); Energy (8 keV/bin)", this->h2dsettings.at(31508));
+	hismanager->RegisterPlot<TH2D>("MTAS_31518", "C vs Mtas Total anti-#beta-gated; Energy (8 keV/bin); Energy (8 keV/bin)", this->h2dsettings.at(31518));
+	hismanager->RegisterPlot<TH2D>("MTAS_31528", "C Segment vs Mtas Total anti-#beta-gated; Energy (8 keV/bin); Energy (8 keV/bin)", this->h2dsettings.at(31528));
+	hismanager->RegisterPlot<TH2D>("MTAS_31538", "C Segment vs Mtas Total anti-#beta-gated; Energy (8 keV/bin); Energy (8 keV/bin)", this->h2dsettings.at(31538));
+	hismanager->RegisterPlot<TH2D>("MTAS_31548", "C Segment vs Mtas Total (veto any I,M,O) anti-#beta-gated; Energy (8 keV/bin); Energy (8 keV/bin)", this->h2dsettings.at(31548));
+	hismanager->RegisterPlot<TH2D>("MTAS_31558", "C Segment vs Mtas Total (veto any M,O) anti-#beta-gated; Energy (8 keV/bin); Energy (8 keV/bin)", this->h2dsettings.at(31558));
+	hismanager->RegisterPlot<TH2D>("MTAS_31568", "C vs Mtas Total (veto any I,M,O) anti-#beta-gated; Energy (8 keV/bin); Energy (8 keV/bin)", this->h2dsettings.at(31568));
+	hismanager->RegisterPlot<TH2D>("MTAS_31578", "C vs Mtas Total (veto any M,O) anti-#beta-gated; Energy (8 keV/bin); Energy (8 keV/bin)", this->h2dsettings.at(31578));
 
 	if (this->diagnosticplots) {
-		hismanager->RegisterPlot<TH2F>("MTAS_3411", "Raw IndividualPMT C PMTs anti-#beta-gated; Energy (channel); PMT (arb.)", this->h2dsettings.at(3411));
-		hismanager->RegisterPlot<TH2F>("MTAS_3412", "Raw IndividualPMT I PMTs anti-#beta-gated; Energy (channel); PMT (arb.)", this->h2dsettings.at(3412));
-		hismanager->RegisterPlot<TH2F>("MTAS_3413", "Raw IndividualPMT M PMTs anti-#beta-gated; Energy (channel); PMT (arb.)", this->h2dsettings.at(3413));
-		hismanager->RegisterPlot<TH2F>("MTAS_3414", "Raw IndividualPMT O PMTs anti-#beta-gated; Energy (channel); PMT (arb.)", this->h2dsettings.at(3414));
+		hismanager->RegisterPlot<TH2D>("MTAS_3411", "Raw IndividualPMT C PMTs anti-#beta-gated; Energy (channel); PMT (arb.)", this->h2dsettings.at(3411));
+		hismanager->RegisterPlot<TH2D>("MTAS_3412", "Raw IndividualPMT I PMTs anti-#beta-gated; Energy (channel); PMT (arb.)", this->h2dsettings.at(3412));
+		hismanager->RegisterPlot<TH2D>("MTAS_3413", "Raw IndividualPMT M PMTs anti-#beta-gated; Energy (channel); PMT (arb.)", this->h2dsettings.at(3413));
+		hismanager->RegisterPlot<TH2D>("MTAS_3414", "Raw IndividualPMT O PMTs anti-#beta-gated; Energy (channel); PMT (arb.)", this->h2dsettings.at(3414));
 
-		hismanager->RegisterPlot<TH2F>("MTAS_3511", "Calibrated IndividualPMT C PMTs anti-#beta-gated; Energy (keV); PMT (arb.)", this->h2dsettings.at(3511));
-		hismanager->RegisterPlot<TH2F>("MTAS_3512", "Calibrated IndividualPMT I PMTs anti-#beta-gated; Energy (keV); PMT (arb.)", this->h2dsettings.at(3512));
-		hismanager->RegisterPlot<TH2F>("MTAS_3513", "Calibrated IndividualPMT M PMTs anti-#beta-gated; Energy (keV); PMT (arb.)", this->h2dsettings.at(3513));
-		hismanager->RegisterPlot<TH2F>("MTAS_3514", "Calibrated IndividualPMT O PMTs anti-#beta-gated; Energy (keV); PMT (arb.)", this->h2dsettings.at(3514));
+		hismanager->RegisterPlot<TH2D>("MTAS_3511", "Calibrated IndividualPMT C PMTs anti-#beta-gated; Energy (keV); PMT (arb.)", this->h2dsettings.at(3511));
+		hismanager->RegisterPlot<TH2D>("MTAS_3512", "Calibrated IndividualPMT I PMTs anti-#beta-gated; Energy (keV); PMT (arb.)", this->h2dsettings.at(3512));
+		hismanager->RegisterPlot<TH2D>("MTAS_3513", "Calibrated IndividualPMT M PMTs anti-#beta-gated; Energy (keV); PMT (arb.)", this->h2dsettings.at(3513));
+		hismanager->RegisterPlot<TH2D>("MTAS_3514", "Calibrated IndividualPMT O PMTs anti-#beta-gated; Energy (keV); PMT (arb.)", this->h2dsettings.at(3514));
 	}
 
 	// center position correction plots
 	for (size_t ii = 0; ii < 6; ++ii) {
 		std::string name = "MTAS_316" + std::to_string(ii) + "_F";
 		std::string title = "C" + std::to_string(ii + 1) + "F vs Center Position anti #beta-gated; Position (arb.); Energy (channel)";
-		hismanager->RegisterPlot<TH2F>(name, title, this->h2dsettings.at(3160));
+		hismanager->RegisterPlot<TH2D>(name, title, this->h2dsettings.at(3160));
 
 		name = "MTAS_316" + std::to_string(ii) + "_B";
 		title = "C" + std::to_string(ii + 1) + "B vs Center Position anti #beta-gated; Position (arb.); Energy (channel)";
-		hismanager->RegisterPlot<TH2F>(name, title, this->h2dsettings.at(3160));
+		hismanager->RegisterPlot<TH2D>(name, title, this->h2dsettings.at(3160));
 
 		name = "MTAS_316" + std::to_string(ii);
 		title = "C" + std::to_string(ii + 1) + " vs Center Position Sum anti #beta-gated; Position (arb.); Energy (channel)";
-		hismanager->RegisterPlot<TH2F>(name, title, this->h2dsettings.at(3160));
+		hismanager->RegisterPlot<TH2D>(name, title, this->h2dsettings.at(3160));
 	}
 
 	if (this->gammagammaplots) {
-		hismanager->RegisterPlot<TH2F>("MTAS_5100", "I,M,O, Gamma-Gamma Matrix anti-#beta-gated; Energy (keV); Energy (keV)", this->h2dsettings.at(5100));
-		hismanager->RegisterPlot<TH2F>("MTAS_5101", "C Gamma-Gamma Matrix anti-#beta-gated; Energy (keV); Energy (keV)", this->h2dsettings.at(5101));
-		hismanager->RegisterPlot<TH2F>("MTAS_5102", "C,I,M,O, Gamma-Gamma Matrix anti-#beta-gated; Energy (keV); Energy (keV)", this->h2dsettings.at(5102));
-		hismanager->RegisterPlot<TH2F>("MTAS_51008", "I,M,O, Gamma-Gamma Matrix anti-#beta-gated; Energy (keV); Energy (keV)", this->h2dsettings.at(51008));
-		hismanager->RegisterPlot<TH2F>("MTAS_51018", "C Gamma-Gamma Matrix anti-#beta-gated; Energy (keV); Energy (keV)", this->h2dsettings.at(51018));
-		hismanager->RegisterPlot<TH2F>("MTAS_51028", "C,I,M,O, Gamma-Gamma Matrix anti-#beta-gated; Energy (keV); Energy (keV)", this->h2dsettings.at(51028));
+		hismanager->RegisterPlot<TH2D>("MTAS_5100", "I,M,O, Gamma-Gamma Matrix anti-#beta-gated; Energy (keV); Energy (keV)", this->h2dsettings.at(5100));
+		hismanager->RegisterPlot<TH2D>("MTAS_5101", "C Gamma-Gamma Matrix anti-#beta-gated; Energy (keV); Energy (keV)", this->h2dsettings.at(5101));
+		hismanager->RegisterPlot<TH2D>("MTAS_5102", "C,I,M,O, Gamma-Gamma Matrix anti-#beta-gated; Energy (keV); Energy (keV)", this->h2dsettings.at(5102));
+		hismanager->RegisterPlot<TH2D>("MTAS_51008", "I,M,O, Gamma-Gamma Matrix anti-#beta-gated; Energy (keV); Energy (keV)", this->h2dsettings.at(51008));
+		hismanager->RegisterPlot<TH2D>("MTAS_51018", "C Gamma-Gamma Matrix anti-#beta-gated; Energy (keV); Energy (keV)", this->h2dsettings.at(51018));
+		hismanager->RegisterPlot<TH2D>("MTAS_51028", "C,I,M,O, Gamma-Gamma Matrix anti-#beta-gated; Energy (keV); Energy (keV)", this->h2dsettings.at(51028));
 	}
 
 	if (this->UseOldCenter) {
-		hismanager->RegisterPlot<TH2F>("MTAS_5510", "Num Center PMT Fire vs Center Sum Before Zero anti-#beta-gated; Energy (keV); count (arb.)", this->h2dsettings.at(5510));
+		hismanager->RegisterPlot<TH2D>("MTAS_5510", "Num Center PMT Fire vs Center Sum Before Zero anti-#beta-gated; Energy (keV); count (arb.)", this->h2dsettings.at(5510));
 	}
 }
 
@@ -1716,97 +1746,101 @@ void MtasProcessor::GenerateHexagonShapes() {
 void MtasProcessor::FillBetaPlots(PLOTS::PlotRegistry* hismanager) {
 	if ((not this->AnySaturate) and (not this->AnyPileup)) {
 		if (this->UseOldCenter) {
-			hismanager->Fill("MTAS_5530", this->TotalEnergy[5], this->NumFire[5]);
+			hismanager->RepeatedFill("MTAS_5530", this->TotalEnergy[5], this->NumFire[5]);
 		}
 		hismanager->Fill("MTAS_3370", this->currevttime);
 		hismanager->Fill("MTAS_3371", this->currevttime / 60.0);
 		hismanager->Fill("MTAS_3372", this->currevttime / (60.0 * 60.0));
 		for (int ii = 0; ii < 6; ++ii) {
 			auto currhx = this->HexagonShapes[ii].center;
+			auto currbin = this->HexagonBins[ii];
 			if (this->CenterHits[2 * ii]) {
 				for (size_t jj = 0; jj < this->CenterHits[2 * ii]; ++jj) {
-					this->MTAS_2601->Fill(currhx.first, currhx.second, 1.0);
-					this->MTAS_2603->Fill(currhx.first, currhx.second, 1.0);
+					hismanager->FillPolyBin(this->MTAS_2601, currbin, currhx.first, currhx.second, 1.0);
+					hismanager->FillPolyBin(this->MTAS_2603, currbin, currhx.first, currhx.second, 1.0);
 				}
 			}
 			if (this->CenterHits[2 * ii + 1]) {
-				for (size_t jj = 0; jj < this->CenterHits[2 * ii]; ++jj) {
-					this->MTAS_2602->Fill(currhx.first, currhx.second, 1.0);
-					this->MTAS_2603->Fill(currhx.first, currhx.second, -1.0);
+				for (size_t jj = 0; jj < this->CenterHits[2 * ii + 1]; ++jj) {
+					hismanager->FillPolyBin(this->MTAS_2602, currbin, currhx.first, currhx.second, 1.0);
+					hismanager->FillPolyBin(this->MTAS_2603, currbin, currhx.first, currhx.second, -1.0);
 				}
 			}
 			if (this->CenterHits[2 * ii] and this->CenterHits[2 * ii + 1]) {
-				this->MTAS_2600->Fill(currhx.first, currhx.second, 1.0);
+				hismanager->FillPolyBin(this->MTAS_2600, currbin, currhx.first, currhx.second, 1.0);
 			}
 
 			currhx = this->HexagonShapes[ii + 6].center;
+			currbin = this->HexagonBins[ii + 6];
 			if (this->InnerHits[2 * ii]) {
 				for (size_t jj = 0; jj < this->InnerHits[2 * ii]; ++jj) {
-					this->MTAS_2601->Fill(currhx.first, currhx.second, 1.0);
-					this->MTAS_2603->Fill(currhx.first, currhx.second, 1.0);
+					hismanager->FillPolyBin(this->MTAS_2601, currbin, currhx.first, currhx.second, 1.0);
+					hismanager->FillPolyBin(this->MTAS_2603, currbin, currhx.first, currhx.second, 1.0);
 				}
 			}
 			if (this->InnerHits[2 * ii + 1]) {
-				for (size_t jj = 0; jj < this->InnerHits[2 * ii]; ++jj) {
-					this->MTAS_2602->Fill(currhx.first, currhx.second, 1.0);
-					this->MTAS_2603->Fill(currhx.first, currhx.second, -1.0);
+				for (size_t jj = 0; jj < this->InnerHits[2 * ii + 1]; ++jj) {
+					hismanager->FillPolyBin(this->MTAS_2602, currbin, currhx.first, currhx.second, 1.0);
+					hismanager->FillPolyBin(this->MTAS_2603, currbin, currhx.first, currhx.second, -1.0);
 				}
 			}
 			if (this->InnerHits[2 * ii] and this->InnerHits[2 * ii + 1]) {
-				this->MTAS_2600->Fill(currhx.first, currhx.second, 1.0);
+				hismanager->FillPolyBin(this->MTAS_2600, currbin, currhx.first, currhx.second, 1.0);
 			}
 
 			currhx = this->HexagonShapes[ii + 12].center;
+			currbin = this->HexagonBins[ii + 12];
 			if (this->MiddleHits[2 * ii]) {
 				for (size_t jj = 0; jj < this->MiddleHits[2 * ii]; ++jj) {
-					this->MTAS_2601->Fill(currhx.first, currhx.second, 1.0);
-					this->MTAS_2603->Fill(currhx.first, currhx.second, 1.0);
+					hismanager->FillPolyBin(this->MTAS_2601, currbin, currhx.first, currhx.second, 1.0);
+					hismanager->FillPolyBin(this->MTAS_2603, currbin, currhx.first, currhx.second, 1.0);
 				}
 			}
 			if (this->MiddleHits[2 * ii + 1]) {
-				for (size_t jj = 0; jj < this->MiddleHits[2 * ii]; ++jj) {
-					this->MTAS_2602->Fill(currhx.first, currhx.second, 1.0);
-					this->MTAS_2603->Fill(currhx.first, currhx.second, -1.0);
+				for (size_t jj = 0; jj < this->MiddleHits[2 * ii + 1]; ++jj) {
+					hismanager->FillPolyBin(this->MTAS_2602, currbin, currhx.first, currhx.second, 1.0);
+					hismanager->FillPolyBin(this->MTAS_2603, currbin, currhx.first, currhx.second, -1.0);
 				}
 			}
 			if (this->MiddleHits[2 * ii] and this->MiddleHits[2 * ii + 1]) {
-				this->MTAS_2600->Fill(currhx.first, currhx.second, 1.0);
+				hismanager->FillPolyBin(this->MTAS_2600, currbin, currhx.first, currhx.second, 1.0);
 			}
 
 			currhx = this->HexagonShapes[ii + 18].center;
+			currbin = this->HexagonBins[ii + 18];
 			if (this->OuterHits[2 * ii]) {
 				for (size_t jj = 0; jj < this->OuterHits[2 * ii]; ++jj) {
-					this->MTAS_2601->Fill(currhx.first, currhx.second, 1.0);
-					this->MTAS_2603->Fill(currhx.first, currhx.second, 1.0);
+					hismanager->FillPolyBin(this->MTAS_2601, currbin, currhx.first, currhx.second, 1.0);
+					hismanager->FillPolyBin(this->MTAS_2603, currbin, currhx.first, currhx.second, 1.0);
 				}
 			}
 			if (this->OuterHits[2 * ii + 1]) {
-				for (size_t jj = 0; jj < this->OuterHits[2 * ii]; ++jj) {
-					this->MTAS_2602->Fill(currhx.first, currhx.second, 1.0);
-					this->MTAS_2603->Fill(currhx.first, currhx.second, -1.0);
+				for (size_t jj = 0; jj < this->OuterHits[2 * ii + 1]; ++jj) {
+					hismanager->FillPolyBin(this->MTAS_2602, currbin, currhx.first, currhx.second, 1.0);
+					hismanager->FillPolyBin(this->MTAS_2603, currbin, currhx.first, currhx.second, -1.0);
 				}
 			}
 			if (this->OuterHits[2 * ii] and this->OuterHits[2 * ii + 1]) {
-				this->MTAS_2600->Fill(currhx.first, currhx.second, 1.0);
+				hismanager->FillPolyBin(this->MTAS_2600, currbin, currhx.first, currhx.second, 1.0);
 			}
 		}
 
-		hismanager->Fill("MTAS_3300", this->TotalEnergy[0]);
+		hismanager->RepeatedFill("MTAS_3300", this->TotalEnergy[0]);
 
-		hismanager->Fill("MTAS_3310", this->TotalEnergy[1]);
-		hismanager->Fill("MTAS_3320", this->TotalEnergy[2]);
-		hismanager->Fill("MTAS_3330", this->TotalEnergy[3]);
-		hismanager->Fill("MTAS_3340", this->TotalEnergy[4]);
+		hismanager->RepeatedFill("MTAS_3310", this->TotalEnergy[1]);
+		hismanager->RepeatedFill("MTAS_3320", this->TotalEnergy[2]);
+		hismanager->RepeatedFill("MTAS_3330", this->TotalEnergy[3]);
+		hismanager->RepeatedFill("MTAS_3340", this->TotalEnergy[4]);
 
-		hismanager->Fill("MTAS_3351", this->TotalEnergy[0], this->TotalEnergy[1]);
-		hismanager->Fill("MTAS_33518", this->TotalEnergy[0], this->TotalEnergy[1]);
+		hismanager->RepeatedFill("MTAS_3351", this->TotalEnergy[0], this->TotalEnergy[1]);
+		hismanager->RepeatedFill("MTAS_33518", this->TotalEnergy[0], this->TotalEnergy[1]);
 
 		if ((not this->MiddleFire) and (not this->OuterFire)) {
-			hismanager->Fill("MTAS_3357", this->TotalEnergy[0], this->TotalEnergy[1]);
-			hismanager->Fill("MTAS_33578", this->TotalEnergy[0], this->TotalEnergy[1]);
+			hismanager->RepeatedFill("MTAS_3357", this->TotalEnergy[0], this->TotalEnergy[1]);
+			hismanager->RepeatedFill("MTAS_33578", this->TotalEnergy[0], this->TotalEnergy[1]);
 			if (not this->InnerFire) {
-				hismanager->Fill("MTAS_3356", this->TotalEnergy[0], this->TotalEnergy[1]);
-				hismanager->Fill("MTAS_33568", this->TotalEnergy[0], this->TotalEnergy[1]);
+				hismanager->RepeatedFill("MTAS_3356", this->TotalEnergy[0], this->TotalEnergy[1]);
+				hismanager->RepeatedFill("MTAS_33568", this->TotalEnergy[0], this->TotalEnergy[1]);
 			}
 		}
 
@@ -1844,85 +1878,80 @@ void MtasProcessor::FillBetaPlots(PLOTS::PlotRegistry* hismanager) {
 			}
 		}
 
-		auto MTAS_3301 = hismanager->GetPlot<TH2*>("MTAS_3301");
+		auto MTAS_3301 = hismanager->GetRepeated("MTAS_3301", 48);
 		auto MTAS_6300 = hismanager->GetPlot<TH2*>("MTAS_6300");
-		auto MTAS_6302 = hismanager->GetPlot<TH2*>("MTAS_6302");
+		auto MTAS_6302 = hismanager->GetRepeated("MTAS_6302", 48);
 		for (int ii = 0; ii < 24; ++ii) {
-			MTAS_3301->Fill(this->CrystalEnergy[ii], ii);
+			MTAS_3301->Fill(ii, this->CrystalEnergy[ii], ii);
 			MTAS_6300->Fill(2 * ii, this->SegmentDataVec[ii].fronttimestamp - this->FirstTime);
 			MTAS_6300->Fill(2 * ii + 1, this->SegmentDataVec[ii].backtimestamp - this->FirstTime);
-			MTAS_6302->Fill(ii, this->SegmentDataVec[ii].fronttimestamp - this->SegmentDataVec[ii].backtimestamp);
+			MTAS_6302->Fill(ii, ii, this->SegmentDataVec[ii].fronttimestamp - this->SegmentDataVec[ii].backtimestamp);
 		}
-		auto MTAS_3302 = hismanager->GetPlot<TH2*>("MTAS_3302");
-		auto MTAS_3303 = hismanager->GetPlot<TH2*>("MTAS_3303");
-		auto MTAS_6301 = hismanager->GetPlot<TH2*>("MTAS_6301");
+		auto MTAS_3302 = hismanager->GetRepeated("MTAS_3302", 48);
+		auto MTAS_3303 = hismanager->GetRepeated("MTAS_3303", 48);
+		auto MTAS_6301 = hismanager->GetRepeated("MTAS_6301", 48);
 		for (int ii = 0; ii < 12; ++ii) {
-			MTAS_3302->Fill(this->RawCenter[ii], ii);
-			MTAS_3302->Fill(this->RawInner[ii], ii + 12);
-			MTAS_3302->Fill(this->RawMiddle[ii], ii + 24);
-			MTAS_3302->Fill(this->RawOuter[ii], ii + 36);
-			MTAS_3303->Fill(this->Center[ii], ii);
-			MTAS_3303->Fill(this->Inner[ii], ii + 12);
-			MTAS_3303->Fill(this->Middle[ii], ii + 24);
-			MTAS_3303->Fill(this->Outer[ii], ii + 36);
-			MTAS_6301->Fill(ii, this->CenterHits[ii]);
-			MTAS_6301->Fill(ii + 12, this->InnerHits[ii]);
-			MTAS_6301->Fill(ii + 24, this->MiddleHits[ii]);
-			MTAS_6301->Fill(ii + 36, this->OuterHits[ii]);
+			MTAS_3302->Fill(ii, this->RawCenter[ii], ii);
+			MTAS_3302->Fill(ii + 12, this->RawInner[ii], ii + 12);
+			MTAS_3302->Fill(ii + 24, this->RawMiddle[ii], ii + 24);
+			MTAS_3302->Fill(ii + 36, this->RawOuter[ii], ii + 36);
+			MTAS_3303->Fill(ii, this->Center[ii], ii);
+			MTAS_3303->Fill(ii + 12, this->Inner[ii], ii + 12);
+			MTAS_3303->Fill(ii + 24, this->Middle[ii], ii + 24);
+			MTAS_3303->Fill(ii + 36, this->Outer[ii], ii + 36);
+			MTAS_6301->Fill(ii, ii, this->CenterHits[ii]);
+			MTAS_6301->Fill(ii + 12, ii + 12, this->InnerHits[ii]);
+			MTAS_6301->Fill(ii + 24, ii + 24, this->MiddleHits[ii]);
+			MTAS_6301->Fill(ii + 36, ii + 36, this->OuterHits[ii]);
 		}
-		auto MTAS_3350 = hismanager->GetPlot<TH2*>("MTAS_3350");
-		auto MTAS_33508 = hismanager->GetPlot<TH2*>("MTAS_33508");
-		auto MTAS_3315 = hismanager->GetPlot<TH1*>("MTAS_3315");
-		auto MTAS_3325 = hismanager->GetPlot<TH1*>("MTAS_3325");
-		auto MTAS_3335 = hismanager->GetPlot<TH1*>("MTAS_3335");
-		auto MTAS_3345 = hismanager->GetPlot<TH1*>("MTAS_3345");
-		auto MTAS_3352 = hismanager->GetPlot<TH2*>("MTAS_3352");
-		auto MTAS_33528 = hismanager->GetPlot<TH2*>("MTAS_33528");
-		auto MTAS_3353 = hismanager->GetPlot<TH2*>("MTAS_3353");
-		auto MTAS_33538 = hismanager->GetPlot<TH2*>("MTAS_33538");
-		auto MTAS_3354 = hismanager->GetPlot<TH2*>("MTAS_3354");
-		auto MTAS_33548 = hismanager->GetPlot<TH2*>("MTAS_33548");
-		auto MTAS_3355 = hismanager->GetPlot<TH2*>("MTAS_3355");
-		auto MTAS_33558 = hismanager->GetPlot<TH2*>("MTAS_33558");
+		auto MTAS_3350 = hismanager->GetRepeated("MTAS_3350", 1);
+		auto MTAS_33508 = hismanager->GetRepeated("MTAS_33508", 1);
+		auto MTAS_3315 = hismanager->GetRepeated("MTAS_3315", 6);
+		auto MTAS_3325 = hismanager->GetRepeated("MTAS_3325", 6);
+		auto MTAS_3335 = hismanager->GetRepeated("MTAS_3335", 6);
+		auto MTAS_3345 = hismanager->GetRepeated("MTAS_3345", 6);
+		auto MTAS_3352 = hismanager->GetRepeated("MTAS_3352", 1);
+		auto MTAS_33528 = hismanager->GetRepeated("MTAS_33528", 1);
+		auto MTAS_3353 = hismanager->GetRepeated("MTAS_3353", 1);
+		auto MTAS_33538 = hismanager->GetRepeated("MTAS_33538", 1);
+		auto MTAS_3354 = hismanager->GetRepeated("MTAS_3354", 1);
+		auto MTAS_33548 = hismanager->GetRepeated("MTAS_33548", 1);
+		auto MTAS_3355 = hismanager->GetRepeated("MTAS_3355", 1);
+		auto MTAS_33558 = hismanager->GetRepeated("MTAS_33558", 1);
 		for (int ii = 0; ii < 6; ++ii) {
-			std::string id = std::to_string(ii);
+			hismanager->RepeatedFill(MTAS_336X_F[ii], this->Position[ii], this->RawCenter[2 * ii]);
 
-			std::string name = "MTAS_336" + id + "_F";
-			hismanager->Fill(name, this->Position[ii], this->RawCenter[2 * ii]);
+			hismanager->RepeatedFill(MTAS_336X_B[ii], this->Position[ii], this->RawCenter[2 * ii + 1]);
 
-			name = "MTAS_336" + id + "_B";
-			hismanager->Fill(name, this->Position[ii], this->RawCenter[2 * ii + 1]);
+			hismanager->RepeatedFill(MTAS_336X[ii], this->Position[ii], (this->RawCenter[2 * ii] + this->RawCenter[2 * ii + 1]) / 2.0);
 
-			name = "MTAS_336" + id;
-			hismanager->Fill(name, this->Position[ii], (this->RawCenter[2 * ii] + this->RawCenter[2 * ii + 1]) / 2.0);
+			MTAS_3315->Fill(ii, this->CrystalEnergy[ii]);
+			MTAS_3325->Fill(ii, this->CrystalEnergy[ii + 6]);
+			MTAS_3335->Fill(ii, this->CrystalEnergy[ii + 12]);
+			MTAS_3345->Fill(ii, this->CrystalEnergy[ii + 18]);
 
-			MTAS_3315->Fill(this->CrystalEnergy[ii]);
-			MTAS_3325->Fill(this->CrystalEnergy[ii + 6]);
-			MTAS_3335->Fill(this->CrystalEnergy[ii + 12]);
-			MTAS_3345->Fill(this->CrystalEnergy[ii + 18]);
+			MTAS_3350->Fill(0, this->TotalEnergy[0], this->CrystalEnergy[ii + 6]);
+			MTAS_3350->Fill(0, this->TotalEnergy[0], this->CrystalEnergy[ii + 12]);
+			MTAS_3350->Fill(0, this->TotalEnergy[0], this->CrystalEnergy[ii + 18]);
 
-			MTAS_3350->Fill(this->TotalEnergy[0], this->CrystalEnergy[ii + 6]);
-			MTAS_3350->Fill(this->TotalEnergy[0], this->CrystalEnergy[ii + 12]);
-			MTAS_3350->Fill(this->TotalEnergy[0], this->CrystalEnergy[ii + 18]);
+			MTAS_3352->Fill(0, this->TotalEnergy[0], this->CrystalEnergy[ii]);
 
-			MTAS_3352->Fill(this->TotalEnergy[0], this->CrystalEnergy[ii]);
+			MTAS_3353->Fill(0, this->TotalEnergy[1], this->CrystalEnergy[ii]);
 
-			MTAS_3353->Fill(this->TotalEnergy[1], this->CrystalEnergy[ii]);
+			MTAS_33508->Fill(0, this->TotalEnergy[0], this->CrystalEnergy[ii + 6]);
+			MTAS_33508->Fill(0, this->TotalEnergy[0], this->CrystalEnergy[ii + 12]);
+			MTAS_33508->Fill(0, this->TotalEnergy[0], this->CrystalEnergy[ii + 18]);
 
-			MTAS_33508->Fill(this->TotalEnergy[0], this->CrystalEnergy[ii + 6]);
-			MTAS_33508->Fill(this->TotalEnergy[0], this->CrystalEnergy[ii + 12]);
-			MTAS_33508->Fill(this->TotalEnergy[0], this->CrystalEnergy[ii + 18]);
+			MTAS_33528->Fill(0, this->TotalEnergy[0], this->CrystalEnergy[ii]);
 
-			MTAS_33528->Fill(this->TotalEnergy[0], this->CrystalEnergy[ii]);
-
-			MTAS_33538->Fill(this->TotalEnergy[1], this->CrystalEnergy[ii]);
+			MTAS_33538->Fill(0, this->TotalEnergy[1], this->CrystalEnergy[ii]);
 
 			if ((not this->MiddleFire) and (not this->OuterFire)) {
-				MTAS_3355->Fill(this->TotalEnergy[0], this->CrystalEnergy[ii]);
-				MTAS_33558->Fill(this->TotalEnergy[0], this->CrystalEnergy[ii]);
+				MTAS_3355->Fill(0, this->TotalEnergy[0], this->CrystalEnergy[ii]);
+				MTAS_33558->Fill(0, this->TotalEnergy[0], this->CrystalEnergy[ii]);
 				if (not this->InnerFire) {
-					MTAS_3354->Fill(this->TotalEnergy[0], this->CrystalEnergy[ii]);
-					MTAS_33548->Fill(this->TotalEnergy[0], this->CrystalEnergy[ii]);
+					MTAS_3354->Fill(0, this->TotalEnergy[0], this->CrystalEnergy[ii]);
+					MTAS_33548->Fill(0, this->TotalEnergy[0], this->CrystalEnergy[ii]);
 				}
 			}
 		}
@@ -1965,38 +1994,38 @@ void MtasProcessor::FillNoLogicBetaPlots(PLOTS::PlotRegistry* hismanager) {
 		hismanager->Fill("MTAS_43028", this->TotalEnergy[0], this->currevttime / (60.0 * 60.0));
 
 		if (this->diagnosticplots) {
-			auto MTAS_3431 = hismanager->GetPlot<TH2*>("MTAS_3431");
-			auto MTAS_3432 = hismanager->GetPlot<TH2*>("MTAS_3432");
-			auto MTAS_3433 = hismanager->GetPlot<TH2*>("MTAS_3433");
-			auto MTAS_3434 = hismanager->GetPlot<TH2*>("MTAS_3434");
-			auto MTAS_3531 = hismanager->GetPlot<TH2*>("MTAS_3531");
-			auto MTAS_3532 = hismanager->GetPlot<TH2*>("MTAS_3532");
-			auto MTAS_3533 = hismanager->GetPlot<TH2*>("MTAS_3533");
-			auto MTAS_3534 = hismanager->GetPlot<TH2*>("MTAS_3534");
+			auto MTAS_3431 = hismanager->GetRepeated("MTAS_3431", 48);
+			auto MTAS_3432 = hismanager->GetRepeated("MTAS_3432", 48);
+			auto MTAS_3433 = hismanager->GetRepeated("MTAS_3433", 48);
+			auto MTAS_3434 = hismanager->GetRepeated("MTAS_3434", 48);
+			auto MTAS_3531 = hismanager->GetRepeated("MTAS_3531", 48);
+			auto MTAS_3532 = hismanager->GetRepeated("MTAS_3532", 48);
+			auto MTAS_3533 = hismanager->GetRepeated("MTAS_3533", 48);
+			auto MTAS_3534 = hismanager->GetRepeated("MTAS_3534", 48);
 			for (int ii = 0; ii < 6; ++ii) {
-				MTAS_3431->Fill(this->RawCenter[2 * ii], 2 * ii);
-				MTAS_3431->Fill(this->RawCenter[2 * ii + 1], 2 * ii + 1);
+				MTAS_3431->Fill(2 * ii, this->RawCenter[2 * ii], 2 * ii);
+				MTAS_3431->Fill(2 * ii + 1, this->RawCenter[2 * ii + 1], 2 * ii + 1);
 
-				MTAS_3432->Fill(this->RawInner[2 * ii], 2 * ii);
-				MTAS_3432->Fill(this->RawInner[2 * ii + 1], 2 * ii + 1);
+				MTAS_3432->Fill(2 * ii, this->RawInner[2 * ii], 2 * ii);
+				MTAS_3432->Fill(2 * ii + 1, this->RawInner[2 * ii + 1], 2 * ii + 1);
 
-				MTAS_3433->Fill(this->RawMiddle[2 * ii], 2 * ii);
-				MTAS_3433->Fill(this->RawMiddle[2 * ii + 1], 2 * ii + 1);
+				MTAS_3433->Fill(2 * ii, this->RawMiddle[2 * ii], 2 * ii);
+				MTAS_3433->Fill(2 * ii + 1, this->RawMiddle[2 * ii + 1], 2 * ii + 1);
 
-				MTAS_3434->Fill(this->RawOuter[2 * ii], 2 * ii);
-				MTAS_3434->Fill(this->RawOuter[2 * ii + 1], 2 * ii + 1);
+				MTAS_3434->Fill(2 * ii, this->RawOuter[2 * ii], 2 * ii);
+				MTAS_3434->Fill(2 * ii + 1, this->RawOuter[2 * ii + 1], 2 * ii + 1);
 
-				MTAS_3531->Fill(this->CalCenter[2 * ii], 2 * ii);
-				MTAS_3531->Fill(this->CalCenter[2 * ii + 1], 2 * ii + 1);
+				MTAS_3531->Fill(2 * ii, this->CalCenter[2 * ii], 2 * ii);
+				MTAS_3531->Fill(2 * ii + 1, this->CalCenter[2 * ii + 1], 2 * ii + 1);
 
-				MTAS_3532->Fill(this->CalInner[2 * ii], 2 * ii);
-				MTAS_3532->Fill(this->CalInner[2 * ii + 1], 2 * ii + 1);
+				MTAS_3532->Fill(2 * ii, this->CalInner[2 * ii], 2 * ii);
+				MTAS_3532->Fill(2 * ii + 1, this->CalInner[2 * ii + 1], 2 * ii + 1);
 
-				MTAS_3533->Fill(this->CalMiddle[2 * ii], 2 * ii);
-				MTAS_3533->Fill(this->CalMiddle[2 * ii + 1], 2 * ii + 1);
+				MTAS_3533->Fill(2 * ii, this->CalMiddle[2 * ii], 2 * ii);
+				MTAS_3533->Fill(2 * ii + 1, this->CalMiddle[2 * ii + 1], 2 * ii + 1);
 
-				MTAS_3534->Fill(this->CalOuter[2 * ii], 2 * ii);
-				MTAS_3534->Fill(this->CalOuter[2 * ii + 1], 2 * ii + 1);
+				MTAS_3534->Fill(2 * ii, this->CalOuter[2 * ii], 2 * ii);
+				MTAS_3534->Fill(2 * ii + 1, this->CalOuter[2 * ii + 1], 2 * ii + 1);
 			}
 		}
 	}
@@ -2012,90 +2041,94 @@ void MtasProcessor::FillNonBetaPlots(PLOTS::PlotRegistry* hismanager) {
 		hismanager->Fill("MTAS_3172", this->currevttime / (60.0 * 60.0));
 		for (int ii = 0; ii < 6; ++ii) {
 			auto currhx = this->HexagonShapes[ii].center;
+			auto currbin = this->HexagonBins[ii];
 			if (this->CenterHits[2 * ii]) {
 				for (size_t jj = 0; jj < this->CenterHits[2 * ii]; ++jj) {
-					this->MTAS_2401->Fill(currhx.first, currhx.second, 1.0);
-					this->MTAS_2403->Fill(currhx.first, currhx.second, 1.0);
+					hismanager->FillPolyBin(this->MTAS_2401, currbin, currhx.first, currhx.second, 1.0);
+					hismanager->FillPolyBin(this->MTAS_2403, currbin, currhx.first, currhx.second, 1.0);
 				}
 			}
 			if (this->CenterHits[2 * ii + 1]) {
-				for (size_t jj = 0; jj < this->CenterHits[2 * ii]; ++jj) {
-					this->MTAS_2402->Fill(currhx.first, currhx.second, 1.0);
-					this->MTAS_2403->Fill(currhx.first, currhx.second, -1.0);
+				for (size_t jj = 0; jj < this->CenterHits[2 * ii + 1]; ++jj) {
+					hismanager->FillPolyBin(this->MTAS_2402, currbin, currhx.first, currhx.second, 1.0);
+					hismanager->FillPolyBin(this->MTAS_2403, currbin, currhx.first, currhx.second, -1.0);
 				}
 			}
 			if (this->CenterHits[2 * ii] and this->CenterHits[2 * ii + 1]) {
-				this->MTAS_2400->Fill(currhx.first, currhx.second, 1.0);
+				hismanager->FillPolyBin(this->MTAS_2400, currbin, currhx.first, currhx.second, 1.0);
 			}
 
 			currhx = this->HexagonShapes[ii + 6].center;
+			currbin = this->HexagonBins[ii + 6];
 			if (this->InnerHits[2 * ii]) {
 				for (size_t jj = 0; jj < this->InnerHits[2 * ii]; ++jj) {
-					this->MTAS_2401->Fill(currhx.first, currhx.second, 1.0);
-					this->MTAS_2403->Fill(currhx.first, currhx.second, 1.0);
+					hismanager->FillPolyBin(this->MTAS_2401, currbin, currhx.first, currhx.second, 1.0);
+					hismanager->FillPolyBin(this->MTAS_2403, currbin, currhx.first, currhx.second, 1.0);
 				}
 			}
 			if (this->InnerHits[2 * ii + 1]) {
-				for (size_t jj = 0; jj < this->InnerHits[2 * ii]; ++jj) {
-					this->MTAS_2402->Fill(currhx.first, currhx.second, 1.0);
-					this->MTAS_2403->Fill(currhx.first, currhx.second, -1.0);
+				for (size_t jj = 0; jj < this->InnerHits[2 * ii + 1]; ++jj) {
+					hismanager->FillPolyBin(this->MTAS_2402, currbin, currhx.first, currhx.second, 1.0);
+					hismanager->FillPolyBin(this->MTAS_2403, currbin, currhx.first, currhx.second, -1.0);
 				}
 			}
 			if (this->InnerHits[2 * ii] and this->InnerHits[2 * ii + 1]) {
-				this->MTAS_2400->Fill(currhx.first, currhx.second, 1.0);
+				hismanager->FillPolyBin(this->MTAS_2400, currbin, currhx.first, currhx.second, 1.0);
 			}
 
 			currhx = this->HexagonShapes[ii + 12].center;
+			currbin = this->HexagonBins[ii + 12];
 			if (this->MiddleHits[2 * ii]) {
 				for (size_t jj = 0; jj < this->MiddleHits[2 * ii]; ++jj) {
-					this->MTAS_2401->Fill(currhx.first, currhx.second, 1.0);
-					this->MTAS_2403->Fill(currhx.first, currhx.second, 1.0);
+					hismanager->FillPolyBin(this->MTAS_2401, currbin, currhx.first, currhx.second, 1.0);
+					hismanager->FillPolyBin(this->MTAS_2403, currbin, currhx.first, currhx.second, 1.0);
 				}
 			}
 			if (this->MiddleHits[2 * ii + 1]) {
-				for (size_t jj = 0; jj < this->MiddleHits[2 * ii]; ++jj) {
-					this->MTAS_2402->Fill(currhx.first, currhx.second, 1.0);
-					this->MTAS_2403->Fill(currhx.first, currhx.second, -1.0);
+				for (size_t jj = 0; jj < this->MiddleHits[2 * ii + 1]; ++jj) {
+					hismanager->FillPolyBin(this->MTAS_2402, currbin, currhx.first, currhx.second, 1.0);
+					hismanager->FillPolyBin(this->MTAS_2403, currbin, currhx.first, currhx.second, -1.0);
 				}
 			}
 			if (this->MiddleHits[2 * ii] and this->MiddleHits[2 * ii + 1]) {
-				this->MTAS_2400->Fill(currhx.first, currhx.second, 1.0);
+				hismanager->FillPolyBin(this->MTAS_2400, currbin, currhx.first, currhx.second, 1.0);
 			}
 
 			currhx = this->HexagonShapes[ii + 18].center;
+			currbin = this->HexagonBins[ii + 18];
 			if (this->OuterHits[2 * ii]) {
 				for (size_t jj = 0; jj < this->OuterHits[2 * ii]; ++jj) {
-					this->MTAS_2401->Fill(currhx.first, currhx.second, 1.0);
-					this->MTAS_2403->Fill(currhx.first, currhx.second, 1.0);
+					hismanager->FillPolyBin(this->MTAS_2401, currbin, currhx.first, currhx.second, 1.0);
+					hismanager->FillPolyBin(this->MTAS_2403, currbin, currhx.first, currhx.second, 1.0);
 				}
 			}
 			if (this->OuterHits[2 * ii + 1]) {
-				for (size_t jj = 0; jj < this->OuterHits[2 * ii]; ++jj) {
-					this->MTAS_2402->Fill(currhx.first, currhx.second, 1.0);
-					this->MTAS_2403->Fill(currhx.first, currhx.second, -1.0);
+				for (size_t jj = 0; jj < this->OuterHits[2 * ii + 1]; ++jj) {
+					hismanager->FillPolyBin(this->MTAS_2402, currbin, currhx.first, currhx.second, 1.0);
+					hismanager->FillPolyBin(this->MTAS_2403, currbin, currhx.first, currhx.second, -1.0);
 				}
 			}
 			if (this->OuterHits[2 * ii] and this->OuterHits[2 * ii + 1]) {
-				this->MTAS_2400->Fill(currhx.first, currhx.second, 1.0);
+				hismanager->FillPolyBin(this->MTAS_2400, currbin, currhx.first, currhx.second, 1.0);
 			}
 		}
 
 		hismanager->Fill("MTAS_3100", this->TotalEnergy[0]);
 
-		hismanager->Fill("MTAS_3110", this->TotalEnergy[1]);
-		hismanager->Fill("MTAS_3120", this->TotalEnergy[2]);
-		hismanager->Fill("MTAS_3130", this->TotalEnergy[3]);
-		hismanager->Fill("MTAS_3140", this->TotalEnergy[4]);
+		hismanager->RepeatedFill("MTAS_3110", this->TotalEnergy[1]);
+		hismanager->RepeatedFill("MTAS_3120", this->TotalEnergy[2]);
+		hismanager->RepeatedFill("MTAS_3130", this->TotalEnergy[3]);
+		hismanager->RepeatedFill("MTAS_3140", this->TotalEnergy[4]);
 
 		hismanager->Fill("MTAS_3151", this->TotalEnergy[0], this->TotalEnergy[1]);
 		hismanager->Fill("MTAS_31518", this->TotalEnergy[0], this->TotalEnergy[1]);
 
 		if ((not this->MiddleFire) and (not this->OuterFire)) {
-			hismanager->Fill("MTAS_3157", this->TotalEnergy[0], this->TotalEnergy[1]);
-			hismanager->Fill("MTAS_31578", this->TotalEnergy[0], this->TotalEnergy[1]);
+			hismanager->RepeatedFill("MTAS_3157", this->TotalEnergy[0], this->TotalEnergy[1]);
+			hismanager->RepeatedFill("MTAS_31578", this->TotalEnergy[0], this->TotalEnergy[1]);
 			if (not this->InnerFire) {
-				hismanager->Fill("MTAS_3156", this->TotalEnergy[0], this->TotalEnergy[1]);
-				hismanager->Fill("MTAS_31568", this->TotalEnergy[0], this->TotalEnergy[1]);
+				hismanager->RepeatedFill("MTAS_3156", this->TotalEnergy[0], this->TotalEnergy[1]);
+				hismanager->RepeatedFill("MTAS_31568", this->TotalEnergy[0], this->TotalEnergy[1]);
 			}
 		}
 
@@ -2133,85 +2166,80 @@ void MtasProcessor::FillNonBetaPlots(PLOTS::PlotRegistry* hismanager) {
 			}
 		}
 
-		auto MTAS_3101 = hismanager->GetPlot<TH2*>("MTAS_3101");
+		auto MTAS_3101 = hismanager->GetRepeated("MTAS_3101", 48);
 		auto MTAS_6100 = hismanager->GetPlot<TH2*>("MTAS_6100");
-		auto MTAS_6102 = hismanager->GetPlot<TH2*>("MTAS_6102");
+		auto MTAS_6102 = hismanager->GetRepeated("MTAS_6102", 48);
 		for (int ii = 0; ii < 24; ++ii) {
-			MTAS_3101->Fill(this->CrystalEnergy[ii], ii);
+			MTAS_3101->Fill(ii, this->CrystalEnergy[ii], ii);
 			MTAS_6100->Fill(2 * ii, this->SegmentDataVec[ii].fronttimestamp - this->FirstTime);
 			MTAS_6100->Fill(2 * ii + 1, this->SegmentDataVec[ii].backtimestamp - this->FirstTime);
-			MTAS_6102->Fill(ii, this->SegmentDataVec[ii].fronttimestamp - this->SegmentDataVec[ii].backtimestamp);
+			MTAS_6102->Fill(ii, ii, this->SegmentDataVec[ii].fronttimestamp - this->SegmentDataVec[ii].backtimestamp);
 		}
-		auto MTAS_3102 = hismanager->GetPlot<TH2*>("MTAS_3102");
-		auto MTAS_3103 = hismanager->GetPlot<TH2*>("MTAS_3103");
-		auto MTAS_6101 = hismanager->GetPlot<TH2*>("MTAS_6101");
+		auto MTAS_3102 = hismanager->GetRepeated("MTAS_3102", 48);
+		auto MTAS_3103 = hismanager->GetRepeated("MTAS_3103", 48);
+		auto MTAS_6101 = hismanager->GetRepeated("MTAS_6101", 48);
 		for (int ii = 0; ii < 12; ++ii) {
-			MTAS_3102->Fill(this->RawCenter[ii], ii);
-			MTAS_3102->Fill(this->RawInner[ii], ii + 12);
-			MTAS_3102->Fill(this->RawMiddle[ii], ii + 24);
-			MTAS_3102->Fill(this->RawOuter[ii], ii + 36);
-			MTAS_3103->Fill(this->Center[ii], ii);
-			MTAS_3103->Fill(this->Inner[ii], ii + 12);
-			MTAS_3103->Fill(this->Middle[ii], ii + 24);
-			MTAS_3103->Fill(this->Outer[ii], ii + 36);
-			MTAS_6101->Fill(ii, this->CenterHits[ii]);
-			MTAS_6101->Fill(ii + 12, this->InnerHits[ii]);
-			MTAS_6101->Fill(ii + 24, this->MiddleHits[ii]);
-			MTAS_6101->Fill(ii + 36, this->OuterHits[ii]);
+			MTAS_3102->Fill(ii, this->RawCenter[ii], ii);
+			MTAS_3102->Fill(ii + 12, this->RawInner[ii], ii + 12);
+			MTAS_3102->Fill(ii + 24, this->RawMiddle[ii], ii + 24);
+			MTAS_3102->Fill(ii + 36, this->RawOuter[ii], ii + 36);
+			MTAS_3103->Fill(ii, this->Center[ii], ii);
+			MTAS_3103->Fill(ii + 12, this->Inner[ii], ii + 12);
+			MTAS_3103->Fill(ii + 24, this->Middle[ii], ii + 24);
+			MTAS_3103->Fill(ii + 36, this->Outer[ii], ii + 36);
+			MTAS_6101->Fill(ii, ii, this->CenterHits[ii]);
+			MTAS_6101->Fill(ii + 12, ii + 12, this->InnerHits[ii]);
+			MTAS_6101->Fill(ii + 24, ii + 24, this->MiddleHits[ii]);
+			MTAS_6101->Fill(ii + 36, ii + 36, this->OuterHits[ii]);
 		}
-		auto MTAS_3150 = hismanager->GetPlot<TH2*>("MTAS_3150");
-		auto MTAS_31508 = hismanager->GetPlot<TH2*>("MTAS_31508");
-		auto MTAS_3115 = hismanager->GetPlot<TH1*>("MTAS_3115");
-		auto MTAS_3125 = hismanager->GetPlot<TH1*>("MTAS_3125");
-		auto MTAS_3135 = hismanager->GetPlot<TH1*>("MTAS_3135");
-		auto MTAS_3145 = hismanager->GetPlot<TH1*>("MTAS_3145");
-		auto MTAS_3152 = hismanager->GetPlot<TH2*>("MTAS_3152");
-		auto MTAS_31528 = hismanager->GetPlot<TH2*>("MTAS_31528");
-		auto MTAS_3153 = hismanager->GetPlot<TH2*>("MTAS_3153");
-		auto MTAS_31538 = hismanager->GetPlot<TH2*>("MTAS_31538");
-		auto MTAS_3154 = hismanager->GetPlot<TH2*>("MTAS_3154");
-		auto MTAS_31548 = hismanager->GetPlot<TH2*>("MTAS_31548");
-		auto MTAS_3155 = hismanager->GetPlot<TH2*>("MTAS_3155");
-		auto MTAS_31558 = hismanager->GetPlot<TH2*>("MTAS_31558");
+		auto MTAS_3150 = hismanager->GetRepeated("MTAS_3150", 1);
+		auto MTAS_31508 = hismanager->GetRepeated("MTAS_31508", 1);
+		auto MTAS_3115 = hismanager->GetRepeated("MTAS_3115", 6);
+		auto MTAS_3125 = hismanager->GetRepeated("MTAS_3125", 6);
+		auto MTAS_3135 = hismanager->GetRepeated("MTAS_3135", 6);
+		auto MTAS_3145 = hismanager->GetRepeated("MTAS_3145", 6);
+		auto MTAS_3152 = hismanager->GetRepeated("MTAS_3152", 1);
+		auto MTAS_31528 = hismanager->GetRepeated("MTAS_31528", 1);
+		auto MTAS_3153 = hismanager->GetRepeated("MTAS_3153", 1);
+		auto MTAS_31538 = hismanager->GetRepeated("MTAS_31538", 1);
+		auto MTAS_3154 = hismanager->GetRepeated("MTAS_3154", 1);
+		auto MTAS_31548 = hismanager->GetRepeated("MTAS_31548", 1);
+		auto MTAS_3155 = hismanager->GetRepeated("MTAS_3155", 1);
+		auto MTAS_31558 = hismanager->GetRepeated("MTAS_31558", 1);
 		for (int ii = 0; ii < 6; ++ii) {
-			std::string id = std::to_string(ii);
+			hismanager->RepeatedFill(MTAS_316X_F[ii], this->Position[ii], this->RawCenter[2 * ii]);
 
-			std::string name = "MTAS_316" + id + "_F";
-			hismanager->Fill(name, this->Position[ii], this->RawCenter[2 * ii]);
+			hismanager->RepeatedFill(MTAS_316X_B[ii], this->Position[ii], this->RawCenter[2 * ii + 1]);
 
-			name = "MTAS_316" + id + "_B";
-			hismanager->Fill(name, this->Position[ii], this->RawCenter[2 * ii + 1]);
+			hismanager->RepeatedFill(MTAS_316X[ii], this->Position[ii], (this->RawCenter[2 * ii] + this->RawCenter[2 * ii + 1]) / 2.0);
 
-			name = "MTAS_316" + id;
-			hismanager->Fill(name, this->Position[ii], (this->RawCenter[2 * ii] + this->RawCenter[2 * ii + 1]) / 2.0);
+			MTAS_3115->Fill(ii, this->CrystalEnergy[ii]);
+			MTAS_3125->Fill(ii, this->CrystalEnergy[ii + 6]);
+			MTAS_3135->Fill(ii, this->CrystalEnergy[ii + 12]);
+			MTAS_3145->Fill(ii, this->CrystalEnergy[ii + 18]);
 
-			MTAS_3115->Fill(this->CrystalEnergy[ii]);
-			MTAS_3125->Fill(this->CrystalEnergy[ii + 6]);
-			MTAS_3135->Fill(this->CrystalEnergy[ii + 12]);
-			MTAS_3145->Fill(this->CrystalEnergy[ii + 18]);
+			MTAS_3150->Fill(0, this->TotalEnergy[0], this->CrystalEnergy[ii + 6]);
+			MTAS_3150->Fill(0, this->TotalEnergy[0], this->CrystalEnergy[ii + 12]);
+			MTAS_3150->Fill(0, this->TotalEnergy[0], this->CrystalEnergy[ii + 18]);
 
-			MTAS_3150->Fill(this->TotalEnergy[0], this->CrystalEnergy[ii + 6]);
-			MTAS_3150->Fill(this->TotalEnergy[0], this->CrystalEnergy[ii + 12]);
-			MTAS_3150->Fill(this->TotalEnergy[0], this->CrystalEnergy[ii + 18]);
+			MTAS_3152->Fill(0, this->TotalEnergy[0], this->CrystalEnergy[ii]);
 
-			MTAS_3152->Fill(this->TotalEnergy[0], this->CrystalEnergy[ii]);
+			MTAS_3153->Fill(0, this->TotalEnergy[1], this->CrystalEnergy[ii]);
 
-			MTAS_3153->Fill(this->TotalEnergy[1], this->CrystalEnergy[ii]);
+			MTAS_31508->Fill(0, this->TotalEnergy[0], this->CrystalEnergy[ii + 6]);
+			MTAS_31508->Fill(0, this->TotalEnergy[0], this->CrystalEnergy[ii + 12]);
+			MTAS_31508->Fill(0, this->TotalEnergy[0], this->CrystalEnergy[ii + 18]);
 
-			MTAS_31508->Fill(this->TotalEnergy[0], this->CrystalEnergy[ii + 6]);
-			MTAS_31508->Fill(this->TotalEnergy[0], this->CrystalEnergy[ii + 12]);
-			MTAS_31508->Fill(this->TotalEnergy[0], this->CrystalEnergy[ii + 18]);
+			MTAS_31528->Fill(0, this->TotalEnergy[0], this->CrystalEnergy[ii]);
 
-			MTAS_31528->Fill(this->TotalEnergy[0], this->CrystalEnergy[ii]);
-
-			MTAS_31538->Fill(this->TotalEnergy[1], this->CrystalEnergy[ii]);
+			MTAS_31538->Fill(0, this->TotalEnergy[1], this->CrystalEnergy[ii]);
 
 			if ((not this->MiddleFire) and (not this->OuterFire)) {
-				MTAS_3155->Fill(this->TotalEnergy[0], this->CrystalEnergy[ii]);
-				MTAS_31558->Fill(this->TotalEnergy[0], this->CrystalEnergy[ii]);
+				MTAS_3155->Fill(0, this->TotalEnergy[0], this->CrystalEnergy[ii]);
+				MTAS_31558->Fill(0, this->TotalEnergy[0], this->CrystalEnergy[ii]);
 				if (not this->InnerFire) {
-					MTAS_3154->Fill(this->TotalEnergy[0], this->CrystalEnergy[ii]);
-					MTAS_31548->Fill(this->TotalEnergy[0], this->CrystalEnergy[ii]);
+					MTAS_3154->Fill(0, this->TotalEnergy[0], this->CrystalEnergy[ii]);
+					MTAS_31548->Fill(0, this->TotalEnergy[0], this->CrystalEnergy[ii]);
 				}
 			}
 		}
@@ -2254,38 +2282,38 @@ void MtasProcessor::FillNoLogicNonBetaPlots(PLOTS::PlotRegistry* hismanager) {
 		hismanager->Fill("MTAS_41028", this->TotalEnergy[0], this->currevttime / (60.0 * 60.0));
 
 		if (this->diagnosticplots) {
-			auto MTAS_3411 = hismanager->GetPlot<TH2*>("MTAS_3411");
-			auto MTAS_3412 = hismanager->GetPlot<TH2*>("MTAS_3412");
-			auto MTAS_3413 = hismanager->GetPlot<TH2*>("MTAS_3413");
-			auto MTAS_3414 = hismanager->GetPlot<TH2*>("MTAS_3414");
-			auto MTAS_3511 = hismanager->GetPlot<TH2*>("MTAS_3511");
-			auto MTAS_3512 = hismanager->GetPlot<TH2*>("MTAS_3512");
-			auto MTAS_3513 = hismanager->GetPlot<TH2*>("MTAS_3513");
-			auto MTAS_3514 = hismanager->GetPlot<TH2*>("MTAS_3514");
+			auto MTAS_3411 = hismanager->GetRepeated("MTAS_3411", 48);
+			auto MTAS_3412 = hismanager->GetRepeated("MTAS_3412", 48);
+			auto MTAS_3413 = hismanager->GetRepeated("MTAS_3413", 48);
+			auto MTAS_3414 = hismanager->GetRepeated("MTAS_3414", 48);
+			auto MTAS_3511 = hismanager->GetRepeated("MTAS_3511", 48);
+			auto MTAS_3512 = hismanager->GetRepeated("MTAS_3512", 48);
+			auto MTAS_3513 = hismanager->GetRepeated("MTAS_3513", 48);
+			auto MTAS_3514 = hismanager->GetRepeated("MTAS_3514", 48);
 			for (int ii = 0; ii < 6; ++ii) {
-				MTAS_3411->Fill(this->RawCenter[2 * ii], 2 * ii);
-				MTAS_3411->Fill(this->RawCenter[2 * ii + 1], 2 * ii + 1);
+				MTAS_3411->Fill(2 * ii, this->RawCenter[2 * ii], 2 * ii);
+				MTAS_3411->Fill(2 * ii + 1, this->RawCenter[2 * ii + 1], 2 * ii + 1);
 
-				MTAS_3412->Fill(this->RawInner[2 * ii], 2 * ii);
-				MTAS_3412->Fill(this->RawInner[2 * ii + 1], 2 * ii + 1);
+				MTAS_3412->Fill(2 * ii, this->RawInner[2 * ii], 2 * ii);
+				MTAS_3412->Fill(2 * ii + 1, this->RawInner[2 * ii + 1], 2 * ii + 1);
 
-				MTAS_3413->Fill(this->RawMiddle[2 * ii], 2 * ii);
-				MTAS_3413->Fill(this->RawMiddle[2 * ii + 1], 2 * ii + 1);
+				MTAS_3413->Fill(2 * ii, this->RawMiddle[2 * ii], 2 * ii);
+				MTAS_3413->Fill(2 * ii + 1, this->RawMiddle[2 * ii + 1], 2 * ii + 1);
 
-				MTAS_3414->Fill(this->RawOuter[2 * ii], 2 * ii);
-				MTAS_3414->Fill(this->RawOuter[2 * ii + 1], 2 * ii + 1);
+				MTAS_3414->Fill(2 * ii, this->RawOuter[2 * ii], 2 * ii);
+				MTAS_3414->Fill(2 * ii + 1, this->RawOuter[2 * ii + 1], 2 * ii + 1);
 
-				MTAS_3511->Fill(this->CalCenter[2 * ii], 2 * ii);
-				MTAS_3511->Fill(this->CalCenter[2 * ii + 1], 2 * ii + 1);
+				MTAS_3511->Fill(2 * ii, this->CalCenter[2 * ii], 2 * ii);
+				MTAS_3511->Fill(2 * ii + 1, this->CalCenter[2 * ii + 1], 2 * ii + 1);
 
-				MTAS_3512->Fill(this->CalInner[2 * ii], 2 * ii);
-				MTAS_3512->Fill(this->CalInner[2 * ii + 1], 2 * ii + 1);
+				MTAS_3512->Fill(2 * ii, this->CalInner[2 * ii], 2 * ii);
+				MTAS_3512->Fill(2 * ii + 1, this->CalInner[2 * ii + 1], 2 * ii + 1);
 
-				MTAS_3513->Fill(this->CalMiddle[2 * ii], 2 * ii);
-				MTAS_3513->Fill(this->CalMiddle[2 * ii + 1], 2 * ii + 1);
+				MTAS_3513->Fill(2 * ii, this->CalMiddle[2 * ii], 2 * ii);
+				MTAS_3513->Fill(2 * ii + 1, this->CalMiddle[2 * ii + 1], 2 * ii + 1);
 
-				MTAS_3514->Fill(this->CalOuter[2 * ii], 2 * ii);
-				MTAS_3514->Fill(this->CalOuter[2 * ii + 1], 2 * ii + 1);
+				MTAS_3514->Fill(2 * ii, this->CalOuter[2 * ii], 2 * ii);
+				MTAS_3514->Fill(2 * ii + 1, this->CalOuter[2 * ii + 1], 2 * ii + 1);
 			}
 		}
 	}

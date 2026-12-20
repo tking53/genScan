@@ -177,6 +177,8 @@ private:
 	double hexagonsize;
 	double hexagonpad;
 	std::vector<Geometry::hexagon> HexagonShapes;
+	/// hit map (MTAS_24xx/25xx/26xx) bin of each hexagon's center, looked up once in DeclarePlots
+	std::vector<int> HexagonBins;
 
 	// anti-beta hit map
 	TH2Poly* MTAS_2400;

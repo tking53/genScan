@@ -115,6 +115,12 @@ The python scripts contain no extension and are mostly used for automated calibr
 The root scripts do have their extensions (.cxx) when installed.
 The root scripts are self contained and use standard C++ and root features.
 
+### Input Files
+The `ldf` and `pacman_ldf` formats sort the files of one run by number (PREFIX.ldf, PREFIX-1.ldf, PREFIX-2.ldf, ...), so they can be given in any order.
+This is only done when all the files share one prefix, otherwise they are read in the order they are given.
+Use `--in-order` to always keep the given order.
+The `inputfiles` tree in the root output lists the files in the order they were read.
+
 ### Output Files
 In addition to the root file output, four more files are created.
 A list file containing the names, sizes, titles, and bounds of each histogram.

@@ -3,6 +3,7 @@
 #include "EventSummary.hpp"
 #include "HistogramManager.hpp"
 #include <TTree.h>
+#include <algorithm>
 #include <limits>
 #include <stdexcept>
 #include <string>
@@ -140,8 +141,8 @@ PidProcessor::PidProcessor(const std::string& log)
 	summary->GetDetectorSummary(this->AllDefaultRegex["pid"], this->SummaryData);
 
 	for (const auto& evt : this->SummaryData) {
-		auto group = evt->GetGroup();
-		auto subtype = evt->GetSubType();
+		const auto& group = evt->GetGroup();
+		const auto& subtype = evt->GetSubType();
 
 		// Skip all events from VANDLE crate.
 		// This are all duplicated channels. Will think of a clever way to handle if they become needed.
@@ -599,121 +600,121 @@ void PidProcessor::Finalize() {
 }
 
 void PidProcessor::DeclarePlots(PLOTS::PlotRegistry* hismanager) {
-	hismanager->RegisterPlot<TH1F>("PID_001", "DB3P0 Anode - FP1XP1 TDiff; TDiff (ns)", this->h1dsettings.at(1));
-	hismanager->RegisterPlot<TH1F>("PID_002", "DB3P0 Anode - FP1XP2 TDiff; TDiff (ns)", this->h1dsettings.at(2));
-	hismanager->RegisterPlot<TH1F>("PID_003", "DB3P1 Anode - FP1XP1 TDiff; TDiff (ns)", this->h1dsettings.at(3));
-	hismanager->RegisterPlot<TH1F>("PID_004", "DB3P1 Anode - FP1XP2 TDiff; TDiff (ns)", this->h1dsettings.at(4));
-	hismanager->RegisterPlot<TH1F>("PID_005", "DB3 Scint L - FP1XP1 TDiff; TDiff (ns)", this->h1dsettings.at(5));
-	hismanager->RegisterPlot<TH1F>("PID_006", "DB3 Scint L - FP1XP2 TDiff; TDiff (ns)", this->h1dsettings.at(6));
-	hismanager->RegisterPlot<TH1F>("PID_007", "DB3 Scint R - FP1XP1 TDiff; TDiff (ns)", this->h1dsettings.at(7));
-	hismanager->RegisterPlot<TH1F>("PID_008", "DB3 Scint R - FP1XP2 TDiff; TDiff (ns)", this->h1dsettings.at(8));
+	hismanager->RegisterPlot<TH1D>("PID_001", "DB3P0 Anode - FP1XP1 TDiff; TDiff (ns)", this->h1dsettings.at(1));
+	hismanager->RegisterPlot<TH1D>("PID_002", "DB3P0 Anode - FP1XP2 TDiff; TDiff (ns)", this->h1dsettings.at(2));
+	hismanager->RegisterPlot<TH1D>("PID_003", "DB3P1 Anode - FP1XP1 TDiff; TDiff (ns)", this->h1dsettings.at(3));
+	hismanager->RegisterPlot<TH1D>("PID_004", "DB3P1 Anode - FP1XP2 TDiff; TDiff (ns)", this->h1dsettings.at(4));
+	hismanager->RegisterPlot<TH1D>("PID_005", "DB3 Scint L - FP1XP1 TDiff; TDiff (ns)", this->h1dsettings.at(5));
+	hismanager->RegisterPlot<TH1D>("PID_006", "DB3 Scint L - FP1XP2 TDiff; TDiff (ns)", this->h1dsettings.at(6));
+	hismanager->RegisterPlot<TH1D>("PID_007", "DB3 Scint R - FP1XP1 TDiff; TDiff (ns)", this->h1dsettings.at(7));
+	hismanager->RegisterPlot<TH1D>("PID_008", "DB3 Scint R - FP1XP2 TDiff; TDiff (ns)", this->h1dsettings.at(8));
 
-	hismanager->RegisterPlot<TH2F>("PID_009", "FP1: Pin 1 Energy vs DB3P0A-FP1XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(9));
-	hismanager->RegisterPlot<TH2F>("PID_010", "FP1: Pin 2 Energy vs DB3P0A-FP1XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(10));
-	hismanager->RegisterPlot<TH2F>("PID_011", "FP1: Pin 3 Energy vs DB3P0A-FP1XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(11));
-	hismanager->RegisterPlot<TH2F>("PID_012", "FP1: Pin 4 Energy vs DB3P0A-FP1XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(12));
+	hismanager->RegisterPlot<TH2D>("PID_009", "FP1: Pin 1 Energy vs DB3P0A-FP1XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(9));
+	hismanager->RegisterPlot<TH2D>("PID_010", "FP1: Pin 2 Energy vs DB3P0A-FP1XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(10));
+	hismanager->RegisterPlot<TH2D>("PID_011", "FP1: Pin 3 Energy vs DB3P0A-FP1XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(11));
+	hismanager->RegisterPlot<TH2D>("PID_012", "FP1: Pin 4 Energy vs DB3P0A-FP1XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(12));
 
-	hismanager->RegisterPlot<TH2F>("PID_013", "FP1: Pin 1 Energy vs DB3P1A-FP1XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(13));
-	hismanager->RegisterPlot<TH2F>("PID_014", "FP1: Pin 2 Energy vs DB3P1A-FP1XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(14));
-	hismanager->RegisterPlot<TH2F>("PID_015", "FP1: Pin 3 Energy vs DB3P1A-FP1XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(15));
-	hismanager->RegisterPlot<TH2F>("PID_016", "FP1: Pin 4 Energy vs DB3P1A-FP1XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(16));
+	hismanager->RegisterPlot<TH2D>("PID_013", "FP1: Pin 1 Energy vs DB3P1A-FP1XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(13));
+	hismanager->RegisterPlot<TH2D>("PID_014", "FP1: Pin 2 Energy vs DB3P1A-FP1XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(14));
+	hismanager->RegisterPlot<TH2D>("PID_015", "FP1: Pin 3 Energy vs DB3P1A-FP1XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(15));
+	hismanager->RegisterPlot<TH2D>("PID_016", "FP1: Pin 4 Energy vs DB3P1A-FP1XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(16));
 
-	hismanager->RegisterPlot<TH2F>("PID_017", "FP1: Pin 1 Energy vs DB3SL-FP1XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(17));
-	hismanager->RegisterPlot<TH2F>("PID_018", "FP1: Pin 2 Energy vs DB3SL-FP1XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(18));
-	hismanager->RegisterPlot<TH2F>("PID_019", "FP1: Pin 3 Energy vs DB3SL-FP1XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(19));
-	hismanager->RegisterPlot<TH2F>("PID_020", "FP1: Pin 4 Energy vs DB3SL-FP1XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(20));
+	hismanager->RegisterPlot<TH2D>("PID_017", "FP1: Pin 1 Energy vs DB3SL-FP1XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(17));
+	hismanager->RegisterPlot<TH2D>("PID_018", "FP1: Pin 2 Energy vs DB3SL-FP1XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(18));
+	hismanager->RegisterPlot<TH2D>("PID_019", "FP1: Pin 3 Energy vs DB3SL-FP1XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(19));
+	hismanager->RegisterPlot<TH2D>("PID_020", "FP1: Pin 4 Energy vs DB3SL-FP1XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(20));
 
-	hismanager->RegisterPlot<TH2F>("PID_021", "FP1: Pin 1 Energy vs DB3SR-FP1XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(21));
-	hismanager->RegisterPlot<TH2F>("PID_022", "FP1: Pin 2 Energy vs DB3SR-FP1XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(22));
-	hismanager->RegisterPlot<TH2F>("PID_023", "FP1: Pin 3 Energy vs DB3SR-FP1XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(23));
-	hismanager->RegisterPlot<TH2F>("PID_024", "FP1: Pin 4 Energy vs DB3SR-FP1XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(24));
+	hismanager->RegisterPlot<TH2D>("PID_021", "FP1: Pin 1 Energy vs DB3SR-FP1XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(21));
+	hismanager->RegisterPlot<TH2D>("PID_022", "FP1: Pin 2 Energy vs DB3SR-FP1XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(22));
+	hismanager->RegisterPlot<TH2D>("PID_023", "FP1: Pin 3 Energy vs DB3SR-FP1XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(23));
+	hismanager->RegisterPlot<TH2D>("PID_024", "FP1: Pin 4 Energy vs DB3SR-FP1XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(24));
 
-	hismanager->RegisterPlot<TH2F>("PID_025", "FP1: Pin 1 Energy vs DB5S-FP1XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(25));
-	hismanager->RegisterPlot<TH2F>("PID_026", "FP1: Pin 2 Energy vs DB5S-FP1XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(26));
-	hismanager->RegisterPlot<TH2F>("PID_027", "FP1: Pin 3 Energy vs DB5S-FP1XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(26));
-	hismanager->RegisterPlot<TH2F>("PID_028", "FP1: Pin 4 Energy vs DB5S-FP1XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(27));
+	hismanager->RegisterPlot<TH2D>("PID_025", "FP1: Pin 1 Energy vs DB5S-FP1XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(25));
+	hismanager->RegisterPlot<TH2D>("PID_026", "FP1: Pin 2 Energy vs DB5S-FP1XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(26));
+	hismanager->RegisterPlot<TH2D>("PID_027", "FP1: Pin 3 Energy vs DB5S-FP1XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(26));
+	hismanager->RegisterPlot<TH2D>("PID_028", "FP1: Pin 4 Energy vs DB5S-FP1XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(27));
 
 	// FP2
-	hismanager->RegisterPlot<TH1F>("PID_101", "DB3P0 Anode - FP2XP1 TDiff; TDiff (ns)", this->h1dsettings.at(101));
-	hismanager->RegisterPlot<TH1F>("PID_102", "DB3P0 Anode - FP2XP2 TDiff; TDiff (ns)", this->h1dsettings.at(102));
-	hismanager->RegisterPlot<TH1F>("PID_103", "DB3P1 Anode - FP2XP1 TDiff; TDiff (ns)", this->h1dsettings.at(103));
-	hismanager->RegisterPlot<TH1F>("PID_104", "DB3P1 Anode - FP2XP2 TDiff; TDiff (ns)", this->h1dsettings.at(104));
-	hismanager->RegisterPlot<TH1F>("PID_105", "DB3 Scint L - FP2XP1 TDiff; TDiff (ns)", this->h1dsettings.at(105));
-	hismanager->RegisterPlot<TH1F>("PID_106", "DB3 Scint L - FP2XP2 TDiff; TDiff (ns)", this->h1dsettings.at(106));
-	hismanager->RegisterPlot<TH1F>("PID_107", "DB3 Scint R - FP2XP1 TDiff; TDiff (ns)", this->h1dsettings.at(107));
-	hismanager->RegisterPlot<TH1F>("PID_108", "DB3 Scint R - FP2XP2 TDiff; TDiff (ns)", this->h1dsettings.at(108));
+	hismanager->RegisterPlot<TH1D>("PID_101", "DB3P0 Anode - FP2XP1 TDiff; TDiff (ns)", this->h1dsettings.at(101));
+	hismanager->RegisterPlot<TH1D>("PID_102", "DB3P0 Anode - FP2XP2 TDiff; TDiff (ns)", this->h1dsettings.at(102));
+	hismanager->RegisterPlot<TH1D>("PID_103", "DB3P1 Anode - FP2XP1 TDiff; TDiff (ns)", this->h1dsettings.at(103));
+	hismanager->RegisterPlot<TH1D>("PID_104", "DB3P1 Anode - FP2XP2 TDiff; TDiff (ns)", this->h1dsettings.at(104));
+	hismanager->RegisterPlot<TH1D>("PID_105", "DB3 Scint L - FP2XP1 TDiff; TDiff (ns)", this->h1dsettings.at(105));
+	hismanager->RegisterPlot<TH1D>("PID_106", "DB3 Scint L - FP2XP2 TDiff; TDiff (ns)", this->h1dsettings.at(106));
+	hismanager->RegisterPlot<TH1D>("PID_107", "DB3 Scint R - FP2XP1 TDiff; TDiff (ns)", this->h1dsettings.at(107));
+	hismanager->RegisterPlot<TH1D>("PID_108", "DB3 Scint R - FP2XP2 TDiff; TDiff (ns)", this->h1dsettings.at(108));
 
-	hismanager->RegisterPlot<TH2F>("PID_109", "FP2: Pin 1 Energy vs DB3P0A-FP2XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(109));
-	hismanager->RegisterPlot<TH2F>("PID_110", "FP2: Pin 2 Energy vs DB3P0A-FP2XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(110));
-	hismanager->RegisterPlot<TH2F>("PID_111", "FP2: Pin 3 Energy vs DB3P0A-FP2XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(111));
-	hismanager->RegisterPlot<TH2F>("PID_112", "FP2: Pin 4 Energy vs DB3P0A-FP2XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(112));
+	hismanager->RegisterPlot<TH2D>("PID_109", "FP2: Pin 1 Energy vs DB3P0A-FP2XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(109));
+	hismanager->RegisterPlot<TH2D>("PID_110", "FP2: Pin 2 Energy vs DB3P0A-FP2XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(110));
+	hismanager->RegisterPlot<TH2D>("PID_111", "FP2: Pin 3 Energy vs DB3P0A-FP2XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(111));
+	hismanager->RegisterPlot<TH2D>("PID_112", "FP2: Pin 4 Energy vs DB3P0A-FP2XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(112));
 
-	hismanager->RegisterPlot<TH2F>("PID_113", "FP2: Pin 1 Energy vs DB3P1A-FP2XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(113));
-	hismanager->RegisterPlot<TH2F>("PID_114", "FP2: Pin 2 Energy vs DB3P1A-FP2XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(114));
-	hismanager->RegisterPlot<TH2F>("PID_115", "FP2: Pin 3 Energy vs DB3P1A-FP2XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(115));
-	hismanager->RegisterPlot<TH2F>("PID_116", "FP2: Pin 4 Energy vs DB3P1A-FP2XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(116));
+	hismanager->RegisterPlot<TH2D>("PID_113", "FP2: Pin 1 Energy vs DB3P1A-FP2XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(113));
+	hismanager->RegisterPlot<TH2D>("PID_114", "FP2: Pin 2 Energy vs DB3P1A-FP2XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(114));
+	hismanager->RegisterPlot<TH2D>("PID_115", "FP2: Pin 3 Energy vs DB3P1A-FP2XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(115));
+	hismanager->RegisterPlot<TH2D>("PID_116", "FP2: Pin 4 Energy vs DB3P1A-FP2XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(116));
 
-	hismanager->RegisterPlot<TH2F>("PID_117", "FP2: Pin 1 Energy vs DB3SL-FP2XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(117));
-	hismanager->RegisterPlot<TH2F>("PID_118", "FP2: Pin 2 Energy vs DB3SL-FP2XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(118));
-	hismanager->RegisterPlot<TH2F>("PID_119", "FP2: Pin 3 Energy vs DB3SL-FP2XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(119));
-	hismanager->RegisterPlot<TH2F>("PID_120", "FP2: Pin 4 Energy vs DB3SL-FP2XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(120));
+	hismanager->RegisterPlot<TH2D>("PID_117", "FP2: Pin 1 Energy vs DB3SL-FP2XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(117));
+	hismanager->RegisterPlot<TH2D>("PID_118", "FP2: Pin 2 Energy vs DB3SL-FP2XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(118));
+	hismanager->RegisterPlot<TH2D>("PID_119", "FP2: Pin 3 Energy vs DB3SL-FP2XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(119));
+	hismanager->RegisterPlot<TH2D>("PID_120", "FP2: Pin 4 Energy vs DB3SL-FP2XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(120));
 
-	hismanager->RegisterPlot<TH2F>("PID_121", "FP2: Pin 1 Energy vs DB3SR-FP2XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(121));
-	hismanager->RegisterPlot<TH2F>("PID_122", "FP2: Pin 2 Energy vs DB3SR-FP2XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(122));
-	hismanager->RegisterPlot<TH2F>("PID_123", "FP2: Pin 3 Energy vs DB3SR-FP2XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(123));
-	hismanager->RegisterPlot<TH2F>("PID_124", "FP2: Pin 4 Energy vs DB3SR-FP2XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(124));
+	hismanager->RegisterPlot<TH2D>("PID_121", "FP2: Pin 1 Energy vs DB3SR-FP2XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(121));
+	hismanager->RegisterPlot<TH2D>("PID_122", "FP2: Pin 2 Energy vs DB3SR-FP2XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(122));
+	hismanager->RegisterPlot<TH2D>("PID_123", "FP2: Pin 3 Energy vs DB3SR-FP2XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(123));
+	hismanager->RegisterPlot<TH2D>("PID_124", "FP2: Pin 4 Energy vs DB3SR-FP2XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(124));
 
-	hismanager->RegisterPlot<TH2F>("PID_125", "FP2: Pin 1 Energy vs DB5S-FP2XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(125));
-	hismanager->RegisterPlot<TH2F>("PID_126", "FP2: Pin 2 Energy vs DB5S-FP2XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(126));
-	hismanager->RegisterPlot<TH2F>("PID_127", "FP2: Pin 3 Energy vs DB5S-FP2XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(126));
-	hismanager->RegisterPlot<TH2F>("PID_128", "FP2: Pin 4 Energy vs DB5S-FP2XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(127));
+	hismanager->RegisterPlot<TH2D>("PID_125", "FP2: Pin 1 Energy vs DB5S-FP2XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(125));
+	hismanager->RegisterPlot<TH2D>("PID_126", "FP2: Pin 2 Energy vs DB5S-FP2XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(126));
+	hismanager->RegisterPlot<TH2D>("PID_127", "FP2: Pin 3 Energy vs DB5S-FP2XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(126));
+	hismanager->RegisterPlot<TH2D>("PID_128", "FP2: Pin 4 Energy vs DB5S-FP2XP1; TDiff (ns); Energy (keV)", this->h2dsettings.at(127));
 
-	hismanager->RegisterPlot<TH2F>("PID_200", "FP1: Pin 2 vs Pin 1 Energy; Energy (keV); Energy (keV)", this->h2dsettings.at(200));
-	hismanager->RegisterPlot<TH2F>("PID_201", "FP1: Pin 3 vs Pin 1 Energy; Energy (keV); Energy (keV)", this->h2dsettings.at(201));
-	hismanager->RegisterPlot<TH2F>("PID_202", "FP1: Pin 4 vs Pin 1 Energy; Energy (keV); Energy (keV)", this->h2dsettings.at(202));
-	hismanager->RegisterPlot<TH2F>("PID_203", "FP2: Pin 2 vs Pin 1 Energy; Energy (keV); Energy (keV)", this->h2dsettings.at(203));
-	hismanager->RegisterPlot<TH2F>("PID_204", "FP2: Pin 3 vs Pin 1 Energy; Energy (keV); Energy (keV)", this->h2dsettings.at(204));
-	hismanager->RegisterPlot<TH2F>("PID_205", "FP2: Pin 4 vs Pin 1 Energy; Energy (keV); Energy (keV)", this->h2dsettings.at(205));
+	hismanager->RegisterPlot<TH2D>("PID_200", "FP1: Pin 2 vs Pin 1 Energy; Energy (keV); Energy (keV)", this->h2dsettings.at(200));
+	hismanager->RegisterPlot<TH2D>("PID_201", "FP1: Pin 3 vs Pin 1 Energy; Energy (keV); Energy (keV)", this->h2dsettings.at(201));
+	hismanager->RegisterPlot<TH2D>("PID_202", "FP1: Pin 4 vs Pin 1 Energy; Energy (keV); Energy (keV)", this->h2dsettings.at(202));
+	hismanager->RegisterPlot<TH2D>("PID_203", "FP2: Pin 2 vs Pin 1 Energy; Energy (keV); Energy (keV)", this->h2dsettings.at(203));
+	hismanager->RegisterPlot<TH2D>("PID_204", "FP2: Pin 3 vs Pin 1 Energy; Energy (keV); Energy (keV)", this->h2dsettings.at(204));
+	hismanager->RegisterPlot<TH2D>("PID_205", "FP2: Pin 4 vs Pin 1 Energy; Energy (keV); Energy (keV)", this->h2dsettings.at(205));
 
-	hismanager->RegisterPlot<TH1F>("PID_300", "DB3 PPAC0 Left - Right; TDiff (ns)", this->h1dsettings.at(300));
-	hismanager->RegisterPlot<TH1F>("PID_301", "DB3 PPAC0 Up - Down; TDiff (ns)", this->h1dsettings.at(301));
+	hismanager->RegisterPlot<TH1D>("PID_300", "DB3 PPAC0 Left - Right; TDiff (ns)", this->h1dsettings.at(300));
+	hismanager->RegisterPlot<TH1D>("PID_301", "DB3 PPAC0 Up - Down; TDiff (ns)", this->h1dsettings.at(301));
 
-	hismanager->RegisterPlot<TH1F>("PID_310", "DB3 PPAC1 Left - Right; TDiff (ns)", this->h1dsettings.at(310));
-	hismanager->RegisterPlot<TH1F>("PID_311", "DB3 PPAC1 Up - Down; TDiff (ns)", this->h1dsettings.at(311));
+	hismanager->RegisterPlot<TH1D>("PID_310", "DB3 PPAC1 Left - Right; TDiff (ns)", this->h1dsettings.at(310));
+	hismanager->RegisterPlot<TH1D>("PID_311", "DB3 PPAC1 Up - Down; TDiff (ns)", this->h1dsettings.at(311));
 
-	hismanager->RegisterPlot<TH1F>("PID_400", "DB4 PPAC0 Left - Right; TDiff (ns)", this->h1dsettings.at(400));
-	hismanager->RegisterPlot<TH1F>("PID_401", "DB4 PPAC0 Up - Down; TDiff (ns)", this->h1dsettings.at(401));
+	hismanager->RegisterPlot<TH1D>("PID_400", "DB4 PPAC0 Left - Right; TDiff (ns)", this->h1dsettings.at(400));
+	hismanager->RegisterPlot<TH1D>("PID_401", "DB4 PPAC0 Up - Down; TDiff (ns)", this->h1dsettings.at(401));
 
-	hismanager->RegisterPlot<TH1F>("PID_410", "DB4 PPAC1 Left - Right; TDiff (ns)", this->h1dsettings.at(410));
-	hismanager->RegisterPlot<TH1F>("PID_411", "DB4 PPAC1 Up - Down; TDiff (ns)", this->h1dsettings.at(411));
+	hismanager->RegisterPlot<TH1D>("PID_410", "DB4 PPAC1 Left - Right; TDiff (ns)", this->h1dsettings.at(410));
+	hismanager->RegisterPlot<TH1D>("PID_411", "DB4 PPAC1 Up - Down; TDiff (ns)", this->h1dsettings.at(411));
 
-	hismanager->RegisterPlot<TH1F>("PID_500", "DB5 PPAC0 Left - Right; TDiff (ns)", this->h1dsettings.at(500));
-	hismanager->RegisterPlot<TH1F>("PID_501", "DB5 PPAC0 Up - Down; TDiff (ns)", this->h1dsettings.at(501));
+	hismanager->RegisterPlot<TH1D>("PID_500", "DB5 PPAC0 Left - Right; TDiff (ns)", this->h1dsettings.at(500));
+	hismanager->RegisterPlot<TH1D>("PID_501", "DB5 PPAC0 Up - Down; TDiff (ns)", this->h1dsettings.at(501));
 
-	hismanager->RegisterPlot<TH1F>("PID_510", "DB5 PPAC1 Left - Right; TDiff (ns)", this->h1dsettings.at(510));
-	hismanager->RegisterPlot<TH1F>("PID_511", "DB5 PPAC1 Up - Down; TDiff (ns)", this->h1dsettings.at(511));
+	hismanager->RegisterPlot<TH1D>("PID_510", "DB5 PPAC1 Left - Right; TDiff (ns)", this->h1dsettings.at(510));
+	hismanager->RegisterPlot<TH1D>("PID_511", "DB5 PPAC1 Up - Down; TDiff (ns)", this->h1dsettings.at(511));
 
-	hismanager->RegisterPlot<TH2F>("PID_3000", "DB3 PPAC0 Image; TDiff (ns); TDiff (ns)", this->h2dsettings.at(3000));
-	hismanager->RegisterPlot<TH2F>("PID_3010", "DB3 PPAC1 Image; TDiff (ns); TDiff (ns)", this->h2dsettings.at(3010));
+	hismanager->RegisterPlot<TH2D>("PID_3000", "DB3 PPAC0 Image; TDiff (ns); TDiff (ns)", this->h2dsettings.at(3000));
+	hismanager->RegisterPlot<TH2D>("PID_3010", "DB3 PPAC1 Image; TDiff (ns); TDiff (ns)", this->h2dsettings.at(3010));
 
-	hismanager->RegisterPlot<TH2F>("PID_4000", "DB4 PPAC0 Image; TDiff (ns); TDiff (ns)", this->h2dsettings.at(4000));
-	hismanager->RegisterPlot<TH2F>("PID_4010", "DB4 PPAC1 Image; TDiff (ns); TDiff (ns)", this->h2dsettings.at(4010));
+	hismanager->RegisterPlot<TH2D>("PID_4000", "DB4 PPAC0 Image; TDiff (ns); TDiff (ns)", this->h2dsettings.at(4000));
+	hismanager->RegisterPlot<TH2D>("PID_4010", "DB4 PPAC1 Image; TDiff (ns); TDiff (ns)", this->h2dsettings.at(4010));
 
-	hismanager->RegisterPlot<TH2F>("PID_5000", "DB5 PPAC0 Image; TDiff (ns); TDiff (ns)", this->h2dsettings.at(5000));
-	hismanager->RegisterPlot<TH2F>("PID_5010", "DB5 PPAC1 Image; TDiff (ns); TDiff (ns)", this->h2dsettings.at(5010));
+	hismanager->RegisterPlot<TH2D>("PID_5000", "DB5 PPAC0 Image; TDiff (ns); TDiff (ns)", this->h2dsettings.at(5000));
+	hismanager->RegisterPlot<TH2D>("PID_5010", "DB5 PPAC1 Image; TDiff (ns); TDiff (ns)", this->h2dsettings.at(5010));
 
 	for (size_t ii = 0; ii < this->isotopetags.size(); ++ii) {
 		std::string label = "PID_9000" + std::to_string(ii);
 		std::string title = "Rate of Isotope " + this->isotopetags.at(ii) + " ; Time (s); counts/s";
-		hismanager->RegisterPlot<TH1F>(label, title, this->h1dsettings.at(9000));
+		hismanager->RegisterPlot<TH1D>(label, title, this->h1dsettings.at(9000));
 
 		label = "PID_9001" + std::to_string(ii);
 		title = "Rate of Isotope " + this->isotopetags.at(ii) + " ; Time (min); counts/min";
-		hismanager->RegisterPlot<TH1F>(label, title, this->h1dsettings.at(9001));
+		hismanager->RegisterPlot<TH1D>(label, title, this->h1dsettings.at(9001));
 
 		label = "PID_9002" + std::to_string(ii);
 		title = "Rate of Isotope " + this->isotopetags.at(ii) + " ; Time (hr); counts/hr";
-		hismanager->RegisterPlot<TH1F>(label, title, this->h1dsettings.at(9002));
+		hismanager->RegisterPlot<TH1D>(label, title, this->h1dsettings.at(9002));
 	}
 
 	this->console->info("Finished Declaring Plots");
@@ -755,8 +756,11 @@ void PidProcessor::CleanupTree() {
 	this->db3 = ProcessorStruct::DEFAULT_DBOX_STRUCT;
 	this->db4 = ProcessorStruct::DEFAULT_DBOX_STRUCT;
 	this->db5 = ProcessorStruct::DEFAULT_DBOX_STRUCT;
-	this->fp1 = ProcessorStruct::DEFAULT_FP_STRUCT;
-	this->fp2 = ProcessorStruct::DEFAULT_FP_STRUCT;
+	// reset in place, copying DEFAULT_FP_STRUCT would copy its vectors every event
+	for (auto* fp : {&this->fp1, &this->fp2}) {
+		std::fill(fp->xplas.begin(), fp->xplas.end(), ProcessorStruct::DEFAULT_PIDDET_STRUCT);
+		std::fill(fp->pin.begin(), fp->pin.end(), ProcessorStruct::DEFAULT_PIDDET_STRUCT);
+	}
 	for (auto& iter : fp1Tofs) {
 		iter = std::numeric_limits<double>::max();
 	}

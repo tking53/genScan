@@ -21,7 +21,7 @@ HagridProcessor::HagridProcessor(const std::string& log)
 
 	eventhistory->GetCurrentEventSummary()->GetDetectorSummary(this->AllDefaultRegex["hagrid"], this->SummaryData);
 	for (const auto& evt : this->SummaryData) {
-		auto currgroup = evt->GetGroup();
+		const auto& currgroup = evt->GetGroup();
 		int groupnum = std::stoi(currgroup);
 		bool isupstream = evt->HasTag(upstreamtag);
 		bool isdownstream = evt->HasTag(downstreamtag);
@@ -142,38 +142,38 @@ void HagridProcessor::Finalize() {
 }
 
 void HagridProcessor::DeclarePlots(PLOTS::PlotRegistry* hismanager) {
-	hismanager->RegisterPlot<TH2F>("HAGRID_4000", "Hagrid Energy; Energy (keV); Hagrid Number (arb.)", 16384, 0, 16384, this->NumHagrid, 0, this->NumHagrid);
-	hismanager->RegisterPlot<TH1F>("HAGRID_5000", "Hagrid sum; Energy (keV)", 16384, 0, 16384);
-	hismanager->RegisterPlot<TH1F>("HAGRID_5005", "Hagrid stack; Energy (keV)", 16384, 0, 16384);
-	hismanager->RegisterPlot<TH1F>("HAGRID_5010", "Upstream Hagrid sum; Energy (keV)", 16384, 0, 16384);
-	hismanager->RegisterPlot<TH1F>("HAGRID_5015", "Upstream Hagrid stack; Energy (keV)", 16384, 0, 16384);
-	hismanager->RegisterPlot<TH1F>("HAGRID_5020", "Downstream Hagrid sum; Energy (keV)", 16384, 0, 16384);
-	hismanager->RegisterPlot<TH1F>("HAGRID_5025", "Downstream Hagrid stack; Energy (keV)", 16384, 0, 16384);
+	hismanager->RegisterPlot<TH2D>("HAGRID_4000", "Hagrid Energy; Energy (keV); Hagrid Number (arb.)", 16384, 0, 16384, this->NumHagrid, 0, this->NumHagrid);
+	hismanager->RegisterPlot<TH1D>("HAGRID_5000", "Hagrid sum; Energy (keV)", 16384, 0, 16384);
+	hismanager->RegisterPlot<TH1D>("HAGRID_5005", "Hagrid stack; Energy (keV)", 16384, 0, 16384);
+	hismanager->RegisterPlot<TH1D>("HAGRID_5010", "Upstream Hagrid sum; Energy (keV)", 16384, 0, 16384);
+	hismanager->RegisterPlot<TH1D>("HAGRID_5015", "Upstream Hagrid stack; Energy (keV)", 16384, 0, 16384);
+	hismanager->RegisterPlot<TH1D>("HAGRID_5020", "Downstream Hagrid sum; Energy (keV)", 16384, 0, 16384);
+	hismanager->RegisterPlot<TH1D>("HAGRID_5025", "Downstream Hagrid stack; Energy (keV)", 16384, 0, 16384);
 
-	hismanager->RegisterPlot<TH2F>("HAGRID_5000_TIME_S", "Hagrid sum decay; Energy (keV); Time Since First Evt (s)", 16384, 0, 16384, 1024, 0, 1024);
-	hismanager->RegisterPlot<TH2F>("HAGRID_5005_TIME_S", "Hagrid stack decay; Energy (keV); Time Since First Evt (s)", 16384, 0, 16384, 1024, 0, 1024);
-	hismanager->RegisterPlot<TH2F>("HAGRID_5010_TIME_S", "Upstream Hagrid sum decay; Energy (keV); Time Since First Evt (s)", 16384, 0, 16384, 1024, 0, 1024);
-	hismanager->RegisterPlot<TH2F>("HAGRID_5015_TIME_S", "Upstream Hagrid stack decay; Energy (keV); Time Since First Evt (s)", 16384, 0, 16384, 1024, 0, 1024);
-	hismanager->RegisterPlot<TH2F>("HAGRID_5020_TIME_S", "Downstream Hagrid sum decay; Energy (keV); Time Since First Evt (s)", 16384, 0, 16384, 1024, 0, 1024);
-	hismanager->RegisterPlot<TH2F>("HAGRID_5025_TIME_S", "Downstream Hagrid stack decay; Energy (keV); Time Since First Evt (s)", 16384, 0, 16384, 1024, 0, 1024);
+	hismanager->RegisterPlot<TH2D>("HAGRID_5000_TIME_S", "Hagrid sum decay; Energy (keV); Time Since First Evt (s)", 16384, 0, 16384, 1024, 0, 1024);
+	hismanager->RegisterPlot<TH2D>("HAGRID_5005_TIME_S", "Hagrid stack decay; Energy (keV); Time Since First Evt (s)", 16384, 0, 16384, 1024, 0, 1024);
+	hismanager->RegisterPlot<TH2D>("HAGRID_5010_TIME_S", "Upstream Hagrid sum decay; Energy (keV); Time Since First Evt (s)", 16384, 0, 16384, 1024, 0, 1024);
+	hismanager->RegisterPlot<TH2D>("HAGRID_5015_TIME_S", "Upstream Hagrid stack decay; Energy (keV); Time Since First Evt (s)", 16384, 0, 16384, 1024, 0, 1024);
+	hismanager->RegisterPlot<TH2D>("HAGRID_5020_TIME_S", "Downstream Hagrid sum decay; Energy (keV); Time Since First Evt (s)", 16384, 0, 16384, 1024, 0, 1024);
+	hismanager->RegisterPlot<TH2D>("HAGRID_5025_TIME_S", "Downstream Hagrid stack decay; Energy (keV); Time Since First Evt (s)", 16384, 0, 16384, 1024, 0, 1024);
 
-	hismanager->RegisterPlot<TH2F>("HAGRID_5000_TIME_M", "Hagrid sum decay; Energy (keV); Time Since First Evt (min)", 16384, 0, 16384, 1024, 0, 1024);
-	hismanager->RegisterPlot<TH2F>("HAGRID_5005_TIME_M", "Hagrid stack decay; Energy (keV); Time Since First Evt (min)", 16384, 0, 16384, 1024, 0, 1024);
-	hismanager->RegisterPlot<TH2F>("HAGRID_5010_TIME_M", "Upstream Hagrid sum decay; Energy (keV); Time Since First Evt (min)", 16384, 0, 16384, 1024, 0, 1024);
-	hismanager->RegisterPlot<TH2F>("HAGRID_5015_TIME_M", "Upstream Hagrid stack decay; Energy (keV); Time Since First Evt (min)", 16384, 0, 16384, 1024, 0, 1024);
-	hismanager->RegisterPlot<TH2F>("HAGRID_5020_TIME_M", "Downstream Hagrid sum decay; Energy (keV); Time Since First Evt (min)", 16384, 0, 16384, 1024, 0, 1024);
-	hismanager->RegisterPlot<TH2F>("HAGRID_5025_TIME_M", "Downstream Hagrid stack decay; Energy (keV); Time Since First Evt (min)", 16384, 0, 16384, 1024, 0, 1024);
+	hismanager->RegisterPlot<TH2D>("HAGRID_5000_TIME_M", "Hagrid sum decay; Energy (keV); Time Since First Evt (min)", 16384, 0, 16384, 1024, 0, 1024);
+	hismanager->RegisterPlot<TH2D>("HAGRID_5005_TIME_M", "Hagrid stack decay; Energy (keV); Time Since First Evt (min)", 16384, 0, 16384, 1024, 0, 1024);
+	hismanager->RegisterPlot<TH2D>("HAGRID_5010_TIME_M", "Upstream Hagrid sum decay; Energy (keV); Time Since First Evt (min)", 16384, 0, 16384, 1024, 0, 1024);
+	hismanager->RegisterPlot<TH2D>("HAGRID_5015_TIME_M", "Upstream Hagrid stack decay; Energy (keV); Time Since First Evt (min)", 16384, 0, 16384, 1024, 0, 1024);
+	hismanager->RegisterPlot<TH2D>("HAGRID_5020_TIME_M", "Downstream Hagrid sum decay; Energy (keV); Time Since First Evt (min)", 16384, 0, 16384, 1024, 0, 1024);
+	hismanager->RegisterPlot<TH2D>("HAGRID_5025_TIME_M", "Downstream Hagrid stack decay; Energy (keV); Time Since First Evt (min)", 16384, 0, 16384, 1024, 0, 1024);
 
-	hismanager->RegisterPlot<TH2F>("HAGRID_5000_TIME_H", "Hagrid sum decay; Energy (keV); Time Since First Evt (hr)", 16384, 0, 16384, 1024, 0, 1024);
-	hismanager->RegisterPlot<TH2F>("HAGRID_5005_TIME_H", "Hagrid stack decay; Energy (keV); Time Since First Evt (hr)", 16384, 0, 16384, 1024, 0, 1024);
-	hismanager->RegisterPlot<TH2F>("HAGRID_5010_TIME_H", "Upstream Hagrid sum decay; Energy (keV); Time Since First Evt (hr)", 16384, 0, 16384, 1024, 0, 1024);
-	hismanager->RegisterPlot<TH2F>("HAGRID_5015_TIME_H", "Upstream Hagrid stack decay; Energy (keV); Time Since First Evt (hr)", 16384, 0, 16384, 1024, 0, 1024);
-	hismanager->RegisterPlot<TH2F>("HAGRID_5020_TIME_H", "Downstream Hagrid sum decay; Energy (keV); Time Since First Evt (hr)", 16384, 0, 16384, 1024, 0, 1024);
-	hismanager->RegisterPlot<TH2F>("HAGRID_5025_TIME_H", "Downstream Hagrid stack decay; Energy (keV); Time Since First Evt (hr)", 16384, 0, 16384, 1024, 0, 1024);
+	hismanager->RegisterPlot<TH2D>("HAGRID_5000_TIME_H", "Hagrid sum decay; Energy (keV); Time Since First Evt (hr)", 16384, 0, 16384, 1024, 0, 1024);
+	hismanager->RegisterPlot<TH2D>("HAGRID_5005_TIME_H", "Hagrid stack decay; Energy (keV); Time Since First Evt (hr)", 16384, 0, 16384, 1024, 0, 1024);
+	hismanager->RegisterPlot<TH2D>("HAGRID_5010_TIME_H", "Upstream Hagrid sum decay; Energy (keV); Time Since First Evt (hr)", 16384, 0, 16384, 1024, 0, 1024);
+	hismanager->RegisterPlot<TH2D>("HAGRID_5015_TIME_H", "Upstream Hagrid stack decay; Energy (keV); Time Since First Evt (hr)", 16384, 0, 16384, 1024, 0, 1024);
+	hismanager->RegisterPlot<TH2D>("HAGRID_5020_TIME_H", "Downstream Hagrid sum decay; Energy (keV); Time Since First Evt (hr)", 16384, 0, 16384, 1024, 0, 1024);
+	hismanager->RegisterPlot<TH2D>("HAGRID_5025_TIME_H", "Downstream Hagrid stack decay; Energy (keV); Time Since First Evt (hr)", 16384, 0, 16384, 1024, 0, 1024);
 
-	hismanager->RegisterPlot<TH1F>("HAGRID_6000", "Hagrid decay; Time Since First Evt (s)", 65536, 0, 65536);
-	hismanager->RegisterPlot<TH1F>("HAGRID_6001", "Hagrid decay; Time Since First Evt (min)", 65536, 0, 65536);
-	hismanager->RegisterPlot<TH1F>("HAGRID_6002", "Hagrid decay; Time Since First Evt (hr)", 65536, 0, 65536);
+	hismanager->RegisterPlot<TH1D>("HAGRID_6000", "Hagrid decay; Time Since First Evt (s)", 65536, 0, 65536);
+	hismanager->RegisterPlot<TH1D>("HAGRID_6001", "Hagrid decay; Time Since First Evt (min)", 65536, 0, 65536);
+	hismanager->RegisterPlot<TH1D>("HAGRID_6002", "Hagrid decay; Time Since First Evt (hr)", 65536, 0, 65536);
 
 	this->console->info("Finished Declaring Plots");
 }

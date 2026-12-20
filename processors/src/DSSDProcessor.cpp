@@ -221,14 +221,14 @@ void DSSDProcessor::DeclarePlots(PLOTS::PlotRegistry* hismanager) {
 	for (int i = 0; i < this->numDSSDs; ++i) {
 
 		// XML Histogram overrides need the `id="?"` of the node to match the `.at(?)` id not the root ID
-		hismanager->RegisterPlot<TH2F>(prefix + std::to_string(i) + "00", "DSSD max energy per gain; Energy (keV); Gain (LL-B, LL-I, HG, LG)", this->h2dsettings.at(0));
-		hismanager->RegisterPlot<TH2F>(prefix + std::to_string(i) + "01", "DSSD Beta Image (Highest Energy); X (Strip); Y (Strip)", this->h2dsettings.at(1));
-		hismanager->RegisterPlot<TH2F>(prefix + std::to_string(i) + "02", "DSSD Ion Image (Highest Energy); X (Strip); Y (Strip)", this->h2dsettings.at(2));
-		hismanager->RegisterPlot<TH2F>(prefix + std::to_string(i) + "10", "DSSD multiplicity; Multiplicity; Gain (LL,HG,LG)", this->h2dsettings.at(10));
-		hismanager->RegisterPlot<TH2F>(prefix + std::to_string(i) + "11", "DSSD energy vs strip (LL-B); Energy (keV); Strip (LL-B)", this->h2dsettings.at(11));
-		hismanager->RegisterPlot<TH2F>(prefix + std::to_string(i) + "12", "DSSD energy vs strip (LL-I); Energy (keV); Strip (LL-I)", this->h2dsettings.at(12));
-		hismanager->RegisterPlot<TH2F>(prefix + std::to_string(i) + "13", "DSSD energy vs strip (HG); Energy (keV); Strip (HG)", this->h2dsettings.at(13));
-		hismanager->RegisterPlot<TH2F>(prefix + std::to_string(i) + "14", "DSSD energy vs strip (LG); Energy (keV); Strip (LG)", this->h2dsettings.at(14));
+		hismanager->RegisterPlot<TH2D>(prefix + std::to_string(i) + "00", "DSSD max energy per gain; Energy (keV); Gain (LL-B, LL-I, HG, LG)", this->h2dsettings.at(0));
+		hismanager->RegisterPlot<TH2D>(prefix + std::to_string(i) + "01", "DSSD Beta Image (Highest Energy); X (Strip); Y (Strip)", this->h2dsettings.at(1));
+		hismanager->RegisterPlot<TH2D>(prefix + std::to_string(i) + "02", "DSSD Ion Image (Highest Energy); X (Strip); Y (Strip)", this->h2dsettings.at(2));
+		hismanager->RegisterPlot<TH2D>(prefix + std::to_string(i) + "10", "DSSD multiplicity; Multiplicity; Gain (LL,HG,LG)", this->h2dsettings.at(10));
+		hismanager->RegisterPlot<TH2D>(prefix + std::to_string(i) + "11", "DSSD energy vs strip (LL-B); Energy (keV); Strip (LL-B)", this->h2dsettings.at(11));
+		hismanager->RegisterPlot<TH2D>(prefix + std::to_string(i) + "12", "DSSD energy vs strip (LL-I); Energy (keV); Strip (LL-I)", this->h2dsettings.at(12));
+		hismanager->RegisterPlot<TH2D>(prefix + std::to_string(i) + "13", "DSSD energy vs strip (HG); Energy (keV); Strip (HG)", this->h2dsettings.at(13));
+		hismanager->RegisterPlot<TH2D>(prefix + std::to_string(i) + "14", "DSSD energy vs strip (LG); Energy (keV); Strip (LG)", this->h2dsettings.at(14));
 	}
 
 	this->console->info("Finished Declaring Plots");

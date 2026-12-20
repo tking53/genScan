@@ -37,7 +37,7 @@ RIKENPidProcessor::RIKENPidProcessor(const std::string& log)
 	eventhistory->GetCurrentEventSummary()->GetDetectorSummary(this->AllDefaultRegex["pid"], this->SummaryData);
 
 	for (const auto& evt : this->SummaryData) {
-		auto subtype = evt->GetSubType();
+		const auto& subtype = evt->GetSubType();
 		if (subtype.compare("f7") == 0) {
 			this->currsubtype = SUBTYPE::F7;
 		} else if (subtype.compare("f11") == 0) {
@@ -157,15 +157,15 @@ void RIKENPidProcessor::Finalize() {
 }
 
 void RIKENPidProcessor::DeclarePlots(PLOTS::PlotRegistry* hismanager) {
-	hismanager->RegisterPlot<TH1F>("PID_4000", "TDiff F11_Left - F7_Analog; tdiff (ns)", 1000, -10000, 10000);
-	hismanager->RegisterPlot<TH1F>("PID_4001", "TDiff F11_Right - F7_Analog; tdiff (ns)", 1000, -10000, 10000);
-	hismanager->RegisterPlot<TH1F>("PID_4010", "TDiff F11_Left - F7_Logic; tdiff (ns)", 1000, -10000, 10000);
-	hismanager->RegisterPlot<TH1F>("PID_4011", "TDiff F11_Right - F7_Logic; tdiff (ns)", 1000, -10000, 10000);
+	hismanager->RegisterPlot<TH1D>("PID_4000", "TDiff F11_Left - F7_Analog; tdiff (ns)", 1000, -10000, 10000);
+	hismanager->RegisterPlot<TH1D>("PID_4001", "TDiff F11_Right - F7_Analog; tdiff (ns)", 1000, -10000, 10000);
+	hismanager->RegisterPlot<TH1D>("PID_4010", "TDiff F11_Left - F7_Logic; tdiff (ns)", 1000, -10000, 10000);
+	hismanager->RegisterPlot<TH1D>("PID_4011", "TDiff F11_Right - F7_Logic; tdiff (ns)", 1000, -10000, 10000);
 
-	hismanager->RegisterPlot<TH1F>("PID_4100", "TDiff F11_Left - F7_Analog; CFD tdiff (ns)", 1000, -10000, 10000);
-	hismanager->RegisterPlot<TH1F>("PID_4101", "TDiff F11_Right - F7_Analog; CFD tdiff (ns)", 1000, -10000, 10000);
-	hismanager->RegisterPlot<TH1F>("PID_4110", "TDiff F11_Left - F7_Logic; CFD tdiff (ns)", 1000, -10000, 10000);
-	hismanager->RegisterPlot<TH1F>("PID_4111", "TDiff F11_Right - F7_Logic; CFD tdiff (ns)", 1000, -10000, 10000);
+	hismanager->RegisterPlot<TH1D>("PID_4100", "TDiff F11_Left - F7_Analog; CFD tdiff (ns)", 1000, -10000, 10000);
+	hismanager->RegisterPlot<TH1D>("PID_4101", "TDiff F11_Right - F7_Analog; CFD tdiff (ns)", 1000, -10000, 10000);
+	hismanager->RegisterPlot<TH1D>("PID_4110", "TDiff F11_Left - F7_Logic; CFD tdiff (ns)", 1000, -10000, 10000);
+	hismanager->RegisterPlot<TH1D>("PID_4111", "TDiff F11_Right - F7_Logic; CFD tdiff (ns)", 1000, -10000, 10000);
 	this->console->info("Finished Declaring Plots");
 }
 

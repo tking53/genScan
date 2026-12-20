@@ -137,20 +137,20 @@ void KClComptonProcessor::DeclarePlots(PLOTS::PlotRegistry* hismanager) {
 	this->HPGeProc->DeclarePlots(hismanager);
 	this->BSMProc->DeclarePlots(hismanager);
 
-	hismanager->RegisterPlot<TH1F>("COMPTON_2000", "TDiff (HPGe - #betaSM); TDiff (ns)", this->h1dsettings.at(2000));
+	hismanager->RegisterPlot<TH1D>("COMPTON_2000", "TDiff (HPGe - #betaSM); TDiff (ns)", this->h1dsettings.at(2000));
 
-	hismanager->RegisterPlot<TH1F>("BSM_3600", "#betaSM Total; Energy (keV)", this->h1dsettings.at(3600));
-	hismanager->RegisterPlot<TH1F>("BSM_3602", "#betaSM Total + HPGe; Energy (keV)", this->h1dsettings.at(3602));
-	hismanager->RegisterPlot<TH1F>("BSM_3610", "#betaSM Total; Energy (keV)", this->h1dsettings.at(3610));
+	hismanager->RegisterPlot<TH1D>("BSM_3600", "#betaSM Total; Energy (keV)", this->h1dsettings.at(3600));
+	hismanager->RegisterPlot<TH1D>("BSM_3602", "#betaSM Total + HPGe; Energy (keV)", this->h1dsettings.at(3602));
+	hismanager->RegisterPlot<TH1D>("BSM_3610", "#betaSM Total; Energy (keV)", this->h1dsettings.at(3610));
 
-	hismanager->RegisterPlot<TH2F>("BSM_3650", "#betaSM Total vs HPGe; HPGe Energy (keV); #betaSM Energy (keV)", this->h2dsettings.at(3650));
-	hismanager->RegisterPlot<TH2F>("BSM_36508", "#betaSM Total vs HPGe; HPGe Energy (8 keV/bin); #betaSM Energy (8 keV/bin)", this->h2dsettings.at(36508));
+	hismanager->RegisterPlot<TH2D>("BSM_3650", "#betaSM Total vs HPGe; HPGe Energy (keV); #betaSM Energy (keV)", this->h2dsettings.at(3650));
+	hismanager->RegisterPlot<TH2D>("BSM_36508", "#betaSM Total vs HPGe; HPGe Energy (8 keV/bin); #betaSM Energy (8 keV/bin)", this->h2dsettings.at(36508));
 
-	hismanager->RegisterPlot<TH2F>("BSM_3660", "#betaSM Total + HPGe vs HPGe; HPGe Energy (keV); #betaSM Energy + HPGe Energy (keV)", this->h2dsettings.at(3660));
-	hismanager->RegisterPlot<TH2F>("BSM_36608", "#betaSM Total + HPGe vs HPGe; HPGe Energy (8 keV/bin); #betaSM Energy + HPGe Energy (8 keV/bin)", this->h2dsettings.at(36608));
+	hismanager->RegisterPlot<TH2D>("BSM_3660", "#betaSM Total + HPGe vs HPGe; HPGe Energy (keV); #betaSM Energy + HPGe Energy (keV)", this->h2dsettings.at(3660));
+	hismanager->RegisterPlot<TH2D>("BSM_36608", "#betaSM Total + HPGe vs HPGe; HPGe Energy (8 keV/bin); #betaSM Energy + HPGe Energy (8 keV/bin)", this->h2dsettings.at(36608));
 
-	hismanager->RegisterPlot<TH2F>("BSM_3661", "#betaSM Total vs #betaSM Total + HPGe; #betaSM Energy + HPGe Energy (keV); #betaSM Energy (keV)", this->h2dsettings.at(3661));
-	hismanager->RegisterPlot<TH2F>("BSM_36618", "#betaSM Total vs #betaSM Total + HPGe; #betaSM Energy + HPGe Energy (8 keV/bin); #betaSM Energy (8 keV/bin)", this->h2dsettings.at(36618));
+	hismanager->RegisterPlot<TH2D>("BSM_3661", "#betaSM Total vs #betaSM Total + HPGe; #betaSM Energy + HPGe Energy (keV); #betaSM Energy (keV)", this->h2dsettings.at(3661));
+	hismanager->RegisterPlot<TH2D>("BSM_36618", "#betaSM Total vs #betaSM Total + HPGe; #betaSM Energy + HPGe Energy (8 keV/bin); #betaSM Energy (8 keV/bin)", this->h2dsettings.at(36618));
 
 	this->console->info("Finished Declaring Plots");
 }

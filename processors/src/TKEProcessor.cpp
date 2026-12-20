@@ -69,7 +69,7 @@ TKEProcessor::TKEProcessor(const std::string& log)
 	Processor::PreProcess();
 
 	auto summary = eventhistory->GetCurrentEventSummary();
-	auto types = summary->GetKnownTypes();
+	const auto& types = summary->GetKnownTypes();
 
 	this->EventHasDSSD = (types.find("dssd") != types.end());
 	this->EventHasPid = (types.find("pid") != types.end());
@@ -255,20 +255,20 @@ void TKEProcessor::DeclarePlots(PLOTS::PlotRegistry* hismanager) {
 	this->CloverProc->DeclarePlots(hismanager);
 	this->VetoProc->DeclarePlots(hismanager);
 
-	hismanager->RegisterPlot<TH1F>("EXP_1000", "TKE::Ion TKE; Energy (arb))", this->h1dsettings.at(1000));
-	hismanager->RegisterPlot<TH1F>("EXP_1001", "TKE::DSSD low-gain sum; Energy (keV)", this->h1dsettings.at(1001));
-	hismanager->RegisterPlot<TH1F>("EXP_1002", "TKE::4-pin sum; Energy (keV)", this->h1dsettings.at(1002));
-	hismanager->RegisterPlot<TH1F>("EXP_1100", "TKE::Clover singles ungated; Energy (keV)", this->h1dsettings.at(1100));
-	hismanager->RegisterPlot<TH2F>("EXP_1200", "TKE::DSSD LG vs pin sum; DSSD LG (keV); Pin sum (keV)", this->h2dsettings.at(1200));
-	hismanager->RegisterPlot<TH2F>("EXP_1300", "TKE::TKE vs dE; TKE (keV); Pin 1 dE (keV)", this->h2dsettings.at(1300));
-    hismanager->RegisterPlot<TH2F>("EXP_1301", "TKE::TKE vs dE; TKE (keV); Pin 2 dE (keV)", this->h2dsettings.at(1301));
-    hismanager->RegisterPlot<TH2F>("EXP_1302", "TKE::TKE vs dE; TKE (keV); Pin 3 dE (keV)", this->h2dsettings.at(1302));
-    hismanager->RegisterPlot<TH2F>("EXP_1303", "TKE::TKE vs dE; TKE (keV); Pin 4 dE (keV)", this->h2dsettings.at(1303));
+	hismanager->RegisterPlot<TH1D>("EXP_1000", "TKE::Ion TKE; Energy (arb))", this->h1dsettings.at(1000));
+	hismanager->RegisterPlot<TH1D>("EXP_1001", "TKE::DSSD low-gain sum; Energy (keV)", this->h1dsettings.at(1001));
+	hismanager->RegisterPlot<TH1D>("EXP_1002", "TKE::4-pin sum; Energy (keV)", this->h1dsettings.at(1002));
+	hismanager->RegisterPlot<TH1D>("EXP_1100", "TKE::Clover singles ungated; Energy (keV)", this->h1dsettings.at(1100));
+	hismanager->RegisterPlot<TH2D>("EXP_1200", "TKE::DSSD LG vs pin sum; DSSD LG (keV); Pin sum (keV)", this->h2dsettings.at(1200));
+	hismanager->RegisterPlot<TH2D>("EXP_1300", "TKE::TKE vs dE; TKE (keV); Pin 1 dE (keV)", this->h2dsettings.at(1300));
+    hismanager->RegisterPlot<TH2D>("EXP_1301", "TKE::TKE vs dE; TKE (keV); Pin 2 dE (keV)", this->h2dsettings.at(1301));
+    hismanager->RegisterPlot<TH2D>("EXP_1302", "TKE::TKE vs dE; TKE (keV); Pin 3 dE (keV)", this->h2dsettings.at(1302));
+    hismanager->RegisterPlot<TH2D>("EXP_1303", "TKE::TKE vs dE; TKE (keV); Pin 4 dE (keV)", this->h2dsettings.at(1303));
 
 	for (size_t ii = 0; ii < this->IsotopeTags.size(); ++ii) {
 		const auto label = "EXP_" + std::to_string(2000 + static_cast<int>(ii));
 		const auto title = "TKE Clover Singles gated on " + this->IsotopeTags[ii] + "; Energy (keV)";
-		hismanager->RegisterPlot<TH1F>(label, title, this->h1dsettings.at(2000));
+		hismanager->RegisterPlot<TH1D>(label, title, this->h1dsettings.at(2000));
 	}
 
 	this->console->info("Finished Declaring Plots");

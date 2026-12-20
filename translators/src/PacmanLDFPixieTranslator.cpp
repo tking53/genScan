@@ -69,6 +69,11 @@ PacmanLDFPixieTranslator::~PacmanLDFPixieTranslator() {
 	}
 }
 
+void PacmanLDFPixieTranslator::FinalizeFiles() {
+	this->SortSplitFiles();
+	Translator::FinalizeFiles();
+}
+
 Translator::TRANSLATORSTATE PacmanLDFPixieTranslator::Parse(boost::container::devector<PhysicsData>& RawEvents) {
 	// this->console->info("enter");
 	if (this->FinishedCurrentFile) {
@@ -103,8 +108,9 @@ Translator::TRANSLATORSTATE PacmanLDFPixieTranslator::Parse(boost::container::de
 			break;
 		}
 
-		bool full_spill;
-		bool bad_spill;
+		// ParseDataBuffer returns without setting full_spill when it starts at an end of file buffer
+		bool full_spill = false;
+		bool bad_spill = false;
 		unsigned int nBytes = 0;
 		int retval = this->ParseDataBuffer(nBytes, full_spill, bad_spill);
 		if (retval == -1) {
@@ -123,7 +129,8 @@ Translator::TRANSLATORSTATE PacmanLDFPixieTranslator::Parse(boost::container::de
 		//		this->FinishedReadingFiles = true;
 		//	}
 		// }
-		if (full_spill and retval != 2) {
+		// 0 is only returned after the last chunk of a spill, anything else is incomplete and can't be unpacked
+		if (full_spill and retval == 0) {
 			this->UnpackData(nBytes, full_spill, bad_spill, entriesread);
 		}
 	}
@@ -152,24 +159,17 @@ Translator::TRANSLATORSTATE PacmanLDFPixieTranslator::Parse(boost::container::de
 			size_t rollidx = curridx % this->CustomLeftovers.size();
 			// this->console->critical("{} {} {}",curridx,rollidx,this->CustomLeftovers.size());
 			if (not this->CustomLeftovers[rollidx].empty()) {
-				for (auto evt = this->CustomLeftovers[rollidx].front();;) {
-					auto ts = evt.GetTimeStamp();
-					auto mod = evt.GetModule();
+				auto& leftovers = this->CustomLeftovers[rollidx];
+				while (not leftovers.empty()) {
+					// look at the earliest hit in place, it is only moved out once it belongs to this event
+					auto& evt = leftovers.front();
 					this->LastReadEvtWithin = this->correlator->IsWithinCorrelationWindow(evt.GetTimeStamp(), evt.GetCrate(), evt.GetModule(), evt.GetChannel());
-					// this->console->info("{} {} {}",mod,ts,this->LastReadEvtWithin);
 					if (not this->LastReadEvtWithin) {
-						// this->correlator->Pop();
 						break;
-					} else {
-						this->EvtSpillCounter[evt.GetSpillID() % this->NUMCONCURRENTSPILLS] -= 1;
-						RawEvents.push_back(boost::move(evt));
-						this->CustomLeftovers[rollidx].pop_front();
-						if (this->CustomLeftovers[rollidx].empty()) {
-							break;
-						} else {
-							evt = this->CustomLeftovers[rollidx].front();
-						}
 					}
+					this->EvtSpillCounter[evt.GetSpillID() % this->NUMCONCURRENTSPILLS] -= 1;
+					RawEvents.push_back(boost::move(evt));
+					leftovers.pop_front();
 				}
 			}
 			++curridx;
@@ -264,6 +264,12 @@ int PacmanLDFPixieTranslator::ParseHeadBuffer() {
 	return 0;
 }
 
+void PacmanLDFPixieTranslator::KeepSpillOpen(unsigned int chunk, unsigned int total) {
+	this->SpillIsOpen = true;
+	this->OpenSpillChunk = chunk;
+	this->OpenSpillTotal = total;
+}
+
 int PacmanLDFPixieTranslator::ParseDataBuffer(unsigned int& nBytes, bool& full_spill, bool& bad_spill) {
 	bool first_chunk = true;
 	bad_spill = false;
@@ -272,7 +278,19 @@ int PacmanLDFPixieTranslator::ParseDataBuffer(unsigned int& nBytes, bool& full_s
 	unsigned int current_chunk_num = 0;
 	unsigned int prev_chunk_num;
 	unsigned int prev_num_chunks;
-	nBytes = 0;
+
+	// go on with the spill that was open when the last data stopped, or start a new one
+	bool continues_spill = this->SpillIsOpen;
+	this->SpillIsOpen = false;
+	if (continues_spill) {
+		first_chunk = false;
+		full_spill = true;
+		current_chunk_num = this->OpenSpillChunk;
+		total_num_chunks = this->OpenSpillTotal;
+	} else {
+		this->databuffer.clear();
+	}
+	nBytes = this->databuffer.size() * sizeof(unsigned int);
 
 	while (true) {
 		if (this->ReadNextBuffer() == -1 and (this->CurrDataBuff.buffhead != HRIBF_TYPES::ENDFILE)) {
@@ -281,6 +299,9 @@ int PacmanLDFPixieTranslator::ParseDataBuffer(unsigned int& nBytes, bool& full_s
 		}
 		// this->ReadNextBuffer(true);
 		if (this->CurrDataBuff.buffhead == HRIBF_TYPES::ENDFILE) {
+			if (not first_chunk and full_spill) {
+				this->KeepSpillOpen(current_chunk_num, total_num_chunks);
+			}
 			if (this->CurrDataBuff.nextbuffhead == HRIBF_TYPES::ENDFILE) {
 				this->console->info("Read double EOF");
 				if (not this->CurrentFile.eof()) {
@@ -299,6 +320,15 @@ int PacmanLDFPixieTranslator::ParseDataBuffer(unsigned int& nBytes, bool& full_s
 			this_chunk_sizeB = this->CurrDataBuff.currbuffer->at(this->CurrDataBuff.buffpos++);
 			total_num_chunks = this->CurrDataBuff.currbuffer->at(this->CurrDataBuff.buffpos++);
 			current_chunk_num = this->CurrDataBuff.currbuffer->at(this->CurrDataBuff.buffpos++);
+
+			if (continues_spill and (current_chunk_num != prev_chunk_num + 1 or total_num_chunks != prev_num_chunks)) {
+				this->console->critical("Spill {} was cut off after chunk {} of {}", this->CurrSpillID, prev_chunk_num, prev_num_chunks);
+				this->CurrDataBuff.missingchunks += (prev_num_chunks - 1) - prev_chunk_num;
+				this->databuffer.clear();
+				nBytes = 0;
+				first_chunk = true;
+			}
+			continues_spill = false;
 
 			if (first_chunk) {
 				if (current_chunk_num != 0) {
@@ -476,10 +506,11 @@ int PacmanLDFPixieTranslator::UnpackData(unsigned int& nBytes, bool& full_spill,
 					TimeStamp = TimeStamp << 32;
 					TimeStamp += TimeStampLow;
 					double TimeStampInNS = TimeStamp * (this->CMap->GetModuleClockTicksToNS(CrateNumber, ModuleNumber));
-					this->CustomLeftovers[ModuleNumber].push_back(PhysicsData(CurrHeaderLength, EventLength, CrateNumber, ModuleNumber, ChannelNumber,
+					// built directly in the list, a temporary PhysicsData would have to be moved in
+					this->CustomLeftovers[ModuleNumber].emplace_back(CurrHeaderLength, EventLength, CrateNumber, ModuleNumber, ChannelNumber,
 												  this->CMap->GetGlobalBoardID(CrateNumber, ModuleNumber),
 												  this->CMap->GetGlobalChanID(CrateNumber, ModuleNumber, ChannelNumber),
-												  EventEnergy, TimeStamp));
+												  EventEnergy, TimeStamp);
 					entriesread[ModuleNumber] = true;
 					this->CustomLeftovers[ModuleNumber].back().SetPileup(FinishCode);
 					this->CustomLeftovers[ModuleNumber].back().SetSaturation(OutOfRange);

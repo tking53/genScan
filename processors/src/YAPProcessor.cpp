@@ -145,9 +145,9 @@ void YAPProcessor::DeclarePlots(PLOTS::PlotRegistry* hismanager) {
 	this->MtasProc->DeclarePlots(hismanager);
 	this->PuckProc->DeclarePlots(hismanager);
 
-	hismanager->RegisterPlot<TH1F>("YAP_2000", "TDiff (Puck - Mtas); TDiff (ns)", this->h1dsettings.at(2000));
+	hismanager->RegisterPlot<TH1D>("YAP_2000", "TDiff (Puck - Mtas); TDiff (ns)", this->h1dsettings.at(2000));
 
-	hismanager->RegisterPlot<TH1F>("YAP_3300_PILEUP", "MTAS Total Puck Pileup; Energy (kev)", this->h1dsettings.at(3300));
+	hismanager->RegisterPlot<TH1D>("YAP_3300_PILEUP", "MTAS Total Puck Pileup; Energy (kev)", this->h1dsettings.at(3300));
 
 	this->console->info("Finished Declaring Plots");
 }

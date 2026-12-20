@@ -22,7 +22,8 @@
 
 class RootFileManager {
 public:
-	RootFileManager(const std::string& log, const std::string oup, bool enabletrees) {
+	/// compression is 100 x algorithm + level as in TFile, 101 (zlib) is ROOT's own default
+	RootFileManager(const std::string& log, const std::string oup, bool enabletrees, int compression = 101) {
 		this->LogName = log;
 		this->console = spdlog::get(this->LogName)->clone("RootFileManager");
 		this->outputprefix = oup;
@@ -92,7 +93,9 @@ public:
 		//		}
 		//	//}
 		// }
-		this->OutputFile = new TFile(this->outputfilename.c_str(), "RECREATE");
+		// files the trees roll over into after 2GB keep the same compression
+		this->OutputFile = new TFile(this->outputfilename.c_str(), "RECREATE", "", compression);
+		this->console->info("Output file {} written with ROOT compression setting {}", this->outputfilename, compression);
 	}
 
 	~RootFileManager() {

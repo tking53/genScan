@@ -49,7 +49,7 @@ MtasTapeProcessor::MtasTapeProcessor(const std::string& log)
 	auto summary = eventhistory->GetCurrentEventSummary();
 	summary->GetDetectorSummary(this->AllDefaultRegex["tape"], this->SummaryData);
 	for (const auto& evt : this->SummaryData) {
-		auto subtype = evt->GetSubType();
+		const auto& subtype = evt->GetSubType();
 		auto isUp = (evt->GetGroup().compare("up") == 0);
 		auto isDown = (evt->GetGroup().compare("down") == 0);
 		if (isUp == isDown) {
@@ -188,10 +188,10 @@ void MtasTapeProcessor::Finalize() {
 
 void MtasTapeProcessor::DeclarePlots(PLOTS::PlotRegistry* hismanager) {
 	// MtasTape diagnostic plots, always want these no matter what
-	hismanager->RegisterPlot<TH2F>("TAPE_1000", "Cycle Number vs Logic Signals; Logic Value (arb.); Cycle Number (arb.)", this->h2dsettings.at(1000));
-	hismanager->RegisterPlot<TH2F>("TAPE_2000", "Cycle Number ; Cycle Number (arb.); Cycle Roll (arb.)", this->h2dsettings.at(2000));
+	hismanager->RegisterPlot<TH2D>("TAPE_1000", "Cycle Number vs Logic Signals; Logic Value (arb.); Cycle Number (arb.)", this->h2dsettings.at(1000));
+	hismanager->RegisterPlot<TH2D>("TAPE_2000", "Cycle Number ; Cycle Number (arb.); Cycle Roll (arb.)", this->h2dsettings.at(2000));
 
-	hismanager->RegisterPlot<TH1F>("TAPE_3000", "Logic Signals; Logic Value (arb.)", this->h1dsettings.at(3000));
+	hismanager->RegisterPlot<TH1D>("TAPE_3000", "Logic Signals; Logic Value (arb.)", this->h1dsettings.at(3000));
 	this->console->info("Finished Declaring Plots");
 }
 

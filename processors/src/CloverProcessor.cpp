@@ -25,8 +25,8 @@ CloverProcessor::CloverProcessor(const std::string& log)
 	summary->GetDetectorSummary(this->AllDefaultRegex["clover"], this->SummaryData);
 	// Expect uid style: clover:<clover number>:leaf:<leaf name>:(tags...)
 	for (const auto& evt : this->SummaryData) {
-		auto cloverNum = evt->GetSubType();
-		auto leaf = evt->GetGroup();
+		const auto& cloverNum = evt->GetSubType();
+		const auto& leaf = evt->GetGroup();
 		int cloveridx = std::stoi(cloverNum) - 1;
 		if (cloveridx > this->NumClover) {
 			this->console->warn("Clover index {} is out of bounds for NumClover {}", cloveridx, this->NumClover);
@@ -44,6 +44,7 @@ CloverProcessor::CloverProcessor(const std::string& log)
 			this->console->warn("Unknown leaf {} for Clover {}", leaf, cloverNum);
 			throw std::runtime_error("Unknown Clover:Leaf Specificiation. XML error");
 		};
+		this->CloverHit[cloveridx] = 1;
 	};
 
 	auto CLOVER_100 = hismanager->GetPlot<TH2*>("CLOVER_100");
@@ -51,6 +52,10 @@ CloverProcessor::CloverProcessor(const std::string& log)
 	auto CLOVER_102 = hismanager->GetPlot<TH2*>("CLOVER_102");
 
 	for (int i = 0; i < this->CloverDataVec.size(); ++i) {
+		if (this->CloverHit[i] == 0) {
+			// nothing to add back, every leaf of this clover is still at its default
+			continue;
+		}
 		auto& clover = this->CloverDataVec[i];
 		// This is a very simple in clover addback.
 		if (clover.U.energy > 0.0 && !clover.U.pileup && !clover.U.saturation) {
@@ -123,6 +128,7 @@ void CloverProcessor::Init(const pugi::xml_node& config) {
 
 	// FDSi Clovers are 1 counting. Im going to handle that during PreProcess so hopefully its blind
 	CloverDataVec = std::vector<ProcessorStruct::Clover>(this->NumClover, ProcessorStruct::DEFAULT_CLOVER_STRUCT);
+	this->CloverHit = std::vector<char>(this->NumClover, 0);
 
 	this->LoadHistogramSettings(config);
 	this->LoadCustomCuts(config);
@@ -134,13 +140,13 @@ void CloverProcessor::Finalize() {
 
 void CloverProcessor::DeclarePlots(PLOTS::PlotRegistry* hismanager) {
 	// Clover diagnostic plots
-	hismanager->RegisterPlot<TH2F>("CLOVER_100", "Clover Energies: Port(UBGR); Energy (keV); Leaf index: (arb.)", 16384, 0, 16384, this->NumClover * LeavesPerClover, 0, this->NumClover * LeavesPerClover);
-	hismanager->RegisterPlot<TH2F>("CLOVER_101", "Clover Energies: Leafs Stacked; Energy (keV); Clover index: (arb.)", 16384, 0, 16384, this->NumClover, 0, this->NumClover);
-	hismanager->RegisterPlot<TH2F>("CLOVER_102", "Clover Energies: In CloverAddback; Energy (keV); Clover index (arb.)", 16384, 0, 16384, this->NumClover, 0, this->NumClover);
+	hismanager->RegisterPlot<TH2D>("CLOVER_100", "Clover Energies: Port(UBGR); Energy (keV); Leaf index: (arb.)", 16384, 0, 16384, this->NumClover * LeavesPerClover, 0, this->NumClover * LeavesPerClover);
+	hismanager->RegisterPlot<TH2D>("CLOVER_101", "Clover Energies: Leafs Stacked; Energy (keV); Clover index: (arb.)", 16384, 0, 16384, this->NumClover, 0, this->NumClover);
+	hismanager->RegisterPlot<TH2D>("CLOVER_102", "Clover Energies: In CloverAddback; Energy (keV); Clover index (arb.)", 16384, 0, 16384, this->NumClover, 0, this->NumClover);
 
 	//! Ideas for later need some clever math to avoid giant if tree of or statments. this is probably fine, but maybe letting the compiler optimize it to a hash table is better?
-	// hismanager->RegisterPlot<TH2F>("CLOVER_103", "2Pi Clover Rings (stacked); Clover Energy (keV); Ring ID (arb.)", 16384, 0, 16384, 8, 0, 8);
-	// hismanager->RegisterPlot<TH2F>("CLOVER_104", "4Pi Clover Rings (stacked); Clover Energy (keV); Ring ID (arb.)", 16384, 0, 16384, 4, 0, 4);
+	// hismanager->RegisterPlot<TH2D>("CLOVER_103", "2Pi Clover Rings (stacked); Clover Energy (keV); Ring ID (arb.)", 16384, 0, 16384, 8, 0, 8);
+	// hismanager->RegisterPlot<TH2D>("CLOVER_104", "4Pi Clover Rings (stacked); Clover Energy (keV); Ring ID (arb.)", 16384, 0, 16384, 4, 0, 4);
 
 	this->console->info("Finished Declaring Plots");
 }
@@ -155,8 +161,12 @@ void CloverProcessor::RegisterTree([[maybe_unused]] std::unordered_map<std::stri
 }
 
 void CloverProcessor::CleanupTree() {
-	for (auto& it : CloverDataVec) {
-		it = ProcessorStruct::DEFAULT_CLOVER_STRUCT;
+	// only the clovers hit in this event were changed, so only those are reset
+	for (size_t i = 0; i < this->CloverDataVec.size(); ++i) {
+		if (this->CloverHit[i] != 0) {
+			this->CloverDataVec[i] = ProcessorStruct::DEFAULT_CLOVER_STRUCT;
+			this->CloverHit[i] = 0;
+		}
 	}
 }
 

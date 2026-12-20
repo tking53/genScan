@@ -38,7 +38,11 @@ public:
 	};
 	DataParser(DataFileType, const std::string&);
 	~DataParser() = default;
+	/// call before SetInputFiles
+	void SetKeepFileOrder(bool);
 	void SetInputFiles(std::vector<std::string>&);
+	/// the files in the order the translator reads them
+	const std::vector<std::string>& GetInputFiles() const;
 
 	Translator::TRANSLATORSTATE Parse(boost::container::devector<PhysicsData>&);
 

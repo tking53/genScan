@@ -28,6 +28,9 @@ list(APPEND EXE_LIST GenSet2Root)
 add_executable(GenResetDelayTest src/resetdelay_test.cpp)
 list(APPEND EXE_LIST GenResetDelayTest)
 
+add_executable(GenPixieLDFDump src/ldfdump.cpp)
+list(APPEND EXE_LIST GenPixieLDFDump)
+
 if( EXTERNAL_DEPS )
 	foreach(CURREXE ${EXE_LIST})
 		add_dependencies(${CURREXE} ${EXTERNAL_DEPS})	
