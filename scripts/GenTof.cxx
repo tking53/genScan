@@ -277,6 +277,7 @@ void GenTof(const std::string& config,const std::string& inputfile,const std::st
 	auto light_low = doc["light"]["low"].as<double>();
 	auto tdiff_high = doc["tdiff"]["high"].as<double>();
 	auto tdiff_low = doc["tdiff"]["low"].as<double>();
+	auto detector = doc["detector"].as<int>(0); // group of the scintillator in the xml Map
 
 	auto ebins = doc["axis"]["energy"]["bins"].as<int>();
 	auto emin = doc["axis"]["energy"]["min"].as<double>();
@@ -330,16 +331,34 @@ void GenTof(const std::string& config,const std::string& inputfile,const std::st
 
 	DeutLS->AddFriend(RootDev);
 
-	auto single_event = [](const RVecDLS& dls, const RVecRootDev& rd) {
-		return dls.size() == 1 and rd.size() == 1;
+	// the tree has every hit of every scintillator, take the ones of the chosen detector
+	auto num_hits = [detector](const RVecDLS& dls) {
+		int num = 0;
+		for (const auto& hit : dls) {
+			num += hit.det == detector;
+		}
+		return num;
 	};
 
-	auto light = [](const RVecDLS& dls) {
-		return dls[0].energy;
+	auto single_event = [](const int& num, const RVecRootDev& rd) {
+		return num == 1 and rd.size() == 1;
 	};
 
-	auto psd = [](const RVecDLS& dls) {
-		return dls[0].psd;
+	// only used after single_event, so there is exactly one
+	auto get_hit = [detector](const RVecDLS& dls) -> const ProcessorStruct::DLS& {
+		size_t idx = 0;
+		while (dls[idx].det != detector) {
+			++idx;
+		}
+		return dls[idx];
+	};
+
+	auto light = [&](const RVecDLS& dls) {
+		return get_hit(dls).energy;
+	};
+
+	auto psd = [&](const RVecDLS& dls) {
+		return get_hit(dls).psd;
 	};
 
 	auto neutrons = [&](const double& light,const double& psd, const double& tdiff) {
@@ -348,8 +367,8 @@ void GenTof(const std::string& config,const std::string& inputfile,const std::st
 		       (tdiff < tdiff_high and tdiff > tdiff_low);
 	};
 
-	auto tdiff = [](const RVecDLS& dls, const RVecRootDev& rd) {
-		return dls[0].ts - rd[0].time;
+	auto tdiff = [&](const RVecDLS& dls, const RVecRootDev& rd) {
+		return get_hit(dls).ts - rd[0].time;
 	};
 
 	auto tof = [&](const double& tdiff) {
@@ -392,7 +411,9 @@ void GenTof(const std::string& config,const std::string& inputfile,const std::st
 	};
 
 	auto df = ROOT::RDataFrame(*DeutLS); 
-	auto df_filter = df.Filter(single_event,{"arr","data_vec"}) // Filter down to single events in each detector
+	auto df_hits = df.Define("num_hits",num_hits,{"arr"}); // Number of hits in the chosen detector
+	auto total_hits = df_hits.Sum<int>("num_hits");
+	auto df_filter = df_hits.Filter(single_event,{"num_hits","data_vec"}) // Filter down to single events in each detector
 			   .Define("light",light,{"arr"}) // Define light as an alias to help
 			   .Define("psd",psd,{"arr"}) // Define psd as an alias to help
 			   .Define("tdiff",tdiff,{"arr","data_vec"}); // Define the tdiff between the det and beam
@@ -465,7 +486,12 @@ void GenTof(const std::string& config,const std::string& inputfile,const std::st
 		axis.push_back(2);
 	}
 
+	plots.push_back(total_hits);
 	ROOT::RDF::RunGraphs(plots);
+	plots.pop_back();
+	if (*total_hits == 0) {
+		std::cerr << "No hits of detector " << detector << " in the DeutLS tree. Check detector in the config, files from older scans have no detector number and need a new scan" << std::endl;
+	}
 
 	std::filesystem::path outputpath(outputfile);
 	outputpath.replace_extension(".root");

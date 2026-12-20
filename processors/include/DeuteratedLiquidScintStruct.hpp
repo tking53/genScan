@@ -14,6 +14,7 @@ namespace ProcessorStruct {
 		TString subtype = "";
 		TString group = "";
 		TString tag = "";
+		int det = -1; ///< detector number, the group in the xml Map. Select with this in TTree::Draw, not with the group string
 	};
 	static const DLS DEFAULT_DLS_STRUCT;
 

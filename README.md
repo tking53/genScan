@@ -158,6 +158,16 @@ The `PSDAnalyzer` calculates the same value in a scan. `GenPSDOptimizer` prints 
 - `psd_source="trace"` puts the value into the `DLS` plots and tree. The default is `digitizer` (`1 - QDC/Energy`). Saturated hits and hits without a usable trace have no trace PSD (-999), they are not in the PSD plots. The log has the number of them, and `PSD_1002` the reason.
 - Processors get the value with `PhysicsData::GetTracePSD()`.
 
+### Deuterated liquid scintillator tree
+The `DeutLS` tree has every hit of an event in `arr`. `arr.det` is the detector number, the `group` in the xml Map and the same number as in `DLS_3000_x`:
+```
+DeutLS->Draw("arr.energy", "arr.det==2")
+DeutLS->Draw("arr.psd:arr.energy", "arr.det==2 && arr.saturate==0", "colz")
+```
+- `arr[2]` is the third hit of the event, not detector 2. Detectors without a hit are not in `arr`.
+- Select with `arr.det`, a selection with the text `arr.group` gives wrong counts in `Draw`.
+- Files from older scans have one slot per detector with only its last hit, and no detector number (`det` is -1).
+
 ### Currently supported file formats
 - LDF (UTK Pixie16)
 - EVT (NSCLDaq Pixie16)

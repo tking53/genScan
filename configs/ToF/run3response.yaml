@@ -2,6 +2,7 @@
 #distance: 7.0 7.2
 #distance: 6.9 6.9
 distance: 6.95 # gives 7.09 within 10 keV 
+detector: 0 # group of the scintillator in the xml Map
 length: 0.0254
 radius: 0.0254
 offset: 46.596

@@ -20,19 +20,12 @@ public:
 	virtual void RegisterTree([[maybe_unused]] std::unordered_map<std::string, TTree*>&) final;
 	virtual void CleanupTree() final;
 
-	double GetEnergy(int) const;
-	double GetPSD(int) const;
-	double GetScintillatorFireTime(int) const;
-	double GetTraceMax(int) const;
-	bool DidScintillatorPileup(int) const;
-	bool DidScintillatorSaturate(int) const;
+	/// @brief all hits of the current event, DLS::det is the detector number
+	const std::vector<ProcessorStruct::DLS>& GetHits() const;
 	int GetNumScintillators() const;
 
 private:
-	void Reset();
-
-	std::vector<ProcessorStruct::DLS> data;
-	std::vector<ProcessorStruct::DLS> rdata;
+	std::vector<ProcessorStruct::DLS> data; ///< one entry per hit, the branch of the tree points to it
 	int NumScintillator;
 	size_t psd_idx;
 	bool UseTracePSD; ///< psd_source="trace" : PSD from the PSDAnalyzer, otherwise 1 - QDC/Energy of the digitizer

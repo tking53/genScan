@@ -42,6 +42,9 @@ DeuteratedLiquidScintillatorProcessor::~DeuteratedLiquidScintillatorProcessor() 
 	summary->GetDetectorSummary(this->AllDefaultRegex["dls"], this->SummaryData);
 	for (const auto& evt : this->SummaryData) {
 		auto detpos = std::stoi(evt->GetGroup());
+		if (detpos < 0 or detpos >= this->NumScintillator) {
+			throw std::runtime_error("DeuteratedLiquidScintillatorProcessor found a hit with group " + std::to_string(detpos) + " but only has " + std::to_string(this->NumScintillator) + " detectors, check number in the xml");
+		}
 		// no fall back to the digitizer for hits without a trace PSD, the two are on different scales
 		double psd;
 		if (this->UseTracePSD) {
@@ -54,19 +57,13 @@ DeuteratedLiquidScintillatorProcessor::~DeuteratedLiquidScintillatorProcessor() 
 		} else {
 			psd = 1.0 - evt->GetQDC(this->psd_idx) / evt->GetEnergy();
 		}
-		// every hit goes into the plots, the tree and the getters keep the last one of each detector
 		const double energy = evt->GetEnergy();
 		const double tmax = std::abs(evt->GetBaselineSubtractedPSDBoundedMaxValue());
 		hismanager->Fill("DLS_1000", energy, detpos);
 		hismanager->Fill("DLS_2000", psd, detpos);
 		hismanager->Fill("DLS_4000", tmax, detpos);
 		hismanager->Fill("DLS_3000_" + std::to_string(detpos), energy, psd);
-		this->data[detpos] = {psd, energy, evt->GetTimeStamp(), tmax, evt->GetSaturation(), evt->GetPileup(), evt->GetSubType(), evt->GetGroup(), evt->GetTags()};
-	}
-
-	// quick transfer to root
-	for (const auto& e : this->data) {
-		this->rdata.push_back(e);
+		this->data.push_back({psd, energy, evt->GetTimeStamp(), tmax, evt->GetSaturation(), evt->GetPileup(), evt->GetSubType(), evt->GetGroup(), evt->GetTags(), detpos});
 	}
 
 	Processor::EndProcess();
@@ -78,8 +75,7 @@ DeuteratedLiquidScintillatorProcessor::~DeuteratedLiquidScintillatorProcessor() 
 }
 
 [[maybe_unused]] bool DeuteratedLiquidScintillatorProcessor::PostProcess([[maybe_unused]] EventHistoryManager* eventhistory, [[maybe_unused]] PLOTS::PlotRegistry* hismanager, [[maybe_unused]] CUTS::CutRegistry* cutmanager) {
-	this->Reset();
-
+	// the tree is filled after this, CleanupTree clears the hits
 	return true;
 }
 
@@ -94,14 +90,12 @@ void DeuteratedLiquidScintillatorProcessor::Init(const pugi::xml_node& config) {
 	}
 	this->UseTracePSD = source == "trace";
 	this->console->info("PSD from the {}", this->UseTracePSD ? "trace (PSDAnalyzer)" : "digitizer (1 - QDC/Energy)");
-	this->rdata = std::vector<ProcessorStruct::DLS>(this->NumScintillator,ProcessorStruct::DEFAULT_DLS_STRUCT);
 
 	this->LoadHistogramSettings(config);
 	this->LoadCustomCuts(config);
 }
 
 void DeuteratedLiquidScintillatorProcessor::Finalize() {
-	this->data = std::vector<ProcessorStruct::DLS>(this->NumScintillator,ProcessorStruct::DEFAULT_DLS_STRUCT);
 	this->console->info("{} has been finalized", this->ProcessorName);
 }
 
@@ -131,42 +125,16 @@ void DeuteratedLiquidScintillatorProcessor::DeclarePlots(PLOTS::PlotRegistry* hi
 
 void DeuteratedLiquidScintillatorProcessor::RegisterTree([[maybe_unused]] std::unordered_map<std::string, TTree*>& outputtrees) {
 	this->OutputTree = new TTree("DeutLS", "DeuteratedLiquidScintillator Processor output");
-	this->OutputTree->Branch("arr", &(this->rdata));
+	this->OutputTree->Branch("arr", &(this->data));
 	outputtrees[this->ProcessorName] = this->OutputTree;
 }
 
 void DeuteratedLiquidScintillatorProcessor::CleanupTree() {
-	this->rdata.clear();
+	this->data.clear();
 }
 
-void DeuteratedLiquidScintillatorProcessor::Reset() {
-	for (int ii = 0; ii < this->NumScintillator; ++ii) {
-		this->data[ii] = {-999.0,0.0,-1.0,-1.0,false,false};
-	}
-}
-
-double DeuteratedLiquidScintillatorProcessor::GetPSD(int idx) const {
-	return this->data[idx].psd;
-}
-
-double DeuteratedLiquidScintillatorProcessor::GetEnergy(int idx) const {
-	return this->data[idx].energy;
-}
-
-double DeuteratedLiquidScintillatorProcessor::GetScintillatorFireTime(int idx) const {
-	return this->data[idx].ts;
-}
-
-double DeuteratedLiquidScintillatorProcessor::GetTraceMax(int idx) const {
-	return this->data[idx].tmax;
-}
-
-bool DeuteratedLiquidScintillatorProcessor::DidScintillatorPileup(int idx) const {
-	return this->data[idx].pileup;
-}
-
-bool DeuteratedLiquidScintillatorProcessor::DidScintillatorSaturate(int idx) const {
-	return this->data[idx].saturate;
+const std::vector<ProcessorStruct::DLS>& DeuteratedLiquidScintillatorProcessor::GetHits() const {
+	return this->data;
 }
 
 int DeuteratedLiquidScintillatorProcessor::GetNumScintillators() const {
