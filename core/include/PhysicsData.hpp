@@ -396,6 +396,9 @@ public:
 	void SubtractTraceBaseline();
 	void SubtractTraceMovingBaseline(size_t, float);
 	void CalcTraceQDCSums(const std::vector<size_t>&);
+	/// @brief sums of the baseline subtracted trace between the bounds of the QDC node, empty without this node
+	/// The sums of the digitizer are in GetQDCSums.
+	const std::vector<float>& GetTraceQDCSums() const;
 	/// @brief baseline subtracted trace with a positive pulse, empty when the WaveformAnalyzer did not make it
 	const std::vector<float>& GetBaselineSubtractedTrace() const;
 	const std::pair<float, float>& GetTracePreTriggerBaseline() const;

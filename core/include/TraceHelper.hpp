@@ -223,14 +223,13 @@ public:
 		this->BaselineSubMax = this->data_baselinesub[this->MaxInfo.first];
 	}
 
-	/// @brief one sum between each pair of neighbouring bounds
+	/// @brief sums of the baseline subtracted trace, one between each pair of neighbouring bounds
 	void CalcQDCSums(const std::vector<size_t>& bounds) {
 		this->TQDCSums.clear();
 		for (size_t ii = 1; ii < bounds.size(); ++ii) {
 			this->CheckBounds({bounds[ii - 1], bounds[ii]}, "QDC");
-			T sum;
-			Math::Integrate(bounds[ii - 1], bounds[ii], this->data, sum);
-			this->TQDCSums.push_back(sum);
+			const double sum = std::accumulate(this->data_baselinesub.begin() + bounds[ii - 1], this->data_baselinesub.begin() + bounds[ii], 0.0);
+			this->TQDCSums.push_back(static_cast<U>(sum));
 		}
 	}
 
@@ -267,7 +266,7 @@ public:
 		return this->PostTriggerBaselineInfo.second;
 	}
 
-	const std::vector<T>& GetTQDCSums() const {
+	const std::vector<U>& GetTQDCSums() const {
 		return this->TQDCSums;
 	}
 
@@ -415,7 +414,7 @@ private:
 	std::vector<T> derivative_data;
 	std::vector<U> data_baselinesub;
 	std::vector<U> derivative_data_baselinesub;
-	std::vector<T> TQDCSums;
+	std::vector<U> TQDCSums;
 	std::pair<U, U> PreTriggerBaselineInfo;
 	std::pair<U, U> PostTriggerBaselineInfo;
 	std::pair<size_t, T> MaxInfo;

@@ -587,6 +587,10 @@ void PhysicsData::CalcTraceQDCSums(const std::vector<size_t>& bounds) {
 	this->Trace.CalcQDCSums(bounds);
 }
 
+const std::vector<float>& PhysicsData::GetTraceQDCSums() const {
+	return this->Trace.GetTQDCSums();
+}
+
 const std::vector<float>& PhysicsData::GetBaselineSubtractedTrace() const {
 	return this->Trace.GetBaselineSubtractedData();
 }

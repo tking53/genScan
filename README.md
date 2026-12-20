@@ -150,7 +150,7 @@ Everything that is done with the traces is in the `WaveformAnalyzer`. Each node 
 | `CMA` | subtracts a moving average instead of the mean | [`halfWidth`, `rejectThreshold`] | |
 | `PostBaseline` | mean after the pulse | `min`, `max` | `WAVE_1010-1012` |
 | `Derivative` | differences between neighbouring samples | | |
-| `QDC` | sums between the bounds | `bounds`, for example `"0,10,20"` | |
+| `QDC` | sums of the baseline subtracted trace between the bounds, processors get them with `PhysicsData::GetTraceQDCSums()` | `bounds`, for example `"0,10,20"` | |
 | `FixedPSD` | head and tail at fixed samples | `begin`, `middle`, `end` | `WAVE_1030-1035` |
 | `TracePSD` | PSD relative to the pulse, neutron likelihood, see [below](#pulse-shape-discrimination) | `min`, `max`, `begin`, `tail`, `end` or `weights` [`baseline`, `polarity`, `step`, `threshold`] | `PSD_1000-1003` |
 | `Timing` | replaces the timestamp with the time of a digital CFD, needs the `TraceDelay` in the Map | `min`, `max` [`fraction`, `average`, `offset`, `threshold`, `baseline`, `polarity`] | `TIME_1000-1003` |
@@ -159,6 +159,7 @@ Everything that is done with the traces is in the `WaveformAnalyzer`. Each node 
 - All positions are in trace samples. The order of the nodes doesn't matter.
 - The first `settings` node that matches a channel is used, so it needs all nodes for this channel.
 - `TracePSD` and `Timing` use the trace from `Baseline` or `CMA`. With their own `baseline` attribute (number of samples at the start of the trace) they don't need these nodes. A weight file only fits the baseline it was made with, `TracePSD` uses that one when it is different.
+- `tmax` in the `RootDev` and `DeutLS` trees and the `DLS` plots that use it need the `FixedPSD` node.
 - Hits with a trace that is too short for a component are left out, the log has the number of them for each channel.
 - To add a component derive a class from `SubAnalyzer` and add it to the list in the constructor of the `WaveformAnalyzer`.
 

@@ -5,7 +5,8 @@
 
 #include "SubAnalyzer.hpp"
 
-/// QDC node : sums of the trace between neighbouring bounds.
+/// QDC node : sums of the baseline subtracted trace between neighbouring bounds.
+/// They are stored in the hit (PhysicsData::GetTraceQDCSums) for the processors.
 class QDCAnalyzer : public SubAnalyzer {
 public:
 	QDCAnalyzer(const std::string&);
