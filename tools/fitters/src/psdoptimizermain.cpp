@@ -1281,7 +1281,7 @@ int main(int argc, char* argv[]) {
 
 		std::string weightattribute = makeweights ? weightfile : testfile;
 		// one message, so that the node can be copied without the time stamps
-		spdlog::info("settings for the PSDAnalyzer :\n<settings Crate=\"[{}]\" Module=\"[{}]\" Channel=\"[{}]\">\n\t<Parameters baseline=\"{}\" min=\"{}\" max=\"{}\" begin=\"{}\" tail=\"{}\" end=\"{}\" step=\"{}\" weights=\"{}\" />\n</settings>", crate, module, channel, baseline, peakmin, peakmax, begin, gate.tail, gate.end, step, weightattribute);
+		spdlog::info("node for the settings of the WaveformAnalyzer :\n<settings Crate=\"[{}]\" Module=\"[{}]\" Channel=\"[{}]\">\n\t<TracePSD baseline=\"{}\" min=\"{}\" max=\"{}\" begin=\"{}\" tail=\"{}\" end=\"{}\" step=\"{}\" weights=\"{}\" />\n</settings>", crate, module, channel, baseline, peakmin, peakmax, begin, gate.tail, gate.end, step, weightattribute);
 
 		// plots
 		std::unique_ptr<TFile> ofile(TFile::Open(outputfile.c_str(), "RECREATE"));

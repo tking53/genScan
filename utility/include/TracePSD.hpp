@@ -318,43 +318,34 @@ public:
 	/// baseline, half height point and running sum, without the PSD value
 	template<class U>
 	Status Load(const std::vector<U>& trace) {
-		this->psd = -999.0;
-		this->total = 0.0;
-		this->llr = -999.0;
-		if (trace.empty()) {
+		if (not this->SelectSamples(trace)) {
 			return NO_TRACE;
-		}
-		const size_t step = static_cast<size_t>(this->pulse.step);
-		this->used.clear();
-		for (size_t ii = 0; ii < trace.size(); ii += step) {
-			this->used.push_back(static_cast<float>(trace[ii]));
 		}
 		if (not this->cfd.RunFilter(this->used, this->lo, this->hi, this->threshold)) {
 			return NO_CROSSING;
 		}
-		this->pulse.crossing = this->cfd.crossing;
-		this->pulse.sum.resize(this->used.size() + 1);
-		double s = 0.0;
-		this->pulse.sum[0] = 0.0f;
-		for (size_t ii = 0; ii < this->used.size(); ++ii) {
-			s += this->cfd.bltrace[ii];
-			this->pulse.sum[ii + 1] = static_cast<float>(s);
-		}
+		this->SumUp();
 		return OK;
 	}
 
 	template<class U>
 	Status Run(const std::vector<U>& trace) {
 		auto status = this->Load(trace);
-		if (status != OK) {
-			return status;
+		return status == OK ? this->Evaluate() : status;
+	}
+
+	/// The same for a trace with the baseline already subtracted and a positive pulse (from the WaveformAnalyzer)
+	/// @param[in] sigma standard deviation of the baseline
+	template<class U>
+	Status RunSubtracted(const std::vector<U>& trace, double sigma) {
+		if (not this->SelectSamples(trace)) {
+			return NO_TRACE;
 		}
-		if (not this->pulse.Contains(std::min(this->weights.begin, this->weights.edges.front()), std::max(this->weights.end, this->weights.edges.back())) or not this->pulse.Evaluate(this->weights, this->psd, this->total)) {
-			this->psd = -999.0;
-			return OUTSIDE;
+		if (not this->cfd.RunSubtracted(this->used, sigma, this->lo, this->hi, this->threshold)) {
+			return NO_CROSSING;
 		}
-		this->llr = this->weights.LLR(this->psd, this->total);
-		return OK;
+		this->SumUp();
+		return this->Evaluate();
 	}
 
 	double GetPSD() const { return this->psd; }
@@ -364,6 +355,41 @@ public:
 	const DigitalCFD<float>& GetCFD() const { return this->cfd; }
 
 private:
+	/// resets the results and keeps every step-th sample, false without a trace
+	template<class U>
+	bool SelectSamples(const std::vector<U>& trace) {
+		this->psd = -999.0;
+		this->total = 0.0;
+		this->llr = -999.0;
+		const size_t step = static_cast<size_t>(this->pulse.step);
+		this->used.clear();
+		for (size_t ii = 0; ii < trace.size(); ii += step) {
+			this->used.push_back(static_cast<float>(trace[ii]));
+		}
+		return not trace.empty();
+	}
+
+	/// half height point and running sum of the baseline subtracted trace
+	void SumUp() {
+		this->pulse.crossing = this->cfd.crossing;
+		this->pulse.sum.resize(this->used.size() + 1);
+		double s = 0.0;
+		this->pulse.sum[0] = 0.0f;
+		for (size_t ii = 0; ii < this->used.size(); ++ii) {
+			s += this->cfd.bltrace[ii];
+			this->pulse.sum[ii + 1] = static_cast<float>(s);
+		}
+	}
+
+	Status Evaluate() {
+		if (not this->pulse.Contains(std::min(this->weights.begin, this->weights.edges.front()), std::max(this->weights.end, this->weights.edges.back())) or not this->pulse.Evaluate(this->weights, this->psd, this->total)) {
+			this->psd = -999.0;
+			return OUTSIDE;
+		}
+		this->llr = this->weights.LLR(this->psd, this->total);
+		return OK;
+	}
+
 	DigitalCFD<float> cfd;
 	PulseIntegral pulse;
 	PSDWeights weights;

@@ -16,12 +16,13 @@
 
 	<DetectorDriver >
 		<Analyzer name="WaveformAnalyzer" included_types="bsm" >
-			<settings Crate="[0]" Module="[0]" Channel="[0,1]" CalcDerivative="true" >
-				<PreTrigger min="0" max="20" />
-				<PostTrigger min="200" max="249" />
+			<settings Crate="[0]" Module="[0]" Channel="[0,1]" >
+				<Baseline min="0" max="20" polarity="positive" />
+				<PostBaseline min="200" max="249" />
 				<QDC bounds="0,10,20,30,40,50,60" />
-				<PSD begin="44" middle="55" end="65" pre="5" post="10" fraction="0.75" />
-				<FitSettings name="BSMSingleTracePulse" min="20.0" max="100.0">
+				<FixedPSD begin="44" middle="55" end="65" />
+				<Derivative />
+				<Fit name="BSMSingleTracePulse" min="20.0" max="100.0">
 					<FitParam idx="0" name="Constant" value="6580" fixed="false" bounded="true" min="6500" max="6700" />
 					<FitParam idx="1" name="SinAmp" value="20" fixed="false" bounded="true" min="0.0" max="70.0" />
 					<FitParam idx="2" name="SinPhase" value="0.0" fixed="false" bounded="true" min="0.0" max="200.0" />
@@ -30,7 +31,7 @@
 					<FitParam idx="5" name="PulseDelay" value="54.0" fixed="false" bounded="true" min="40.0" max="70.0" />
 					<FitParam idx="6" name="PulseRise" value="1.0" fixed="false" bounded="true" min="1.0e-6" max="1000.0" />
 					<FitParam idx="7" name="PulseDecay" value="10.0" fixed="false" bounded="true" min="1.0e-6" max="1000.0" />
-				</FitSettings>
+				</Fit>
 			</settings>
 		</Analyzer>
 		<Processor name="BSMExpProcessor" betathresh="50.0" >

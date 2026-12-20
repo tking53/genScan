@@ -567,8 +567,28 @@ uint64_t PhysicsData::GetExternalTimeStamp() const {
 	return this->ExternalTimestamp;
 }
 
-void PhysicsData::AnalyzeWaveform(const std::pair<size_t, size_t>& pretriggerbounds, const std::pair<size_t, size_t>& posttriggerbounds, const std::vector<size_t>& tqdcbounds, const bool& inverttrace, const bool& usecma, const std::tuple<size_t,float>& cmaparams) {
-	this->Trace.AnalyzeWaveform(pretriggerbounds, posttriggerbounds, tqdcbounds, inverttrace, usecma, cmaparams);
+void PhysicsData::CalcTraceBaseline(const std::pair<size_t, size_t>& region, int polarity) {
+	this->Trace.CalcBaseline(region, polarity);
+}
+
+void PhysicsData::CalcTracePostBaseline(const std::pair<size_t, size_t>& region) {
+	this->Trace.CalcPostBaseline(region);
+}
+
+void PhysicsData::SubtractTraceBaseline() {
+	this->Trace.SubtractBaseline();
+}
+
+void PhysicsData::SubtractTraceMovingBaseline(size_t halfwidth, float rejectthreshold) {
+	this->Trace.SubtractMovingBaseline(halfwidth, rejectthreshold);
+}
+
+void PhysicsData::CalcTraceQDCSums(const std::vector<size_t>& bounds) {
+	this->Trace.CalcQDCSums(bounds);
+}
+
+const std::vector<float>& PhysicsData::GetBaselineSubtractedTrace() const {
+	return this->Trace.GetBaselineSubtractedData();
 }
 
 const std::pair<float, float>& PhysicsData::GetTracePreTriggerBaseline() const {
@@ -603,8 +623,8 @@ float PhysicsData::AverageBaselineSubtractedTrace(const std::pair<size_t, size_t
 	return this->Trace.AverageBaselineSubtractedTrace(bounds);
 }
 
-void PhysicsData::CalcTraceFixedPSD(const size_t& start, const size_t& mid, const size_t& end, const bool& inverttrace) {
-	this->Trace.CalcFixedPSD(start, mid, end, inverttrace);
+void PhysicsData::CalcTraceFixedPSD(const size_t& start, const size_t& mid, const size_t& end) {
+	this->Trace.CalcFixedPSD(start, mid, end);
 }
 
 const std::tuple<float, float, float>& PhysicsData::GetTraceFixedPSD() const {

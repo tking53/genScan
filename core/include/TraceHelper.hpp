@@ -2,6 +2,7 @@
 #define __TRACE_HELPER_HPP__
 
 #include <algorithm>
+#include <cmath>
 #include <deque>
 #include <stdexcept>
 #include <vector>
@@ -20,25 +21,29 @@ public:
 	TraceHelper()
 		: data(std::vector<T>())
 		, BaselineSubMax(0.0)
-		, BaselineSubPSDBoundedMax(0.0) {
+		, BaselineSubPSDBoundedMax(0.0)
+		, Polarity(1) {
 	}
 
 	TraceHelper(const unsigned int len)
 		: data(std::vector<T>(len))
 		, BaselineSubMax(0.0)
-		, BaselineSubPSDBoundedMax(0.0) {
+		, BaselineSubPSDBoundedMax(0.0)
+		, Polarity(1) {
 	}
 
 	TraceHelper(const std::vector<T>& val)
 		: data(val)
 		, BaselineSubMax(0.0)
-		, BaselineSubPSDBoundedMax(0.0) {
+		, BaselineSubPSDBoundedMax(0.0)
+		, Polarity(1) {
 	}
 
 	TraceHelper(std::initializer_list<T> val)
 		: data(val)
 		, BaselineSubMax(0.0)
-		, BaselineSubPSDBoundedMax(0.0) {
+		, BaselineSubPSDBoundedMax(0.0)
+		, Polarity(1) {
 	}
 
 	TraceHelper(const TraceHelper& other)
@@ -54,7 +59,8 @@ public:
 		, FixedPSD(other.FixedPSD)
 		, FractionalPSD(other.FractionalPSD)
 		, BaselineSubMax(other.BaselineSubMax)
-		, BaselineSubPSDBoundedMax(other.BaselineSubPSDBoundedMax) {
+		, BaselineSubPSDBoundedMax(other.BaselineSubPSDBoundedMax)
+		, Polarity(other.Polarity) {
 	}
 
 	TraceHelper& operator=(const TraceHelper& other) {
@@ -76,6 +82,7 @@ public:
 			FractionalPSD = other.FractionalPSD;
 			BaselineSubMax = other.BaselineSubMax;
 			BaselineSubPSDBoundedMax = other.BaselineSubPSDBoundedMax;
+			Polarity = other.Polarity;
 		}
 		return *this;
 	}
@@ -93,7 +100,8 @@ public:
 		, FixedPSD(std::move(other.FixedPSD))
 		, FractionalPSD(std::move(other.FractionalPSD))
 		, BaselineSubMax(other.BaselineSubMax)
-		, BaselineSubPSDBoundedMax(other.BaselineSubPSDBoundedMax) {
+		, BaselineSubPSDBoundedMax(other.BaselineSubPSDBoundedMax)
+		, Polarity(other.Polarity) {
 	}
 
 	TraceHelper& operator=(TraceHelper&& other) noexcept {
@@ -115,6 +123,7 @@ public:
 			FractionalPSD = std::move(other.FractionalPSD);
 			BaselineSubMax = other.BaselineSubMax;
 			BaselineSubPSDBoundedMax = other.BaselineSubPSDBoundedMax;
+			Polarity = other.Polarity;
 		}
 		return *this;
 	}
@@ -139,111 +148,95 @@ public:
 		return data.size();
 	}
 
-	void AnalyzeWaveform(const std::pair<size_t, size_t>& PreTrigRegion, const std::pair<size_t, size_t>& PostTrigRegion, const std::vector<size_t>& QDCBounds, const bool& inverttrace, const bool& usecma, const std::tuple<size_t, float>& cmaparams) {
-		if (PreTrigRegion.first >= PreTrigRegion.second) {
-			throw std::runtime_error("TraceHelper::AnalyzeWaveform(const std::pair<size_t,size_t>& PreTrigRegion,const std::pair<size_t,size_t>& PostTrigRegion,const std::vector<size_t>& QDCBounds) PreTrigRegion.first > PreTrigRegion.second");
+	/// @brief mean and standard deviation of the trace in [first, second), and the largest sample of the whole trace
+	/// @param[in] polarity +1 positive pulses, -1 negative pulses, 0 decide from the largest deviation
+	/// The baseline subtracted trace is made by SubtractBaseline or SubtractMovingBaseline afterwards.
+	void CalcBaseline(const std::pair<size_t, size_t>& region, const int polarity) {
+		this->CheckBounds(region, "baseline");
+		Math::Average(region.first, region.second, this->data, this->PreTriggerBaselineInfo.first);
+		Math::StdDev(region.first, region.second, this->PreTriggerBaselineInfo.first, this->data, this->PreTriggerBaselineInfo.second);
+
+		const auto [lowest, highest] = std::minmax_element(this->data.begin(), this->data.end());
+		if (polarity == 0) {
+			const U mean = this->PreTriggerBaselineInfo.first;
+			this->Polarity = (mean - static_cast<U>(*lowest) > static_cast<U>(*highest) - mean) ? -1 : 1;
+		} else {
+			this->Polarity = polarity > 0 ? 1 : -1;
 		}
+		this->MaxInfo = this->FindMax(0, this->data.size());
+	}
 
-		if (PreTrigRegion.first > data.size()) {
-			throw std::runtime_error("TraceHelper::AnalyzeWaveform(const std::pair<size_t,size_t>& PreTrigRegion,const std::pair<size_t,size_t>& PostTrigRegion,const std::vector<size_t>& QDCBounds) PreTrigRegion.first >= data.size()");
-		}
+	/// @brief mean and standard deviation of the trace after the pulse
+	void CalcPostBaseline(const std::pair<size_t, size_t>& region) {
+		this->CheckBounds(region, "post baseline");
+		Math::Average(region.first, region.second, this->data, this->PostTriggerBaselineInfo.first);
+		Math::StdDev(region.first, region.second, this->PostTriggerBaselineInfo.first, this->data, this->PostTriggerBaselineInfo.second);
+	}
 
-		if (PreTrigRegion.second > data.size()) {
-			throw std::runtime_error("TraceHelper::AnalyzeWaveform(const std::pair<size_t,size_t>& PreTrigRegion,const std::pair<size_t,size_t>& PostTrigRegion,const std::vector<size_t>& QDCBounds) PreTrigRegion.second >= data.size()");
-		}
-
-		if (PostTrigRegion.first >= PostTrigRegion.second) {
-			throw std::runtime_error("TraceHelper::AnalyzeWaveform(const std::pair<size_t,size_t>& PostTrigRegion,const std::pair<size_t,size_t>& PostTrigRegion,const std::vector<size_t>& QDCBounds) PostTrigRegion.first > PostTrigRegion.second");
-		}
-
-		if (PostTrigRegion.first > data.size()) {
-			throw std::runtime_error("TraceHelper::AnalyzeWaveform(const std::pair<size_t,size_t>& PostTrigRegion,const std::pair<size_t,size_t>& PostTrigRegion,const std::vector<size_t>& QDCBounds) PostTrigRegion.first >= data.size()");
-		}
-
-		if (PostTrigRegion.second > data.size()) {
-			throw std::runtime_error("TraceHelper::AnalyzeWaveform(const std::pair<size_t,size_t>& PostTrigRegion,const std::pair<size_t,size_t>& PostTrigRegion,const std::vector<size_t>& QDCBounds) PostTrigRegion.second >= data.size()");
-		}
-
-		if (usecma and 2 * std::get<0>(cmaparams) > data.size()) {
-			throw std::runtime_error("TraceHelper::AnalyzeWaveform(const std::pair<size_t,size_t>& PostTrigRegion,const std::pair<size_t,size_t>& PostTrigRegion,const std::vector<size_t>& QDCBounds) CMA.halfWidth >= data.size()");
-		}
-
-		for (size_t ii = 0; ii < QDCBounds.size(); ++ii) {
-			if (QDCBounds.at(ii) > data.size()) {
-				std::string mess = "TraceHelper::AnalyzeWaveform(const std::pair<size_t,size_t>& PostTrigRegion,const std::pair<size_t,size_t>& PostTrigRegion,const std::vector<size_t>& QDCBounds) QDCBounds[" + std::to_string(ii) + "] >= data.size()";
-				throw std::runtime_error(mess);
-			}
-		}
-
-		for (size_t ii = 1; ii < QDCBounds.size(); ++ii) {
-			if (QDCBounds.at(ii) <= QDCBounds.at(ii - 1)) {
-				std::string mess = "TraceHelper::AnalyzeWaveform(const std::pair<size_t,size_t>& PostTrigRegion,const std::pair<size_t,size_t>& PostTrigRegion,const std::vector<size_t>& QDCBounds) QDCBounds[" + std::to_string(ii) + "] <= QDCBounds[" + std::to_string(ii - 1) + "]";
-				throw std::runtime_error(mess);
-			}
-		}
-
-		Math::Average(PreTrigRegion.first, PreTrigRegion.second, this->data, this->PreTriggerBaselineInfo.first);
-		Math::StdDev(PreTrigRegion.first, PreTrigRegion.second, this->PreTriggerBaselineInfo.first, this->data, this->PreTriggerBaselineInfo.second);
-
-		Math::Average(PostTrigRegion.first, PostTrigRegion.second, this->data, this->PostTriggerBaselineInfo.first);
-		Math::StdDev(PostTrigRegion.first, PostTrigRegion.second, this->PostTriggerBaselineInfo.first, this->data, this->PostTriggerBaselineInfo.second);
-		for (size_t ii = 1; ii < QDCBounds.size(); ++ii) {
-			T sum;
-			Math::Integrate(QDCBounds.at(ii - 1), QDCBounds.at(ii), this->data, sum);
-			this->TQDCSums.push_back(sum);
-		}
-
-		auto maxval = (inverttrace) ? std::min_element(this->data.begin(), this->data.end()) : std::max_element(this->data.begin(), this->data.end());
-		this->MaxInfo = std::make_pair(std::distance(this->data.begin(), maxval), *maxval);
-
-		this->data_baselinesub = std::vector<U>(data.size(), 0.0);
-		if (not usecma) {
-			size_t idx = 0;
-			for (const auto& val : data) {
-				this->data_baselinesub[idx] = (inverttrace) ? this->PreTriggerBaselineInfo.first - static_cast<U>(val)
-									    : static_cast<U>(val) - this->PreTriggerBaselineInfo.first;
-				++idx;
-			}
-		}else{
-			// need to do CMA processing from M.F.
-			auto preload = this->data[0];
-			auto halfWidth = std::get<0>(cmaparams);
-			auto rejectThreshold = std::get<1>(cmaparams);
-			std::deque<float> movingbaseline_filter(halfWidth,preload);
-			float movingbaseline_value = preload * halfWidth;
-			for (size_t ii = 0; ii < halfWidth; ++ii) {
-				if (abs(static_cast<float>(this->data[ii]) - movingbaseline_value / static_cast<float>(movingbaseline_filter.size())) < rejectThreshold) {
-					movingbaseline_filter.push_back(this->data[ii]);
-					movingbaseline_value += this->data[ii];
-				}
-			}
-
-			for (size_t ii = 0; ii < this->data.size(); ++ii) {
-				if (abs(static_cast<float>(this->data[ii]) - movingbaseline_value / static_cast<float>(movingbaseline_filter.size())) < rejectThreshold) {
-					if ( ii + halfWidth < this->data.size() ){
-						if (movingbaseline_filter.size() >= halfWidth * 2 + 1) {
-							movingbaseline_value -= movingbaseline_filter.front();
-							movingbaseline_filter.pop_front();
-						}
-						movingbaseline_filter.push_back(this->data[ii]);
-						movingbaseline_value += this->data[ii];
-					} else {
-						movingbaseline_value -= movingbaseline_filter.front();
-						movingbaseline_filter.pop_front();
-					}
-				}
-				this->data_baselinesub[ii] = movingbaseline_value / static_cast<float>(movingbaseline_filter.size());
-			}
-			for (size_t ii = 0; ii < this->data.size(); ++ii) {
-				this->data_baselinesub[ii] = this->data[ii] - this->data_baselinesub[ii];
-			}
+	/// @brief subtract the mean of CalcBaseline from the trace, the pulse is positive afterwards
+	void SubtractBaseline() {
+		const U mean = this->PreTriggerBaselineInfo.first;
+		this->data_baselinesub.resize(this->data.size());
+		for (size_t ii = 0; ii < this->data.size(); ++ii) {
+			const U val = static_cast<U>(this->data[ii]);
+			this->data_baselinesub[ii] = (this->Polarity < 0) ? mean - val : val - mean;
 		}
 		// we're going to assume this does not shift from the original position
 		this->BaselineSubMax = this->data_baselinesub[this->MaxInfo.first];
-		// std::cout << "bline: (" <<  PreTriggerBaselineInfo.first << ',' << PreTriggerBaselineInfo.second
-		//	  << ") max: (" << MaxInfo.first << ',' << MaxInfo.second
-		//	  << ") maxsub: " << BaselineSubMax
-		//	  << std::endl;
+	}
+
+	/// @brief subtract a conditional moving average (CMA, from M.F.) from the trace, CalcBaseline has to be called first
+	/// @param[in] halfWidth samples before and after the current one
+	/// @param[in] rejectThreshold samples further away from the moving average (the pulse) are not added to it
+	void SubtractMovingBaseline(const size_t halfWidth, const float rejectThreshold) {
+		if (halfWidth < 1 or 2 * halfWidth > this->data.size()) {
+			throw std::runtime_error("TraceHelper : the CMA halfWidth does not fit in the trace");
+		}
+		auto preload = this->data[0];
+		std::deque<float> movingbaseline_filter(halfWidth, preload);
+		float movingbaseline_value = preload * halfWidth;
+		for (size_t ii = 0; ii < halfWidth; ++ii) {
+			if (std::abs(static_cast<float>(this->data[ii]) - movingbaseline_value / static_cast<float>(movingbaseline_filter.size())) < rejectThreshold) {
+				movingbaseline_filter.push_back(this->data[ii]);
+				movingbaseline_value += this->data[ii];
+			}
+		}
+
+		this->data_baselinesub.resize(this->data.size());
+		for (size_t ii = 0; ii < this->data.size(); ++ii) {
+			if (std::abs(static_cast<float>(this->data[ii]) - movingbaseline_value / static_cast<float>(movingbaseline_filter.size())) < rejectThreshold) {
+				if (ii + halfWidth < this->data.size()) {
+					if (movingbaseline_filter.size() >= halfWidth * 2 + 1) {
+						movingbaseline_value -= movingbaseline_filter.front();
+						movingbaseline_filter.pop_front();
+					}
+					movingbaseline_filter.push_back(this->data[ii]);
+					movingbaseline_value += this->data[ii];
+				} else {
+					movingbaseline_value -= movingbaseline_filter.front();
+					movingbaseline_filter.pop_front();
+				}
+			}
+			this->data_baselinesub[ii] = this->data[ii] - movingbaseline_value / static_cast<float>(movingbaseline_filter.size());
+		}
+		// we're going to assume this does not shift from the original position
+		this->BaselineSubMax = this->data_baselinesub[this->MaxInfo.first];
+	}
+
+	/// @brief one sum between each pair of neighbouring bounds
+	void CalcQDCSums(const std::vector<size_t>& bounds) {
+		this->TQDCSums.clear();
+		for (size_t ii = 1; ii < bounds.size(); ++ii) {
+			this->CheckBounds({bounds[ii - 1], bounds[ii]}, "QDC");
+			T sum;
+			Math::Integrate(bounds[ii - 1], bounds[ii], this->data, sum);
+			this->TQDCSums.push_back(sum);
+		}
+	}
+
+	/// @brief empty until SubtractBaseline or SubtractMovingBaseline is called
+	const std::vector<U>& GetBaselineSubtractedData() const {
+		return this->data_baselinesub;
 	}
 
 	void CalcRawDerivative() {
@@ -366,14 +359,14 @@ public:
 		return this->BaselineSubPSDBoundedMax;
 	}
 
-	void CalcFixedPSD(const size_t& start, const size_t& mid, const size_t& end, const bool& inverttrace) {
-		// U pre = this->IntegrateRawTrace(start,mid);
-		// U post = this->IntegrateRawTrace(mid,end);
+	/// @brief integrals of the baseline subtracted trace from start to mid and from mid to end, and the largest sample in between
+	void CalcFixedPSD(const size_t& start, const size_t& mid, const size_t& end) {
+		this->CheckBounds({start, mid}, "fixed PSD");
+		this->CheckBounds({mid, end}, "fixed PSD");
 		U pre = this->IntegrateBaselineSubtractedTrace(start, mid);
 		U post = this->IntegrateBaselineSubtractedTrace(mid, end);
 
-		auto maxval = (inverttrace) ? std::min_element(this->data.begin() + start, this->data.begin() + end) : std::max_element(this->data.begin() + start, this->data.begin() + end);
-		this->PSDBoundedMaxInfo = std::make_pair(std::distance(this->data.begin(), maxval), *maxval);
+		this->PSDBoundedMaxInfo = this->FindMax(start, end);
 		this->BaselineSubPSDBoundedMax = this->data_baselinesub[this->PSDBoundedMaxInfo.first];
 
 		this->FixedPSD = std::make_tuple(pre, post, post / (pre + post));
@@ -404,6 +397,20 @@ public:
 	}
 
 private:
+	void CheckBounds(const std::pair<size_t, size_t>& bounds, const std::string& what) const {
+		if (bounds.first >= bounds.second or bounds.second > this->data.size()) {
+			throw std::runtime_error("TraceHelper : " + what + " bounds " + std::to_string(bounds.first) + " to " + std::to_string(bounds.second) + " don't fit in a trace with " + std::to_string(this->data.size()) + " samples");
+		}
+	}
+
+	/// position and value of the largest sample in [start, end), the smallest one for negative pulses
+	std::pair<size_t, T> FindMax(const size_t start, const size_t end) const {
+		const auto first = this->data.begin() + start;
+		const auto last = this->data.begin() + end;
+		const auto it = (this->Polarity < 0) ? std::min_element(first, last) : std::max_element(first, last);
+		return {static_cast<size_t>(std::distance(this->data.begin(), it)), *it};
+	}
+
 	std::vector<T> data;
 	std::vector<T> derivative_data;
 	std::vector<U> data_baselinesub;
@@ -417,6 +424,7 @@ private:
 	std::tuple<U, U, U> FractionalPSD;
 	U BaselineSubMax;
 	U BaselineSubPSDBoundedMax;
+	int Polarity; ///< +1 or -1, set by CalcBaseline
 };
 
 #endif

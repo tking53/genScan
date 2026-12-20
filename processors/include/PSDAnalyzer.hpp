@@ -1,41 +1,30 @@
 #ifndef __PSD_ANALYZER_HPP__
 #define __PSD_ANALYZER_HPP__
 
-#include <set>
-#include <string>
 #include <vector>
 
-#include "Analyzer.hpp"
 #include "TracePSD.hpp"
+#include "SubAnalyzer.hpp"
 
-/// Pulse shape discrimination from the trace (TracePSD.hpp), with a gate or with weights.
+/// TracePSD node : pulse shape discrimination from the trace (TracePSD.hpp), with a gate or with weights.
+/// The gates are relative to the half height point of each pulse.
 /// The value is stored in the hit (PhysicsData::GetTracePSD) for the processors.
 /// When the weight file has the bands the neutron likelihood is stored as well (PhysicsData::GetTraceLLR).
 /// Hits without a usable trace keep -999. GenPSDOptimizer finds the settings and makes the weight file.
-/// Only the raw trace is used, the WaveformAnalyzer is not needed.
-class PSDAnalyzer : public Analyzer {
+/// Without a baseline attribute the trace from the Baseline or CMA node is used. A weight file only fits to the
+/// baseline it was made with, when that is a different one the baseline is calculated here.
+class PSDAnalyzer : public SubAnalyzer {
 public:
 	PSDAnalyzer(const std::string&);
 	virtual ~PSDAnalyzer();
 
-	virtual bool PreProcess(EventHistoryManager*, PLOTS::PlotRegistry*, CUTS::CutRegistry*);
-	virtual bool Process(EventHistoryManager*, PLOTS::PlotRegistry*, CUTS::CutRegistry*);
-	virtual bool PostProcess(EventHistoryManager*, PLOTS::PlotRegistry*, CUTS::CutRegistry*);
-
-	virtual void Init([[maybe_unused]] const pugi::xml_node&);
-
-	virtual void Finalize();
-
-	virtual void DeclarePlots([[maybe_unused]] PLOTS::PlotRegistry*) const;
+	virtual size_t AddSettings(const pugi::xml_node&);
+	virtual void Analyze(PhysicsData&, size_t, PLOTS::PlotRegistry*);
 
 private:
-	virtual boost::regex GenerateRegex(const std::string&, const std::string&, const std::string&);
-
-	void InsertAdditionalTypes(const std::string&);
-
 	struct PSDSettings {
-		boost::regex re;
 		TracePSD psd;
+		bool shared; ///< use the baseline subtracted trace of the Baseline or CMA node
 	};
 
 	enum Reject {
@@ -46,7 +35,6 @@ private:
 		NUM_REJECT = 4
 	};
 
-	std::set<boost::regex> KnownSettings;
 	std::vector<PSDSettings> Settings;
 	std::vector<unsigned long long> Rejected;
 	unsigned long long NumPSD;

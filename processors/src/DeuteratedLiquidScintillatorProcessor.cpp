@@ -44,7 +44,7 @@ DeuteratedLiquidScintillatorProcessor::~DeuteratedLiquidScintillatorProcessor() 
 	if (this->UseTracePSD) {
 		this->console->info("Hits with a PSD from the trace : {}, without (not in the PSD plots) : {}", this->NumTracePSD, this->NumNoTracePSD);
 		if (this->NumTracePSD == 0 and this->NumNoTracePSD > 0) {
-			this->console->error("psd_source is \"trace\" but no hit has a PSD, the xml needs a PSDAnalyzer with settings for these channels");
+			this->console->error("psd_source is \"trace\" but no hit has a PSD, the xml needs a WaveformAnalyzer with a TracePSD node for these channels");
 		}
 	}
 }

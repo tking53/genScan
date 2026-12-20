@@ -42,8 +42,6 @@
 #include "SingleGroverProcessor.hpp"
 #include "VetoProcessor.hpp"
 
-#include "PSDAnalyzer.hpp"
-#include "TimingAnalyzer.hpp"
 #include "WaveformAnalyzer.hpp"
 
 ProcessorList::ProcessorList(const std::string& log, PLOTS::PlotRegistry* HistogramManager) {
@@ -201,10 +199,9 @@ void ProcessorList::CreateProc(const std::string& name) {
 void ProcessorList::CreateAnal(const std::string& name) {
 	if (name.compare("GenericAnalyzer") == 0) {
 		known_analyzers.push_back(std::make_shared<GenericAnalyzer>(this->LogName));
-	} else if (name.compare("PSDAnalyzer") == 0) {
-		known_analyzers.push_back(std::make_shared<PSDAnalyzer>(this->LogName));
-	} else if (name.compare("TimingAnalyzer") == 0) {
-		known_analyzers.push_back(std::make_shared<TimingAnalyzer>(this->LogName));
+	} else if (name.compare("PSDAnalyzer") == 0 or name.compare("TimingAnalyzer") == 0) {
+		const std::string node = name.compare("PSDAnalyzer") == 0 ? "TracePSD" : "Timing";
+		throw std::runtime_error("The " + name + " is now part of the WaveformAnalyzer. Use a " + node + " node inside of its settings, with the attributes of the Parameters node");
 	} else if (name.compare("WaveformAnalyzer") == 0) {
 		known_analyzers.push_back(std::make_shared<WaveformAnalyzer>(this->LogName));
 	} else {

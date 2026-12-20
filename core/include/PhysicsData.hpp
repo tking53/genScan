@@ -390,7 +390,14 @@ public:
 	bool operator==(const PhysicsData&) const;
 	bool operator!=(const PhysicsData&) const;
 
-	void AnalyzeWaveform(const std::pair<size_t, size_t>&, const std::pair<size_t, size_t>&, const std::vector<size_t>&, const bool&, const bool&, const std::tuple<size_t,float>&);
+	// steps of the WaveformAnalyzer, see TraceHelper.hpp
+	void CalcTraceBaseline(const std::pair<size_t, size_t>&, int);
+	void CalcTracePostBaseline(const std::pair<size_t, size_t>&);
+	void SubtractTraceBaseline();
+	void SubtractTraceMovingBaseline(size_t, float);
+	void CalcTraceQDCSums(const std::vector<size_t>&);
+	/// @brief baseline subtracted trace with a positive pulse, empty when the WaveformAnalyzer did not make it
+	const std::vector<float>& GetBaselineSubtractedTrace() const;
 	const std::pair<float, float>& GetTracePreTriggerBaseline() const;
 	const std::pair<float, float>& GetTracePostTriggerBaseline() const;
 	const std::pair<size_t, uint16_t>& GetTraceMaxInfo() const;
@@ -401,7 +408,7 @@ public:
 	float AverageRawTrace(const std::pair<size_t, size_t>&) const;
 	float IntegrateBaselineSubtractedTrace(const std::pair<size_t, size_t>&) const;
 	float AverageBaselineSubtractedTrace(const std::pair<size_t, size_t>&) const;
-	void CalcTraceFixedPSD(const size_t&, const size_t&, const size_t&, const bool&);
+	void CalcTraceFixedPSD(const size_t&, const size_t&, const size_t&);
 	const std::tuple<float, float, float>& GetTraceFixedPSD() const;
 	void CalcTraceFractionalPSD(const size_t&, const size_t&, const float&);
 	const std::tuple<float, float, float>& GetTraceFractionalPSD() const;

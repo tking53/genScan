@@ -89,6 +89,31 @@ struct DigitalCFD {
 			}
 		}
 
+		return this->FindCrossing(lo, hi, minpeak);
+	}
+
+	/// The same for a trace with the baseline already subtracted and a positive pulse (from the WaveformAnalyzer)
+	/// @param[in] sigma standard deviation of the baseline
+	template<class U>
+	bool RunSubtracted(const std::vector<U>& trace, double sigma, size_t lo = 0, size_t hi = std::numeric_limits<size_t>::max(), double minpeak = 0.0) {
+		this->crossing = -1.0;
+		this->peak = 0.0;
+		this->peakidx = 0;
+		hi = std::min(hi, trace.size());
+		if (this->average < 1 or lo >= hi or not(this->fraction > 0.0 and this->fraction < 1.0)) {
+			return false;
+		}
+		this->baseline = 0.0;
+		this->baselinesigma = sigma;
+		this->usedpolarity = 1;
+		this->bltrace.assign(trace.begin(), trace.end());
+		return this->FindCrossing(lo, hi, minpeak);
+	}
+
+private:
+	/// steps 3 to 5 on bltrace
+	bool FindCrossing(size_t lo, size_t hi, double minpeak) {
+		const size_t n = this->bltrace.size();
 		// trailing moving average, the first samples average what is available
 		this->smoothed.resize(n);
 		double run = 0.0;

@@ -9,12 +9,13 @@
 	<Global EventWidth="2" EventWidthUnit="us" CorrelationType="rolling-trigger" />
 	<DetectorDriver>
 		<!-- <Analyzer name="WaveformAnalyzer" included_types="dssd"> -->
-			<!-- <settings Crate="[0]" Module="([0,5-8])" Channel="(0|[0-9]|1[0-5])" CalcDerivative="true"> -->
-			<!-- <settings Crate="([1-3])" Module="0" Channel="(0|[0-9]|1[0-5])" CalcDerivative="true"> -->
-				<!-- <PreTrigger min="5" max="43" /> -->
-				<!-- <PostTrigger min="200" max="249" /> -->
+			<!-- <settings Crate="[0]" Module="([0,5-8])" Channel="(0|[0-9]|1[0-5])"> -->
+			<!-- <settings Crate="([1-3])" Module="0" Channel="(0|[0-9]|1[0-5])"> -->
+				<!-- <Baseline min="5" max="43" polarity="positive" /> -->
+				<!-- <PostBaseline min="200" max="249" /> -->
 				<!-- <QDC bounds="0,10,20,30,40,50,60" /> -->
-				<!-- <PSD begin="45" middle="85" end="240" pre="5" post="10" fraction="0.75" /> -->
+				<!-- <FixedPSD begin="45" middle="85" end="240" /> -->
+				<!-- <Derivative /> -->
 			<!-- </settings> -->
 		<!-- </Analyzer> -->
 		<!--<Processor name="RootDevProcessor" included_types="dssd" /> -->

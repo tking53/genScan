@@ -1,15 +1,14 @@
 #include "PSDAnalyzer.hpp"
 
-#include <stdexcept>
-#include <utility>
+#include <string>
 
 PSDAnalyzer::PSDAnalyzer(const std::string& log)
-	: Analyzer(log, "PSDAnalyzer", {}) {
-	this->h2dsettings = {
-		{1000, {1000, 0.0, 1.0, 512, 0, 512.0}},
-		{1001, {16384, 0.0, 131072.0, 512, 0, 512.0}},
-		{1002, {NUM_REJECT, 0.0, static_cast<double>(NUM_REJECT), 512, 0, 512.0}},
-		{1003, {800, -20.0, 20.0, 512, 0, 512.0}},
+	: SubAnalyzer(log, "PSDAnalyzer") {
+	this->Plots = {
+		{"PSD_1000", {"PSD from the trace; PSD (arb.); Global Channel Number (arb.)", {1000, 0.0, 1.0, 512, 0, 512.0}}},
+		{"PSD_1001", {"Total integral; Integral (ADC * samples); Global Channel Number (arb.)", {16384, 0.0, 131072.0, 512, 0, 512.0}}},
+		{"PSD_1002", {"Hits without PSD; Reason (0 saturated, 1 no trace, 2 no pulse, 3 gates outside of trace); Global Channel Number (arb.)", {NUM_REJECT, 0.0, static_cast<double>(NUM_REJECT), 512, 0, 512.0}}},
+		{"PSD_1003", {"Neutron likelihood from the trace; ln(neutron / gamma); Global Channel Number (arb.)", {800, -20.0, 20.0, 512, 0, 512.0}}},
 	};
 	this->Rejected.assign(NUM_REJECT, 0);
 	this->NumPSD = 0;
@@ -27,196 +26,112 @@ PSDAnalyzer::~PSDAnalyzer() {
 	}
 }
 
-[[maybe_unused]] bool PSDAnalyzer::PreProcess([[maybe_unused]] EventHistoryManager* eventhistory, [[maybe_unused]] PLOTS::PlotRegistry* hismanager, [[maybe_unused]] CUTS::CutRegistry* cutmanager) {
-	Analyzer::PreProcess();
-
-	auto PSD_1000 = hismanager->GetPlot<TH2*>("PSD_1000");
-	auto PSD_1001 = hismanager->GetPlot<TH2*>("PSD_1001");
-	auto PSD_1002 = hismanager->GetPlot<TH2*>("PSD_1002");
-	auto PSD_1003 = hismanager->GetPlot<TH2*>("PSD_1003");
-
-	for (const auto& key : this->Types) {
-		eventhistory->GetCurrentEventSummary()->GetDetectorSummary(this->AllDefaultRegex[key], this->SummaryData);
-		for (auto& evt : this->SummaryData) {
-			for (auto& s : this->Settings) {
-				boost::smatch cmapmatch;
-				if (not boost::regex_match(evt->GetCMapID(), cmapmatch, s.re, boost::regex_constants::match_continuous)) {
-					continue;
-				}
-				// the first matching settings node is used
-				auto gcid = evt->GetGlobalChannelID();
-				int reason = -1;
-				if (evt->GetSaturation()) {
-					reason = SATURATED;
-				} else {
-					switch (s.psd.Run(evt->GetRawTrace())) {
-						case TracePSD::NO_TRACE:
-							reason = NO_TRACE;
-							break;
-						case TracePSD::NO_CROSSING:
-							reason = NO_PULSE;
-							break;
-						case TracePSD::OUTSIDE:
-							reason = OUTSIDE;
-							break;
-						default:
-							break;
-					}
-				}
-				if (reason >= 0) {
-					++(this->Rejected[reason]);
-					PSD_1002->Fill(reason, gcid);
-					break;
-				}
-				evt->SetTracePSD(s.psd.GetPSD());
-				++(this->NumPSD);
-				PSD_1000->Fill(s.psd.GetPSD(), gcid);
-				PSD_1001->Fill(s.psd.GetTotal(), gcid);
-				if (s.psd.GetLLR() > -999.0) {
-					evt->SetTraceLLR(s.psd.GetLLR());
-					++(this->NumLLR);
-					PSD_1003->Fill(s.psd.GetLLR(), gcid);
-				} else {
-					++(this->NumNoLLR);
-				}
-				break;
-			}
-		}
-	}
-	Analyzer::EndProcess();
-	return true;
-}
-
-[[maybe_unused]] bool PSDAnalyzer::Process([[maybe_unused]] EventHistoryManager* eventhistory, [[maybe_unused]] PLOTS::PlotRegistry* hismanager, [[maybe_unused]] CUTS::CutRegistry* cutmanager) {
-	return true;
-}
-
-[[maybe_unused]] bool PSDAnalyzer::PostProcess([[maybe_unused]] EventHistoryManager* eventhistory, [[maybe_unused]] PLOTS::PlotRegistry* hismanager, [[maybe_unused]] CUTS::CutRegistry* cutmanager) {
-	return true;
-}
-
-void PSDAnalyzer::Init(const pugi::xml_node& config) {
-	console->info("Init called with pugi::xml_node");
-
-	std::string additional_types = config.attribute("included_types").as_string("");
-	if (additional_types.empty()) {
-		this->console->error("Missing included_types tag in xml tag for PSDAnalyzer");
-		throw std::runtime_error("Missing included_types tag in xml tag for PSDAnalyzer");
+size_t PSDAnalyzer::AddSettings(const pugi::xml_node& node) {
+	const std::string weightfile = node.attribute("weights").as_string("");
+	if (weightfile.empty()) {
+		this->CheckAttributes(node, {"min", "max", "begin", "tail", "end"}, {"baseline", "step", "weights", "threshold", "polarity"});
 	} else {
-		this->InsertAdditionalTypes(additional_types);
+		this->CheckAttributes(node, {"weights"}, {"baseline", "min", "max", "begin", "tail", "end", "step", "threshold", "polarity"});
 	}
+	const double threshold = node.attribute("threshold").as_double(0.0);
+	const int polarity = this->ReadPolarity(node);
+	const auto baselinenode = node.parent().child("Baseline");
+	const bool hascma = not node.parent().child("CMA").empty();
+	bool shared = node.attribute("baseline").empty();
 
-	for (pugi::xml_node settings = config.child("settings"); settings; settings = settings.next_sibling("settings")) {
-		auto re = this->GenerateRegex(settings.attribute("Crate").as_string("[\\d]"), settings.attribute("Module").as_string("[\\d]"), settings.attribute("Channel").as_string("[\\d]"));
-		this->console->info("Found settings node regex:{}", re.str());
-
-		// everything except for the channel is in the Parameters node
-		for (const char* name : {"baseline", "min", "max", "begin", "tail", "end", "step", "weights", "threshold", "polarity"}) {
-			if (not settings.attribute(name).empty()) {
-				this->console->error("The {} attribute has to be in a Parameters node inside of the PSDAnalyzer settings, not in the settings tag", name);
-				throw std::runtime_error(std::string("PSDAnalyzer settings : ") + name + " has to be in the Parameters node");
+	PSDWeights weights;
+	PSDWeights::FileSettings pulse;
+	if (weightfile.empty()) {
+		const auto region = this->ReadRegion(node);
+		pulse.step = node.attribute("step").as_int(1);
+		pulse.min = region.first;
+		pulse.max = region.second;
+		pulse.baseline = node.attribute("baseline").as_int();
+		weights = PSDWeights::Gate(node.attribute("begin").as_double(), node.attribute("tail").as_double(), node.attribute("end").as_double());
+		this->console->info("Gate : begin {} tail {} end {}", node.attribute("begin").as_double(), node.attribute("tail").as_double(), node.attribute("end").as_double());
+	} else {
+		// the weights only fit to the settings they were made with, so these come from the file as well
+		weights = PSDWeights::Read(weightfile, pulse);
+		auto compare = [&](const char* name, double infile) {
+			auto attribute = node.attribute(name);
+			if (not attribute.empty() and attribute.as_double() != infile) {
+				this->console->warn("{}=\"{}\" in the xml is not used, {} was made with {}", name, attribute.as_string(), weightfile, infile);
 			}
-		}
-		const pugi::xml_node parameters = settings.child("Parameters");
-		if (parameters.empty()) {
-			this->console->error("Missing Parameters node in PSDAnalyzer settings, GenPSDOptimizer prints the whole node");
-			throw std::runtime_error("Missing Parameters node in PSDAnalyzer settings");
-		}
-
-		double threshold = parameters.attribute("threshold").as_double(0.0);
-		std::string polstr = parameters.attribute("polarity").as_string("auto");
-		int polarity = 0;
-		if (polstr == "positive" or polstr == "+1" or polstr == "1") {
-			polarity = 1;
-		} else if (polstr == "negative" or polstr == "-1") {
-			polarity = -1;
-		} else if (polstr != "auto") {
-			throw std::runtime_error("PSDAnalyzer polarity must be auto, positive or negative, got " + polstr);
-		}
-
-		PSDWeights weights;
-		PSDWeights::FileSettings pulse;
-		std::string weightfile = parameters.attribute("weights").as_string("");
-		if (weightfile.empty()) {
-			for (const char* name : {"baseline", "min", "max", "begin", "tail", "end"}) {
-				if (parameters.attribute(name).empty()) {
-					this->console->error("Missing {} attribute in the Parameters node of the PSDAnalyzer settings, GenPSDOptimizer prints the whole node", name);
-					throw std::runtime_error(std::string("Missing ") + name + " attribute in the Parameters node of the PSDAnalyzer settings");
-				}
-			}
-			pulse.step = parameters.attribute("step").as_int(1);
-			pulse.baseline = parameters.attribute("baseline").as_int();
-			pulse.min = parameters.attribute("min").as_uint();
-			pulse.max = parameters.attribute("max").as_uint();
-			weights = PSDWeights::Gate(parameters.attribute("begin").as_double(), parameters.attribute("tail").as_double(), parameters.attribute("end").as_double());
-			this->console->info("Gate : begin {} tail {} end {}", parameters.attribute("begin").as_double(), parameters.attribute("tail").as_double(), parameters.attribute("end").as_double());
+		};
+		compare("step", pulse.step);
+		compare("baseline", pulse.baseline);
+		compare("min", pulse.min);
+		compare("max", pulse.max);
+		compare("begin", weights.begin);
+		compare("end", weights.end);
+		this->console->info("Weights : {} slices for {} pulse sizes from {}", weights.edges.size() - 1, weights.integrals.size(), weightfile);
+		if (weights.bands.empty()) {
+			this->console->info("{} has no bands, there is no neutron likelihood (llr) for these channels", weightfile);
 		} else {
-			// the weights only fit to the settings they were made with, so these come from the file as well
-			weights = PSDWeights::Read(weightfile, pulse);
-			auto compare = [&](const char* name, double infile) {
-				auto attribute = parameters.attribute(name);
-				if (not attribute.empty() and attribute.as_double() != infile) {
-					this->console->warn("{}=\"{}\" in the xml is not used, {} was made with {}", name, attribute.as_string(), weightfile, infile);
-				}
-			};
-			compare("step", pulse.step);
-			compare("baseline", pulse.baseline);
-			compare("min", pulse.min);
-			compare("max", pulse.max);
-			compare("begin", weights.begin);
-			compare("end", weights.end);
-			this->console->info("Weights : {} slices for {} pulse sizes from {}", weights.edges.size() - 1, weights.integrals.size(), weightfile);
-			if (weights.bands.empty()) {
-				this->console->info("{} has no bands, there is no neutron likelihood (llr) for these channels", weightfile);
-			} else {
-				this->console->info("Neutron likelihood (llr) : {} bands, for pulses with a total integral above {}", weights.bands.size(), weights.llrmin);
-				this->HasBands = true;
-			}
+			this->console->info("Neutron likelihood (llr) : {} bands, for pulses with a total integral above {}", weights.bands.size(), weights.llrmin);
+			this->HasBands = true;
 		}
-		this->console->info("baseline {} peak window [{}, {}) step {} threshold {} polarity {}", pulse.baseline, pulse.min, pulse.max, pulse.step, threshold, polstr);
-		this->Settings.push_back(PSDSettings{re, TracePSD(weights, pulse.baseline, pulse.min, pulse.max, pulse.step, threshold, polarity)});
+		const bool samebaseline = not hascma and baselinenode.attribute("min").as_int(-1) == 0 and baselinenode.attribute("max").as_int(-1) == pulse.baseline;
+		if (shared and not samebaseline) {
+			this->console->info("{} was made with the first {} samples as baseline, this is used for the PSD and not the one of the {}", weightfile, pulse.baseline, hascma ? "CMA" : "Baseline node");
+			shared = false;
+		}
 	}
-
-	if (this->Settings.empty()) {
-		this->console->error("Missing settings node");
-		throw std::runtime_error("Missing settings node in PSDAnalyzer");
+	if (shared) {
+		if (baselinenode.empty()) {
+			this->Error("The TracePSD node needs a Baseline node in the same settings, or its own baseline attribute");
+		}
+		if (not node.attribute("polarity").empty()) {
+			this->Error("The polarity is in the Baseline node, the TracePSD node only has one together with its own baseline attribute");
+		}
+		// only checked by TracePSD, the baseline is already subtracted
+		pulse.baseline = pulse.step;
+		this->console->info("Baseline of the {} node", hascma ? "CMA" : "Baseline");
+	} else {
+		this->console->info("Own baseline from the first {} samples, polarity {}", pulse.baseline, node.attribute("polarity").as_string("auto"));
 	}
-
-	this->LoadHistogramSettings(config);
+	this->console->info("peak window [{}, {}) step {} threshold {}", pulse.min, pulse.max, pulse.step, threshold);
+	this->Settings.push_back(PSDSettings{TracePSD(weights, pulse.baseline, pulse.min, pulse.max, pulse.step, threshold, polarity), shared});
+	return this->Settings.size() - 1;
 }
 
-void PSDAnalyzer::Finalize() {
-	this->console->info("{} has been finalized", this->AnalyzerName);
-}
-
-void PSDAnalyzer::DeclarePlots(PLOTS::PlotRegistry* hismanager) const {
-	hismanager->RegisterPlot<TH2D>("PSD_1000", "PSD from the trace; PSD (arb.); Global Channel Number (arb.)", this->h2dsettings.at(1000));
-	hismanager->RegisterPlot<TH2D>("PSD_1001", "Total integral; Integral (ADC * samples); Global Channel Number (arb.)", this->h2dsettings.at(1001));
-	hismanager->RegisterPlot<TH2D>("PSD_1002", "Hits without PSD; Reason (0 saturated, 1 no trace, 2 no pulse, 3 gates outside of trace); Global Channel Number (arb.)", this->h2dsettings.at(1002));
-	hismanager->RegisterPlot<TH2D>("PSD_1003", "Neutron likelihood from the trace; ln(neutron / gamma); Global Channel Number (arb.)", this->h2dsettings.at(1003));
-	console->info("Finished Declaring Plots");
-}
-
-void PSDAnalyzer::InsertAdditionalTypes(const std::string& typestring) {
-	std::set<std::string> typelist = {};
-	std::regex word_regex("(\\w+)");
-	auto words_begin = std::sregex_iterator(typestring.begin(), typestring.end(), word_regex);
-	auto words_end = std::sregex_iterator();
-	for (std::sregex_iterator i = words_begin; i != words_end; ++i) {
-		std::smatch match = *i;
-		typelist.insert(match.str());
+void PSDAnalyzer::Analyze(PhysicsData& evt, size_t setting, PLOTS::PlotRegistry* hismanager) {
+	auto& s = this->Settings[setting];
+	const auto gcid = evt.GetGlobalChannelID();
+	int reason = -1;
+	if (evt.GetSaturation()) {
+		reason = SATURATED;
+	} else {
+		const auto status = s.shared ? s.psd.RunSubtracted(evt.GetBaselineSubtractedTrace(), evt.GetTracePreTriggerBaseline().second)
+					     : s.psd.Run(evt.GetRawTrace());
+		switch (status) {
+		case TracePSD::NO_TRACE:
+			reason = NO_TRACE;
+			break;
+		case TracePSD::NO_CROSSING:
+			reason = NO_PULSE;
+			break;
+		case TracePSD::OUTSIDE:
+			reason = OUTSIDE;
+			break;
+		default:
+			break;
+		}
 	}
-	for (const auto& t : typelist) {
-		this->AssociateType(t);
+	if (reason >= 0) {
+		++(this->Rejected[reason]);
+		hismanager->Fill("PSD_1002", reason, gcid);
+		return;
 	}
-}
-
-boost::regex PSDAnalyzer::GenerateRegex(const std::string& cratestr, const std::string& modstr, const std::string& channelstr) {
-	auto re = Analyzer::GenerateRegex(cratestr, modstr, channelstr);
-	auto result = this->KnownSettings.insert(re);
-	if (not result.second) {
-		this->console->error("duplicate settings tag found for Crate=\"{}\" Module=\"{}\" Channel=\"{}\"", cratestr, modstr, channelstr);
-		throw std::runtime_error("duplicate settings found in PSDAnalyzer settings tag");
+	evt.SetTracePSD(s.psd.GetPSD());
+	++(this->NumPSD);
+	hismanager->Fill("PSD_1000", s.psd.GetPSD(), gcid);
+	hismanager->Fill("PSD_1001", s.psd.GetTotal(), gcid);
+	if (s.psd.GetLLR() > -999.0) {
+		evt.SetTraceLLR(s.psd.GetLLR());
+		++(this->NumLLR);
+		hismanager->Fill("PSD_1003", s.psd.GetLLR(), gcid);
+	} else {
+		++(this->NumNoLLR);
 	}
-	return re;
 }

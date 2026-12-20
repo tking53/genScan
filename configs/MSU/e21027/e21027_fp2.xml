@@ -8,14 +8,15 @@
 	<DetectorDriver>
 		<Processor name="RootDevProcessor" included_types="mtasimplant,veto" />
 		<Analyzer name="WaveformAnalyzer" included_types="mtasimplant" >
-			<settings Crate="[0]" Module="[0]" Channel="[0]" CalcDerivative="true" >
-				<PreTrigger min="5" max="43" />
-				<PostTrigger min="200" max="249" />
+			<settings Crate="[0]" Module="[0]" Channel="[0]" >
+				<Baseline min="5" max="43" polarity="positive" />
+				<PostBaseline min="200" max="249" />
 				<QDC bounds="0,10,20,30,40,50,60" />
-				<PSD begin="45" middle="85" end="240" pre="5" post="10" fraction="0.75" />
+				<FixedPSD begin="45" middle="85" end="240" />
+				<Derivative />
 			</settings>
 			
-			<Histogram id="1022" xhigh="65536" />
+			<Histogram name="WAVE_1022" xhigh="65536" />
 		</Analyzer>
 		<Processor name="e21027Processor">
 			<Processor name="VetoProcessor" >

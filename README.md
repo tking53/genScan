@@ -131,6 +131,51 @@ A err file containing information of all items tagged with [critical] and [error
 Also contained in the dbg file is the parsing information of the channel map, as well
 as accumulated pileup, saturation, and hit statistics for each channel as it was decoded.
 
+### Traces
+Everything that is done with the traces is in the `WaveformAnalyzer`. Each node inside of `settings` loads one component, only these are calculated and only their plots are made:
+```xml
+<Analyzer name="WaveformAnalyzer" included_types="dls">
+	<settings Crate="[0]" Module="[1]" Channel="[0]">
+		<Baseline min="0" max="38" polarity="negative" />
+		<FixedPSD begin="10" middle="55" end="125" />
+		<Timing min="38" max="62" fraction="0.5" average="2" />
+	</settings>
+	<Histogram name="WAVE_1022" xhigh="65536" />
+</Analyzer>
+```
+
+| Node | What it does | Attributes (optional ones in brackets) | Plots |
+|---|---|---|---|
+| `Baseline` | mean before the pulse, largest sample, subtracts the mean | `min`, `max`, `polarity` (`positive`, `negative`, `auto`) | `WAVE_1000-1002`, `WAVE_1020-1022` |
+| `CMA` | subtracts a moving average instead of the mean | [`halfWidth`, `rejectThreshold`] | |
+| `PostBaseline` | mean after the pulse | `min`, `max` | `WAVE_1010-1012` |
+| `Derivative` | differences between neighbouring samples | | |
+| `QDC` | sums between the bounds | `bounds`, for example `"0,10,20"` | |
+| `FixedPSD` | head and tail at fixed samples | `begin`, `middle`, `end` | `WAVE_1030-1035` |
+| `TracePSD` | PSD relative to the pulse, neutron likelihood, see [below](#pulse-shape-discrimination) | `min`, `max`, `begin`, `tail`, `end` or `weights` [`baseline`, `polarity`, `step`, `threshold`] | `PSD_1000-1003` |
+| `Timing` | replaces the timestamp with the time of a digital CFD, needs the `TraceDelay` in the Map | `min`, `max` [`fraction`, `average`, `offset`, `threshold`, `baseline`, `polarity`] | `TIME_1000-1003` |
+| `Fit` | fits the trace with the `FitParam` nodes inside, very slow | `name`, `min`, `max` [`max_save`] | |
+
+- All positions are in trace samples. The order of the nodes doesn't matter.
+- The first `settings` node that matches a channel is used, so it needs all nodes for this channel.
+- `TracePSD` and `Timing` use the trace from `Baseline` or `CMA`. With their own `baseline` attribute (number of samples at the start of the trace) they don't need these nodes. A weight file only fits the baseline it was made with, `TracePSD` uses that one when it is different.
+- Hits with a trace that is too short for a component are left out, the log has the number of them for each channel.
+- To add a component derive a class from `SubAnalyzer` and add it to the list in the constructor of the `WaveformAnalyzer`.
+
+Older xmls stop with an error that shows the new name:
+
+| Old | New |
+|---|---|
+| `<PreTrigger min="0" max="10" />` | `<Baseline min="0" max="10" polarity="positive" />` |
+| `InvertTrace="true"` in `settings` | `polarity="negative"` in `Baseline` |
+| `<PostTrigger ... />` | `<PostBaseline ... />` |
+| `CalcDerivative="true"` in `settings` | `<Derivative />` |
+| `<PSD begin middle end pre post fraction />` | `<FixedPSD begin middle end />` |
+| `<FitSettings>` | `<Fit>` |
+| `<Histogram id="1022" />` | `<Histogram name="WAVE_1022" />` |
+| Analyzer `PSDAnalyzer` with `<Parameters ... />` | `<TracePSD ... />` |
+| Analyzer `TimingAnalyzer` with `<Parameters ... />` | `<Timing ... />` |
+
 ### Pulse Shape Discrimination
 `GenPSDOptimizer` finds the trace gate that separates the two bands of a PSD plot best. It reads the RootDev tree of a scan, so it works for every file format. The scan needs trees (no `-t false`) and the detector type in the `RootDevProcessor`:
 ```xml
@@ -146,22 +191,22 @@ GenPSDOptimizer -f scan.root --crate 0 --module 1 --channel 0 --emin 25 --emax 1
 - Some digitizer software writes every sample twice, CoMPASS does when a second analog probe is recorded. The tool finds this and uses every second sample (`step`).
 - `out.root` has the PSD vs energy plots (`PSDvE_*`, same axes as `DLS_3000_x`), the FOM against energy, the average pulse of each band, and the fitted bands of every energy range in `ranges`. Check there that the fit found the right bands.
 
-The `PSDAnalyzer` calculates the same value in a scan. `GenPSDOptimizer` prints the `settings` node for it, one node is needed for every detector:
+The `TracePSD` node of the [WaveformAnalyzer](#traces) calculates the same value in a scan. `GenPSDOptimizer` prints it, one `settings` node is needed for every detector:
 ```xml
-<Analyzer name="PSDAnalyzer" included_types="dls">
+<Analyzer name="WaveformAnalyzer" included_types="dls">
 	<settings Crate="[0]" Module="[1]" Channel="[0]">
-		<Parameters baseline="38" min="38" max="62" begin="-6" tail="10" end="80" step="2" weights="weights.txt" />
+		<TracePSD baseline="38" min="38" max="62" begin="-6" tail="10" end="80" step="2" weights="weights.txt" />
 	</settings>
 </Analyzer>
 <Processor name="DeuteratedLiquidScintillatorProcessor" number="4" psd_source="trace" />
 ```
 - With `weights=""` the gate is used (tail / total). With a weight file the pulse settings come from that file, the scan warns when the xml has other values. The file is searched in the directory GenScanor is started in.
-- `baseline` is the number of samples at the start of the trace for the baseline, the peak is searched from `min` to `max`. `threshold` (minimum peak height) and `polarity` (`auto`, `positive`, `negative`) are optional.
+- `baseline` is the number of samples at the start of the trace for the baseline. Without it the one of the `Baseline` or `CMA` node is used. The peak is searched from `min` to `max`. `threshold` (minimum peak height) and `polarity` (`auto`, `positive`, `negative`) are optional.
 - `psd_source="trace"` puts the value into the `DLS` plots and tree. The default is `digitizer` (`1 - QDC/Energy`). Saturated hits and hits without a usable trace have no trace PSD (-999), they are not in the PSD plots. The log has the number of them, and `PSD_1002` the reason.
 - Processors get the value with `PhysicsData::GetTracePSD()`.
 
 ### Neutron likelihood
-Where the bands overlap a cut on the PSD is a guess. The weight file of `GenPSDOptimizer` also has the two bands of every energy range, from which the `PSDAnalyzer` calculates for each hit
+Where the bands overlap a cut on the PSD is a guess. The weight file of `GenPSDOptimizer` also has the two bands of every energy range, from which the `TracePSD` node calculates for each hit
 
 `llr = ln(likelihood of this PSD for a neutron / for a gamma)`
 

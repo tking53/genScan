@@ -1,207 +1,66 @@
 #include "WaveformAnalyzer.hpp"
+
+#include <algorithm>
+#include <regex>
 #include <stdexcept>
+
+#include "BaselineAnalyzer.hpp"
+#include "CMAAnalyzer.hpp"
+#include "DerivativeAnalyzer.hpp"
+#include "FitAnalyzer.hpp"
+#include "FixedPSDAnalyzer.hpp"
+#include "PostBaselineAnalyzer.hpp"
+#include "PSDAnalyzer.hpp"
+#include "QDCAnalyzer.hpp"
+#include "TimingAnalyzer.hpp"
+
+namespace {
+	/// nodes and attributes of older xmls, and what to write now
+	const std::map<std::string, std::string> OldNames = {
+		{"PreTrigger", "<Baseline min=\"..\" max=\"..\" polarity=\"positive\" />"},
+		{"PostTrigger", "<PostBaseline min=\"..\" max=\"..\" />"},
+		{"PSD", "<FixedPSD begin=\"..\" middle=\"..\" end=\"..\" />, or <TracePSD ... /> for gates relative to the pulse"},
+		{"FitSettings", "<Fit name=\"..\" min=\"..\" max=\"..\">"},
+		{"Parameters", "<TracePSD ... /> or <Timing ... /> with the same attributes"},
+		{"CalcDerivative", "a <Derivative /> node inside of the settings"},
+		{"InvertTrace", "polarity=\"negative\" in the Baseline node"},
+		{"max_save", "max_save in the Fit node"},
+	};
+
+	std::string Hint(const std::string& name) {
+		auto it = OldNames.find(name);
+		return it == OldNames.end() ? "" : ", it is now " + it->second;
+	}
+} // namespace
 
 WaveformAnalyzer::WaveformAnalyzer(const std::string& log)
 	: Analyzer(log, "WaveformAnalyzer", {}) {
-	this->h2dsettings = {
-		{1000, {1024, 0, 1024.0, 512, 0, 512.0}},
-		{1001, {16384, 0, 16384.0, 512, 0, 512.0}},
-		{1002, {1024, 0, 1024.0, 512, 0, 512.0}},
-		{1010, {1024, 0, 1024.0, 512, 0, 512.0}},
-		{1011, {16384, 0, 16384.0, 512, 0, 512.0}},
-		{1012, {1024, 0, 1024.0, 512, 0, 512.0}},
-		{1020, {1024, 0, 1024.0, 512, 0, 512.0}},
-		{1021, {16384, 0, 16384.0, 512, 0, 512.0}},
-		{1022, {16384, 0, 16384.0, 512, 0, 512.0}},
-		{1030, {16384, 0.0, 16384.0, 512, 0, 512.0}},
-		{1031, {16384, 0.0, 16384.0, 512, 0, 512.0}},
-		{1032, {16384, 0.0, 16384.0, 512, 0, 512.0}},
-		{1033, {16384, -16.0, 16.0, 512, 0, 512.0}},
-		{1034, {16384, -16.0, 16.0, 512, 0, 512.0}},
-		{1035, {16384, -16.0, 16.0, 512, 0, 512.0}},
-	};
-
-	this->currsave = 0;
-	this->NumTraceFits = 0;
-	this->fittime = 0.0;
+	// They run in this order. The baseline has to be first, the CMA second.
+	this->Components.push_back({"Baseline", [log]() { return std::make_unique<BaselineAnalyzer>(log); }, nullptr});
+	this->Components.push_back({"CMA", [log]() { return std::make_unique<CMAAnalyzer>(log); }, nullptr});
+	this->Components.push_back({"PostBaseline", [log]() { return std::make_unique<PostBaselineAnalyzer>(log); }, nullptr});
+	this->Components.push_back({"Derivative", [log]() { return std::make_unique<DerivativeAnalyzer>(log); }, nullptr});
+	this->Components.push_back({"QDC", [log]() { return std::make_unique<QDCAnalyzer>(log); }, nullptr});
+	this->Components.push_back({"FixedPSD", [log]() { return std::make_unique<FixedPSDAnalyzer>(log); }, nullptr});
+	this->Components.push_back({"TracePSD", [log]() { return std::make_unique<PSDAnalyzer>(log); }, nullptr});
+	this->Components.push_back({"Timing", [log]() { return std::make_unique<TimingAnalyzer>(log); }, nullptr});
+	this->Components.push_back({"Fit", [log]() { return std::make_unique<FitAnalyzer>(log); }, nullptr});
 }
 
 WaveformAnalyzer::~WaveformAnalyzer() {
-	this->console->info("Number of traces fit : {}, total time spent fitting {:.3f}s", this->NumTraceFits, this->fittime / 1000.0);
-	for (const auto& e : this->BannedGCID) {
-		this->console->error("Found Banned Global Channel ID : {}", e);
+	for (const auto& [key, hits] : this->Skipped) {
+		this->console->error("Global channel {} : {} hits without {}, their trace is too short or missing", key.first, hits, key.second);
 	}
 }
 
 [[maybe_unused]] bool WaveformAnalyzer::PreProcess([[maybe_unused]] EventHistoryManager* eventhistory, [[maybe_unused]] PLOTS::PlotRegistry* hismanager, [[maybe_unused]] CUTS::CutRegistry* cutmanager) {
 	Analyzer::PreProcess();
 
-	auto WAVE_1030 = hismanager->GetPlot<TH2*>("WAVE_1030");
-	auto WAVE_1031 = hismanager->GetPlot<TH2*>("WAVE_1031");
-	auto WAVE_1032 = hismanager->GetPlot<TH2*>("WAVE_1032");
-	auto WAVE_1033 = hismanager->GetPlot<TH2*>("WAVE_1033");
-	auto WAVE_1034 = hismanager->GetPlot<TH2*>("WAVE_1034");
-	auto WAVE_1035 = hismanager->GetPlot<TH2*>("WAVE_1035");
-
-	auto WAVE_1000 = hismanager->GetPlot<TH2*>("WAVE_1000");
-	auto WAVE_1001 = hismanager->GetPlot<TH2*>("WAVE_1001");
-	auto WAVE_1002 = hismanager->GetPlot<TH2*>("WAVE_1002");
-
-	auto WAVE_1010 = hismanager->GetPlot<TH2*>("WAVE_1010");
-	auto WAVE_1011 = hismanager->GetPlot<TH2*>("WAVE_1011");
-	auto WAVE_1012 = hismanager->GetPlot<TH2*>("WAVE_1012");
-
-	auto WAVE_1020 = hismanager->GetPlot<TH2*>("WAVE_1020");
-	auto WAVE_1021 = hismanager->GetPlot<TH2*>("WAVE_1021");
-	auto WAVE_1022 = hismanager->GetPlot<TH2*>("WAVE_1022");
-
-	for (const auto& key : this->Types) {
-		eventhistory->GetCurrentEventSummary()->GetDetectorSummary(this->AllDefaultRegex[key], this->SummaryData);
-		// this->console->info("ROOTDEV Size for type {} : {}",key,this->SummaryData.size());
-		for (auto& evt : this->SummaryData) {
-			for (const auto& s : this->WaveSettings) {
-				boost::smatch cmapmatch;
-				if (boost::regex_match(evt->GetCMapID(), cmapmatch, s.first, boost::regex_constants::match_continuous)) {
-					try {
-						if (this->BannedGCID.find(evt->GetGlobalChannelID()) == this->BannedGCID.end()) {
-							evt->AnalyzeWaveform(s.second.PreTriggerBounds, s.second.PostTriggerBounds, s.second.QDCBounds, s.second.InvertTrace, s.second.UseCMA, s.second.CMAValues);
-						} else {
-							continue;
-						}
-					} catch (std::runtime_error const& e) {
-						this->console->error(e.what());
-						this->BannedGCID.insert(evt->GetGlobalChannelID());
-						this->console->error("Adding this channel to the banned list");
-						this->console->error("Issue in config settings for evt with info: {}", *evt);
-						this->console->error("Here is the trace size: {}", evt->GetRawTrace().size());
-						this->console->error("Here is the PreTriggerBounds: {} {}",
-								     s.second.PreTriggerBounds.first, s.second.PreTriggerBounds.second);
-						this->console->error("Here is the PostTriggerBounds: {} {}",
-								     s.second.PostTriggerBounds.first, s.second.PostTriggerBounds.second);
-						for (const auto& q : s.second.QDCBounds) {
-							this->console->error("QDCBound: {}", q);
-						}
-						continue;
-					}
-					if (s.second.CalcDerivative) {
-						evt->CalculateTraceDerivatives();
-					}
-					if (s.second.HasPSD) {
-						// auto fraction = std::get<2>(s.second.FractionalPSDBounds);
-						// if( fraction <= 1.0 ){
-						//	auto pre = std::get<0>(s.second.FractionalPSDBounds);
-						//	auto post = std::get<1>(s.second.FractionalPSDBounds);
-						//	evt->CalcTraceFractionalPSD(pre,post,fraction);
-						// }
-
-						auto mid = std::get<1>(s.second.FixedPSDBounds);
-						if (mid > 0) {
-							auto begin = std::get<0>(s.second.FixedPSDBounds);
-							auto end = std::get<2>(s.second.FixedPSDBounds);
-							evt->CalcTraceFixedPSD(begin, mid, end, s.second.InvertTrace);
-							auto psd = evt->GetTraceFixedPSD();
-							auto gcid = evt->GetGlobalChannelID();
-							auto head = std::get<0>(psd);
-							auto tail = std::get<1>(psd);
-							auto total = std::get<2>(psd);
-
-							WAVE_1030->Fill(head, gcid);
-							WAVE_1031->Fill(tail, gcid);
-							WAVE_1032->Fill(total, gcid);
-
-							WAVE_1033->Fill(head / total, gcid);
-							WAVE_1034->Fill(tail / total, gcid);
-							WAVE_1035->Fill(head / tail, gcid);
-						}
-					}
-					auto pre = evt->GetTracePreTriggerBaseline();
-					auto post = evt->GetTracePostTriggerBaseline();
-					auto maxval = evt->GetTraceMaxInfo();
-					auto blmax = evt->GetBaselineSubtractedMaxValue();
-					auto gcid = evt->GetGlobalChannelID();
-
-					WAVE_1000->Fill(s.second.PreTriggerBounds.first, gcid);
-					WAVE_1000->Fill(s.second.PreTriggerBounds.second, gcid);
-					WAVE_1001->Fill(pre.first, gcid);
-					WAVE_1002->Fill(pre.second, gcid);
-
-					WAVE_1010->Fill(s.second.PostTriggerBounds.first, gcid);
-					WAVE_1010->Fill(s.second.PostTriggerBounds.second, gcid);
-					WAVE_1011->Fill(post.first, gcid);
-					WAVE_1012->Fill(post.second, gcid);
-
-					WAVE_1020->Fill(maxval.first, gcid);
-					WAVE_1021->Fill(maxval.second, gcid);
-					WAVE_1022->Fill(blmax, gcid);
-
-					break;
-				}
-			}
-			// this->console->info("{} {}",evt->GetType(),this->SummaryData.size());
-			for (auto& s : this->TraceFitSettings) {
-				boost::smatch cmapmatch;
-				if (boost::regex_match(evt->GetCMapID(), cmapmatch, s.first, boost::regex_constants::match_continuous)) {
-					auto trace = evt->GetRawTrace();
-					if (s.second.fithist == nullptr) {
-						s.second.fithist = new TH1D((s.second.FitFuncName + evt->GetCMapID()).c_str(), s.second.FitFuncName.c_str(), trace.size(), 0, trace.size());
-					}
-					for (size_t idx = 0; idx < trace.size(); ++idx) {
-						s.second.fithist->SetBinContent(idx + 1, trace.at(idx));
-						// s.second.fithist->SetBinError(idx+1,std::sqrt(trace.at(idx)));
-						s.second.fithist->SetBinError(idx + 1, 0.5);
-					}
-					for (const auto& parinfo : s.second.ParamInfo) {
-						auto idx = std::get<0>(parinfo);
-						auto isbounded = std::get<1>(parinfo);
-						auto isfixed = std::get<2>(parinfo);
-						auto value = std::get<4>(parinfo);
-						auto lbound = std::get<5>(parinfo);
-						auto ubound = std::get<6>(parinfo);
-
-						s.second.fitfunc->SetParameter(idx, value);
-						if (isfixed) {
-							s.second.fitfunc->FixParameter(idx, value);
-						}
-
-						if (isbounded) {
-							s.second.fitfunc->SetParLimits(idx, lbound, ubound);
-						}
-					}
-					this->fit_start_time = std::chrono::high_resolution_clock::now();
-					this->FitResult = s.second.fithist->Fit(s.second.fitfunc, "0SQ", "", s.second.FitRange.first, s.second.FitRange.second);
-					this->fit_stop_time = std::chrono::high_resolution_clock::now();
-					std::chrono::duration<double, std::milli> dur = this->fit_stop_time - this->fit_start_time;
-					this->fittime += dur.count();
-					++(this->NumTraceFits);
-					// add params to evt
-					for (const auto& parinfo : s.second.ParamInfo) {
-						auto idx = std::get<0>(parinfo);
-						auto parname = std::get<3>(parinfo);
-						evt->AddTraceFitInfo(parname, this->FitResult->Parameter(idx), this->FitResult->ParError(idx));
-						// this->console->info("{} : {}+-{}",parname,this->FitResult->Parameter(idx),this->FitResult->ParError(idx));
-					}
-					evt->AddTraceFitInfo("Chi2/NDF", this->FitResult->Chi2(), this->FitResult->Ndf());
-					if (this->currsave < this->MaxSaveFits) {
-						this->console->info("===== BEGIN TRACE FIT DUMP {}/{} ====", this->currsave, this->MaxSaveFits);
-						std::string savename = "FitHist_" + std::to_string(this->currsave);
-						this->console->info("saving fit for evt : {} as {}", *evt, savename);
-						this->console->info("fit values : Chi2/NdF : {}/{} : {}", this->FitResult->Chi2(), this->FitResult->Ndf(), this->FitResult->Chi2() / static_cast<double>(this->FitResult->Ndf()));
-						for (const auto& parinfo : s.second.ParamInfo) {
-							auto idx = std::get<0>(parinfo);
-							auto parname = std::get<3>(parinfo);
-							this->console->info("{} : {} +- {}", parname, this->FitResult->Parameter(idx), this->FitResult->ParError(idx));
-						}
-						TH1* currhist = dynamic_cast<TH1*>(s.second.fithist->Clone(savename.c_str()));
-						currhist->Write(0, 2, 0);
-						this->console->info("===== END TRACE FIT DUMP {}/{} , {} ms====", this->currsave, this->MaxSaveFits, dur.count());
-						++(this->currsave);
-					}
-					s.second.fithist->GetListOfFunctions()->Clear();
-					break;
-				}
-			}
-		}
+	eventhistory->GetCurrentEventSummary()->GetDetectorSummary(this->GetDefaultRegex(), this->SummaryData);
+	for (auto& evt : this->SummaryData) {
+		this->AnalyzeHit(*evt, hismanager);
 	}
+
 	Analyzer::EndProcess();
 	return true;
 }
@@ -214,46 +73,150 @@ WaveformAnalyzer::~WaveformAnalyzer() {
 	return true;
 }
 
+void WaveformAnalyzer::AnalyzeHit(PhysicsData& evt, PLOTS::PlotRegistry* hismanager) {
+	const ChannelSettings* settings = this->FindSettings(evt);
+	if (settings == nullptr) {
+		return;
+	}
+	const size_t length = evt.GetRawTrace().size();
+	for (const auto& step : settings->steps) {
+		if (length < step.minlength or (step.needsbaseline and evt.GetBaselineSubtractedTrace().empty())) {
+			this->Skip(evt, step);
+			continue;
+		}
+		step.analyzer->Analyze(evt, step.setting, hismanager);
+	}
+}
+
+const WaveformAnalyzer::ChannelSettings* WaveformAnalyzer::FindSettings(const PhysicsData& evt) {
+	// the regular expressions are slow, so they are only used for the first hit of a channel
+	const auto gcid = evt.GetGlobalChannelID();
+	auto it = this->SettingsOfChannel.find(gcid);
+	if (it != this->SettingsOfChannel.end()) {
+		return it->second;
+	}
+	const ChannelSettings* found = nullptr;
+	for (const auto& s : this->Settings) {
+		if (boost::regex_match(evt.GetCMapID(), s.re)) {
+			found = &s;
+			break;
+		}
+	}
+	if (found == nullptr) {
+		this->console->info("No settings for channel {} ({})", gcid, evt.GetCMapID());
+	}
+	this->SettingsOfChannel[gcid] = found;
+	return found;
+}
+
+void WaveformAnalyzer::Skip(const PhysicsData& evt, const Step& step) {
+	auto& hits = this->Skipped[{evt.GetGlobalChannelID(), step.analyzer->GetName()}];
+	if (hits == 0) {
+		this->console->error("Channel {} : a hit with {} trace samples is too short for the {}, further ones are only counted", evt.GetCMapID(), evt.GetRawTrace().size(), step.analyzer->GetName());
+	}
+	++hits;
+}
+
 void WaveformAnalyzer::Init(const pugi::xml_node& config) {
 	console->info("Init called with pugi::xml_node");
 
 	std::string additional_types = config.attribute("included_types").as_string("");
 	if (additional_types.empty()) {
-		this->console->error("Missing included_types tag in xml tag for WaveformAnalyzer");
-		throw "Missing included_types tag in xml tag for WaveformAnalyzer";
-	} else {
-		this->InsertAdditionalTypes(additional_types);
+		this->Error("Missing included_types attribute in the Analyzer node");
 	}
-	this->MaxSaveFits = config.attribute("max_save").as_int(100);
-
-	for (pugi::xml_node settings = config.child("settings"); settings; settings = settings.next_sibling("settings")) {
-		auto re = this->GenerateRegex(settings.attribute("Crate").as_string("[\\d]"), settings.attribute("Module").as_string("[\\d]"), settings.attribute("Channel").as_string("[\\d]"));
-		this->console->info("Found settings node regex:{}", re.str());
-
-		try {
-			this->WaveSettings.push_back(std::make_pair(re, PSDCalculator(settings)));
-		} catch (std::runtime_error& e) {
-			this->console->error("error parsing waveform settings for r:{} {}", re.str(), e.what());
-			throw e;
+	this->InsertAdditionalTypes(additional_types);
+	for (const auto& attribute : config.attributes()) {
+		const std::string name = attribute.name();
+		if (name != "name" and name != "included_types") {
+			this->Error("Unknown attribute " + name + " in the Analyzer node" + Hint(name));
 		}
-		for (pugi::xml_node fitsettings = settings.child("FitSettings"); fitsettings; fitsettings = fitsettings.next_sibling("FitSettings")) {
-			this->console->info("Found trace settings for regex:{}", re.str());
-
-			try {
-				this->TraceFitSettings.push_back(std::make_pair(re, RootFitter(fitsettings)));
-			} catch (std::runtime_error& e) {
-				this->console->error("error parsing trace fitting settings for r:{} {}", re.str(), e.what());
-				throw e;
-			}
+	}
+	for (const auto& node : config.children()) {
+		const std::string name = node.name();
+		if (node.type() == pugi::node_element and name != "settings" and name != "Histogram") {
+			this->Error("Unknown node " + name + " in the Analyzer node, only settings and Histogram are allowed");
 		}
 	}
 
-	if (this->WaveSettings.empty()) {
-		this->console->error("Missing settings node");
-		throw "Missing settings node";
+	for (const auto& settings : config.children("settings")) {
+		this->AddSettings(settings);
 	}
+	if (this->Settings.empty()) {
+		this->Error("Missing settings node");
+	}
+	this->LoadHistograms(config);
+}
 
-	this->LoadHistogramSettings(config);
+void WaveformAnalyzer::CheckNodes(const pugi::xml_node& settings) const {
+	for (const auto& attribute : settings.attributes()) {
+		const std::string name = attribute.name();
+		if (name != "Crate" and name != "Module" and name != "Channel") {
+			this->Error("Unknown attribute " + name + " in the settings node" + Hint(name));
+		}
+	}
+	std::set<std::string> found;
+	for (const auto& node : settings.children()) {
+		if (node.type() != pugi::node_element) {
+			continue;
+		}
+		const std::string name = node.name();
+		if (std::none_of(this->Components.begin(), this->Components.end(), [&name](const Component& c) { return c.node == name; })) {
+			this->Error("Unknown node " + name + " in the settings" + Hint(name));
+		}
+		if (not found.insert(name).second) {
+			this->Error("There can only be one " + name + " node in each settings node");
+		}
+	}
+	if (found.empty()) {
+		this->Error("The settings node is empty");
+	}
+}
+
+void WaveformAnalyzer::AddSettings(const pugi::xml_node& settings) {
+	ChannelSettings channel;
+	channel.re = this->GenerateRegex(settings.attribute("Crate").as_string("[\\d]"), settings.attribute("Module").as_string("[\\d]"), settings.attribute("Channel").as_string("[\\d]"));
+	this->console->info("Found settings node regex:{}", channel.re.str());
+	if (not this->KnownSettings.insert(channel.re.str()).second) {
+		this->Error("There are two settings nodes for " + channel.re.str());
+	}
+	this->CheckNodes(settings);
+
+	for (auto& component : this->Components) {
+		const auto node = settings.child(component.node.c_str());
+		if (node.empty()) {
+			continue;
+		}
+		if (component.analyzer == nullptr) {
+			component.analyzer = component.create();
+		}
+		SubAnalyzer* analyzer = component.analyzer.get();
+		const size_t number = analyzer->AddSettings(node);
+		if (analyzer->NeedsBaseline(number) and settings.child("Baseline").empty()) {
+			this->Error("The " + component.node + " node needs a Baseline node in the same settings");
+		}
+		channel.steps.push_back({analyzer, number, analyzer->GetMinLength(number), analyzer->NeedsBaseline(number)});
+	}
+	this->Settings.push_back(channel);
+}
+
+void WaveformAnalyzer::LoadHistograms(const pugi::xml_node& config) {
+	for (const auto& histogram : config.children("Histogram")) {
+		const std::string name = histogram.attribute("name").as_string("");
+		if (name.empty()) {
+			this->Error("The Histogram node needs the name of the plot, for example name=\"WAVE_1022\" and not id=\"1022\"");
+		}
+		const bool known = std::any_of(this->Components.begin(), this->Components.end(), [&](const Component& c) {
+			return c.analyzer != nullptr and c.analyzer->SetHistogram(name, histogram);
+		});
+		if (not known) {
+			this->Error("Unknown plot " + name + " in a Histogram node, or the node that makes it is not in the settings");
+		}
+	}
+}
+
+void WaveformAnalyzer::Error(const std::string& message) const {
+	this->console->error(message);
+	throw std::runtime_error("WaveformAnalyzer : " + message);
 }
 
 void WaveformAnalyzer::Finalize() {
@@ -261,26 +224,12 @@ void WaveformAnalyzer::Finalize() {
 }
 
 void WaveformAnalyzer::DeclarePlots(PLOTS::PlotRegistry* hismanager) const {
+	for (const auto& component : this->Components) {
+		if (component.analyzer != nullptr) {
+			component.analyzer->DeclarePlots(hismanager);
+		}
+	}
 	console->info("Finished Declaring Plots");
-	hismanager->RegisterPlot<TH2D>("WAVE_1000", "PreTriggerRegion Bounds; Trace position (arb.); Linearized Channel Number (arb.)", this->h2dsettings.at(1000));
-	hismanager->RegisterPlot<TH2D>("WAVE_1001", "PreTriggerRegion Baseline; Trace baseline (arb.); Linearized Channel Number (arb.)", this->h2dsettings.at(1001));
-	hismanager->RegisterPlot<TH2D>("WAVE_1002", "PreTriggerRegion Baseline Std. Dev.; Trace baseline std. dev. (arb.); Linearized Channel Number (arb.)", this->h2dsettings.at(1002));
-
-	hismanager->RegisterPlot<TH2D>("WAVE_1010", "PostTriggerRegion Bounds; Trace position (arb.); Linearized Channel Number (arb.)", this->h2dsettings.at(1010));
-	hismanager->RegisterPlot<TH2D>("WAVE_1011", "PostTriggerRegion Baseline; Trace baseline (arb.); Linearized Channel Number (arb.)", this->h2dsettings.at(1011));
-	hismanager->RegisterPlot<TH2D>("WAVE_1012", "PostTriggerRegion Baseline Std. Dev.; Trace baseline std. dev. (arb.); Linearized Channel Number (arb.)", this->h2dsettings.at(1012));
-
-	hismanager->RegisterPlot<TH2D>("WAVE_1020", "Max Trace Location; Trace position (arb.); Linearized Channel Number (arb.)", this->h2dsettings.at(1020));
-	hismanager->RegisterPlot<TH2D>("WAVE_1021", "Max Trace Value; adc value (arb.); Linearized Channel Number (arb.)", this->h2dsettings.at(1021));
-	hismanager->RegisterPlot<TH2D>("WAVE_1022", "Baseline Subtraced Max Trace Value; adc value (arb.); Linearized Channel Number (arb.)", this->h2dsettings.at(1022));
-
-	hismanager->RegisterPlot<TH2D>("WAVE_1030", "Channel vs Early PSD Integral ; Integral (arb.); Linearized Channel Number (arb.)", this->h2dsettings.at(1030));
-	hismanager->RegisterPlot<TH2D>("WAVE_1031", "Channel vs Late PSD Integral ; Integral (arb.); Linearized Channel Number (arb.)", this->h2dsettings.at(1031));
-	hismanager->RegisterPlot<TH2D>("WAVE_1032", "Channel vs Total PSD Integral ; Integral (arb.); Linearized Channel Number (arb.)", this->h2dsettings.at(1032));
-
-	hismanager->RegisterPlot<TH2D>("WAVE_1033", "Channel vs PSD (Tail/Total) ; PSD (arb.); Linearized Channel Number (arb.)", this->h2dsettings.at(1033));
-	hismanager->RegisterPlot<TH2D>("WAVE_1034", "Channel vs PSD (Head/Total) ; PSD (arb.); Linearized Channel Number (arb.)", this->h2dsettings.at(1034));
-	hismanager->RegisterPlot<TH2D>("WAVE_1035", "Channel vs PSD (Head/Tail) ; PSD (arb.); Linearized Channel Number (arb.)", this->h2dsettings.at(1035));
 }
 
 void WaveformAnalyzer::InsertAdditionalTypes(const std::string& typestring) {
@@ -295,14 +244,4 @@ void WaveformAnalyzer::InsertAdditionalTypes(const std::string& typestring) {
 	for (const auto& t : typelist) {
 		this->AssociateType(t);
 	}
-}
-
-boost::regex WaveformAnalyzer::GenerateRegex(const std::string& cratestr, const std::string& modstr, const std::string& channelstr) {
-	auto re = Analyzer::GenerateRegex(cratestr, modstr, channelstr);
-	auto result = this->KnownWaveSettings.insert(re);
-	if (result.first == this->KnownWaveSettings.end()) {
-		this->console->error("duplicate settings tag found for Crate=\"{}\" Module=\"{}\" Channel=\"{}\"", cratestr, modstr, channelstr);
-		throw "duplicate settings found in WaveformAnalyzer settings tag";
-	}
-	return re;
 }

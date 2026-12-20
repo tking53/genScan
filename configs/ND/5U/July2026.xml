@@ -14,11 +14,11 @@
 
 	<DetectorDriver >
 		<Analyzer name="WaveformAnalyzer" included_types="eljen" >
-			<settings Crate="[0]" Module="[1]" Channel="[02468]" CalcDerivative="false" InvertTrace="true">
-				<PreTrigger min="0" max="10" />
-				<PostTrigger min="200" max="240" />
+			<settings Crate="[0]" Module="[1]" Channel="[02468]">
+				<Baseline min="0" max="10" polarity="negative" />
+				<PostBaseline min="200" max="240" />
 				<QDC bounds="0,10" />
-				<PSD begin="10" middle="55" end="125" pre="5" post="10" fraction="0.75" />
+				<FixedPSD begin="10" middle="55" end="125" />
 			</settings>
 		</Analyzer>
 		<Processor name="RootDevProcessor" included_types="eljen,hpge" />

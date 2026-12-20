@@ -3,43 +3,34 @@
 
 #include <map>
 #include <set>
+#include <utility>
 #include <vector>
 
-#include "Analyzer.hpp"
 #include "DigitalCFD.hpp"
+#include "SubAnalyzer.hpp"
 
-/// Sub-sample timing from the trace with a fraction of peak digital CFD (DigitalCFD.hpp).
+/// Timing node : sub-sample timing from the trace with a fraction of peak digital CFD (DigitalCFD.hpp).
 /// The event timestamp is replaced by the absolute time of the crossing :
 ///   timestamp - TraceDelay + crossing * ns/sample + offset
 /// TraceDelay comes from the channel map (Channel TraceDelay attribute, else the Module one).
 /// Events that can't be timed (saturated, no trace, no crossing) keep their timestamp.
-class TimingAnalyzer : public Analyzer {
+/// Without a baseline attribute the trace from the Baseline or CMA node is used.
+class TimingAnalyzer : public SubAnalyzer {
 public:
 	TimingAnalyzer(const std::string&);
 	virtual ~TimingAnalyzer();
 
-	virtual bool PreProcess(EventHistoryManager*, PLOTS::PlotRegistry*, CUTS::CutRegistry*);
-	virtual bool Process(EventHistoryManager*, PLOTS::PlotRegistry*, CUTS::CutRegistry*);
-	virtual bool PostProcess(EventHistoryManager*, PLOTS::PlotRegistry*, CUTS::CutRegistry*);
-
-	virtual void Init([[maybe_unused]] const pugi::xml_node&);
-
-	virtual void Finalize();
-
-	virtual void DeclarePlots([[maybe_unused]] PLOTS::PlotRegistry*) const;
+	virtual size_t AddSettings(const pugi::xml_node&);
+	virtual void Analyze(PhysicsData&, size_t, PLOTS::PlotRegistry*);
 
 private:
-	virtual boost::regex GenerateRegex(const std::string&, const std::string&, const std::string&);
-
-	void InsertAdditionalTypes(const std::string&);
-
 	struct TimingSettings {
-		boost::regex re;
 		DigitalCFD<float> cfd;
 		size_t lo; ///< peak search window [lo, hi) in samples
 		size_t hi;
 		double threshold; ///< minimum peak height above the baseline (ADC)
 		double offset; ///< added to the time (ns), per channel alignment
+		bool shared; ///< use the baseline subtracted trace of the Baseline or CMA node
 	};
 
 	enum Reject {
@@ -50,7 +41,6 @@ private:
 		NUM_REJECT = 4
 	};
 
-	std::set<boost::regex> KnownSettings;
 	std::vector<TimingSettings> Settings;
 	std::set<int> BannedGCID;
 	std::vector<unsigned long long> Rejected;
