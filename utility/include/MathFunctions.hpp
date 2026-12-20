@@ -11,7 +11,8 @@ namespace Math {
 	// integrate a vector between two bounds
 	template<class U, class V>
 	void Integrate(const size_t& start, const size_t& end, const std::vector<V>& arr, U& val) {
-		val = std::accumulate(arr.begin() + start, arr.begin() + end, 0);
+		// 0.0 and not 0, otherwise the decimals are cut off after every sample
+		val = static_cast<U>(std::accumulate(arr.begin() + start, arr.begin() + end, 0.0));
 	}
 
 	template<class U, class V>

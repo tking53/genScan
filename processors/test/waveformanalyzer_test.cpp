@@ -139,6 +139,10 @@ namespace {
 				const auto& qdcs = hit.GetTraceQDCSums();
 				Check(qdcs.size() == 3 and Near(qdcs[0], Sum(sub, 0, 30), 1.0e-2) and Near(qdcs[1], Sum(sub, 30, 60), 1.0e-2) and Near(qdcs[2], Sum(sub, 60, 120), 1.0e-2) and qdcs[1] > 5000.0, "QDC sums");
 				Check(setup.plots.GetPlot<TH2*>("WAVE_1021")->GetEntries() == 1 and setup.plots.GetPlot<TH2*>("WAVE_1030")->GetEntries() == 1, "plots are filled once");
+				const auto [head, tail, psd] = hit.GetTraceFixedPSD();
+				Check(Near(head, Sum(sub, 35, 50), 1.0e-2) and Near(tail, Sum(sub, 50, 90), 1.0e-2) and Near(psd, tail / (head + tail), 1.0e-6), "head and tail");
+				auto center = [&setup](const std::string& name) { return setup.plots.GetPlot<TH2*>(name)->GetMean(1); };
+				Check(Near(center("WAVE_1032"), head + tail, 1.0e-2) and Near(center("WAVE_1033"), tail / (head + tail), 1.0e-5) and Near(center("WAVE_1034"), head / (head + tail), 1.0e-5), "plots of the fixed PSD");
 				// the value does not depend on the order of the nodes
 				Setup ordered(Settings(baseline + "<FixedPSD begin=\"35\" middle=\"50\" end=\"90\" />"));
 				Check(ordered.Run(trace).GetTraceFixedPSD() == hit.GetTraceFixedPSD(), "order of the nodes");
@@ -158,6 +162,8 @@ namespace {
 		const double b = moving.Run(trace).GetBaselineSubtractedTrace()[190];
 		Check(a > 3.0 and std::abs(b) < 1.5, "the CMA follows the baseline");
 		Check(moving.plots.GetPlot<TH2*>("WAVE_1022")->GetEntries() == 1, "WAVE_1022 with CMA");
+		Setup negative(Settings("<CMA halfWidth=\"10\" rejectThreshold=\"3.5\" />" + BaselineNeg));
+		Check(negative.Run(Pulse(-1)).GetBaselineSubtractedMaxValue() > 700.0, "negative pulses are positive after the CMA");
 	}
 
 	void PSDAndTiming() {

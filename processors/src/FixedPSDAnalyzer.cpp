@@ -40,11 +40,12 @@ void FixedPSDAnalyzer::Analyze(PhysicsData& evt, size_t setting, PLOTS::PlotRegi
 	evt.CalcTraceFixedPSD(s.begin, s.middle, s.end);
 
 	const auto gcid = evt.GetGlobalChannelID();
-	const auto& [head, tail, total] = evt.GetTraceFixedPSD();
+	const auto& [head, tail, psd] = evt.GetTraceFixedPSD();
+	const auto total = head + tail;
 	hismanager->Fill("WAVE_1030", head, gcid);
 	hismanager->Fill("WAVE_1031", tail, gcid);
 	hismanager->Fill("WAVE_1032", total, gcid);
-	hismanager->Fill("WAVE_1033", head / total, gcid);
-	hismanager->Fill("WAVE_1034", tail / total, gcid);
+	hismanager->Fill("WAVE_1033", psd, gcid);
+	hismanager->Fill("WAVE_1034", head / total, gcid);
 	hismanager->Fill("WAVE_1035", head / tail, gcid);
 }

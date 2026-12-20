@@ -185,7 +185,8 @@ public:
 		this->BaselineSubMax = this->data_baselinesub[this->MaxInfo.first];
 	}
 
-	/// @brief subtract a conditional moving average (CMA, from M.F.) from the trace, CalcBaseline has to be called first
+	/// @brief subtract a conditional moving average (CMA, from M.F.) from the trace, the pulse is positive afterwards
+	/// CalcBaseline has to be called first.
 	/// @param[in] halfWidth samples before and after the current one
 	/// @param[in] rejectThreshold samples further away from the moving average (the pulse) are not added to it
 	void SubtractMovingBaseline(const size_t halfWidth, const float rejectThreshold) {
@@ -217,7 +218,8 @@ public:
 					movingbaseline_filter.pop_front();
 				}
 			}
-			this->data_baselinesub[ii] = this->data[ii] - movingbaseline_value / static_cast<float>(movingbaseline_filter.size());
+			const U diff = this->data[ii] - movingbaseline_value / static_cast<float>(movingbaseline_filter.size());
+			this->data_baselinesub[ii] = (this->Polarity < 0) ? -diff : diff;
 		}
 		// we're going to assume this does not shift from the original position
 		this->BaselineSubMax = this->data_baselinesub[this->MaxInfo.first];
