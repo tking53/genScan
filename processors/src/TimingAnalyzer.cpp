@@ -181,10 +181,10 @@ void TimingAnalyzer::Finalize() {
 }
 
 void TimingAnalyzer::DeclarePlots(PLOTS::PlotRegistry* hismanager) const {
-	hismanager->RegisterPlot<TH2F>("TIME_1000", "CFD crossing; Trace position (samples); Global Channel Number (arb.)", this->h2dsettings.at(1000));
-	hismanager->RegisterPlot<TH2F>("TIME_1001", "Timestamp change; New - old timestamp (ns); Global Channel Number (arb.)", this->h2dsettings.at(1001));
-	hismanager->RegisterPlot<TH2F>("TIME_1002", "CFD peak height; Peak above baseline (ADC); Global Channel Number (arb.)", this->h2dsettings.at(1002));
-	hismanager->RegisterPlot<TH2F>("TIME_1003", "Events not timed; Reason (0 saturated, 1 no trace, 2 no TraceDelay, 3 no crossing); Global Channel Number (arb.)", this->h2dsettings.at(1003));
+	hismanager->RegisterPlot<TH2D>("TIME_1000", "CFD crossing; Trace position (samples); Global Channel Number (arb.)", this->h2dsettings.at(1000));
+	hismanager->RegisterPlot<TH2D>("TIME_1001", "Timestamp change; New - old timestamp (ns); Global Channel Number (arb.)", this->h2dsettings.at(1001));
+	hismanager->RegisterPlot<TH2D>("TIME_1002", "CFD peak height; Peak above baseline (ADC); Global Channel Number (arb.)", this->h2dsettings.at(1002));
+	hismanager->RegisterPlot<TH2D>("TIME_1003", "Events not timed; Reason (0 saturated, 1 no trace, 2 no TraceDelay, 3 no crossing); Global Channel Number (arb.)", this->h2dsettings.at(1003));
 	console->info("Finished Declaring Plots");
 }
 
