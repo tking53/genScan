@@ -16,6 +16,7 @@ BSMProcessor::BSMProcessor(const std::string& log)
 	this->backtag = "back";
 	this->foundfirstevt = false;
 	this->globalfirsttime = 0.0;
+	this->currevttime = 0.0;
 
 	this->h1dsettings = {};
 

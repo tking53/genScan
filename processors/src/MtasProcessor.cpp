@@ -41,6 +41,7 @@ MtasProcessor::MtasProcessor(const std::string& log)
 	this->currsubtype = SUBTYPE::UNKNOWN;
 	this->foundfirstevt = false;
 	this->globalfirsttime = 0.0;
+	this->currevttime = 0.0;
 
 	this->h1dsettings = {
 		{3100, {16384, 0, 16384}},
