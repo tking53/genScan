@@ -14,11 +14,25 @@ DeuteratedLiquidScintillatorProcessor::DeuteratedLiquidScintillatorProcessor(con
 		// Energy plots (we ignore the yaxis limits)
 		{1000, {4096, 0, 4096, -1, -1, -1}},
 		// PSD plots (we ignore the yaxis limits)
-		{2000, {1000, 0, 1.0, -1, -1, -1}},
+		{1001, {1000, 0, 1.0, -1, -1, -1}},
 		// Trace Max plots (we ignore the yaxis limits)
-		{4000, {16384,0, 16384, -1, -1, -1}},
-		// PSD plots
+		{1002, {16384,0, 16384, -1, -1, -1}},
+		// LLR plots (we ignore the yaxis limits)
+		{1003, {2000, -10, 10, -1, -1, -1}},
+		// rawEnergy/TraceMax (we ignore the yaxis limits)
+		{1004, {1000, 0, 1, -1, -1, -1}},
+		// Trace Max vs rawEnergy 
+		{2000, {16384,0, 16384, 4096, 0, 4096}},
+		// PSD vs Energy plots
 		{3000, {8192, 0, 8192, 1000, 0, 1.0}},
+		// PSD vs rawEnergy/TraceMax 
+		{4000, {1000, 0, 1.0, 1000, 0, 1.0}},
+		// LLR vs Energy plots 
+		{5000, {8192, 0, 8192, 2000, -10, 10}},
+		// LLR vs PSD plots
+		{6000, {1000, 0, 1.0, 2000, -10, 10}},
+		// LLR vs PSD plots
+		{7000, {1000, 0, 1.0, 2000, -10, 10}},
 		};
 
 	this->UseTracePSD = false;
@@ -58,12 +72,21 @@ DeuteratedLiquidScintillatorProcessor::~DeuteratedLiquidScintillatorProcessor() 
 			psd = 1.0 - evt->GetQDC(this->psd_idx) / evt->GetEnergy();
 		}
 		const double energy = evt->GetEnergy();
+		const double rawenergy = evt->GetRawEnergyWRandom();
 		const double tmax = std::abs(evt->GetBaselineSubtractedPSDBoundedMaxValue());
+		const double llr = this->UseTracePSD ? evt->GetTraceLLR() : -999.0;
 		hismanager->Fill("DLS_1000", energy, detpos);
-		hismanager->Fill("DLS_2000", psd, detpos);
-		hismanager->Fill("DLS_4000", tmax, detpos);
+		hismanager->Fill("DLS_1001", psd, detpos);
+		hismanager->Fill("DLS_1002", tmax, detpos);
+		hismanager->Fill("DLS_1003", llr, detpos);
+		hismanager->Fill("DLS_1004", rawenergy/tmax, detpos);
+		hismanager->Fill("DLS_2000_" + std::to_string(detpos), tmax, rawenergy);
 		hismanager->Fill("DLS_3000_" + std::to_string(detpos), energy, psd);
-		this->data.push_back({psd, energy, evt->GetTimeStamp(), tmax, evt->GetSaturation(), evt->GetPileup(), evt->GetSubType(), evt->GetGroup(), evt->GetTags(), detpos, this->UseTracePSD ? evt->GetTraceLLR() : -999.0});
+		hismanager->Fill("DLS_4000_" + std::to_string(detpos), rawenergy/tmax, psd);
+		hismanager->Fill("DLS_5000_" + std::to_string(detpos), energy, llr);
+		hismanager->Fill("DLS_6000_" + std::to_string(detpos), psd, llr);
+		hismanager->Fill("DLS_7000_" + std::to_string(detpos), rawenergy/tmax, llr);
+		this->data.push_back({psd, energy, evt->GetTimeStamp(), tmax, evt->GetSaturation(), evt->GetPileup(), evt->GetSubType(), evt->GetGroup(), evt->GetTags(), detpos, llr});
 	}
 
 	Processor::EndProcess();
@@ -108,17 +131,41 @@ void DeuteratedLiquidScintillatorProcessor::DeclarePlots(PLOTS::PlotRegistry* hi
 	};
 
 	override_settings(this->h2dsettings.at(1000), this->NumScintillator);
-	override_settings(this->h2dsettings.at(2000), this->NumScintillator);
-	override_settings(this->h2dsettings.at(4000), this->NumScintillator);
+	override_settings(this->h2dsettings.at(1001), this->NumScintillator);
+	override_settings(this->h2dsettings.at(1002), this->NumScintillator);
+	override_settings(this->h2dsettings.at(1003), this->NumScintillator);
+	override_settings(this->h2dsettings.at(1004), this->NumScintillator);
 
 	// DeuteratedLiquidScintillator diagnostic plots, always want these no matter what
 	hismanager->RegisterPlot<TH2D>("DLS_1000", "Scintillator Energies; Energy (keV); Scintillator number (arb.)", this->h2dsettings.at(1000));
-	hismanager->RegisterPlot<TH2D>("DLS_2000", "Scintillator PSDs; PSD (arb.); Scintillator number (arb.)", this->h2dsettings.at(2000));
-	hismanager->RegisterPlot<TH2D>("DLS_4000", "Scintillator Trace Max; Trace Max (arb.); Scintillator number (arb.)", this->h2dsettings.at(4000));
+	hismanager->RegisterPlot<TH2D>("DLS_1001", "Scintillator PSDs; PSD (arb.); Scintillator number (arb.)", this->h2dsettings.at(1001));
+	hismanager->RegisterPlot<TH2D>("DLS_1002", "Scintillator Trace Max; Trace Max (arb.); Scintillator number (arb.)", this->h2dsettings.at(1002));
+	hismanager->RegisterPlot<TH2D>("DLS_1003", "Scintillator LLR; LLR (arb.); Scintillator number (arb.)", this->h2dsettings.at(1003));
+	hismanager->RegisterPlot<TH2D>("DLS_1004", "Scintillator rawEnergy/TraceMax; rawEnergy/TraceMax (arb.); Scintillator number (arb.)", this->h2dsettings.at(1004));
 	for ( int ii = 0; ii < this->NumScintillator; ++ii ) {
-		std::string name = "DLS_3000_"+std::to_string(ii);
-		std::string title = "Scintillator " + std::to_string(ii) + " PSD v Energy; Energy (keV); PSD (arb.)";
+		std::string name = "DLS_2000_"+std::to_string(ii);
+		std::string title = "Scintillator " + std::to_string(ii) + " raw Energy v Trace Max; Trace Max (arb.); Energy (arb.)";
+		hismanager->RegisterPlot<TH2D>(name,title,this->h2dsettings.at(2000));
+		
+		name = "DLS_3000_"+std::to_string(ii);
+		title = "Scintillator " + std::to_string(ii) + " PSD v Energy; Energy (keV); PSD (arb.)";
 		hismanager->RegisterPlot<TH2D>(name,title,this->h2dsettings.at(3000));
+		
+		name = "DLS_4000_"+std::to_string(ii);
+		title = "Scintillator " + std::to_string(ii) + " PSD v rawEnergy/TraceMax; TPSD (arb.); PSD (arb.)";
+		hismanager->RegisterPlot<TH2D>(name,title,this->h2dsettings.at(4000));
+		
+		name = "DLS_5000_"+std::to_string(ii);
+		title = "Scintillator " + std::to_string(ii) + " LLR v Energy; Energy (keV); LLR (arb.)";
+		hismanager->RegisterPlot<TH2D>(name,title,this->h2dsettings.at(5000));
+
+		name = "DLS_6000_"+std::to_string(ii);
+		title = "Scintillator " + std::to_string(ii) + " LLR v PSD; PSD (arb.); LLR (arb.)";
+		hismanager->RegisterPlot<TH2D>(name,title,this->h2dsettings.at(6000));
+
+		name = "DLS_7000_"+std::to_string(ii);
+		title = "Scintillator " + std::to_string(ii) + " LLR v rawEnergy/TraceMax; TPSD (arb.); LLR (arb.)";
+		hismanager->RegisterPlot<TH2D>(name,title,this->h2dsettings.at(7000));
 	}
 	this->console->info("Finished Declaring Plots");
 }
