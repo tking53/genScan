@@ -20,44 +20,201 @@ def AddProjectionIndex(cmd: list,idx: int):
     cmd.append("-p")
     cmd.append(f"{idx}")
 
-def LocatePeaks(file: str,data: str,indices: list,prefix: str,length: int,sigma: int,threshold: float):
-    yfile = f"{prefix}.yaml"
-    full_command = ["GenPeakLocator","-i",f"{file}","-d",f"{data}","-l",f"{length}","-s",f"{sigma}","-t",f"{threshold}","-o",f"{yfile}"]
+def LocatePeakCommand(file: str,data: str,indices: list,yfile: str,length: int,sigma: int,significance: float,search_range):
+    # -m 0 keeps every candidate in the range, the selection against the expected position is done in SelectPeak
+    cmd = ["GenPeakLocator","-i",f"{file}","-d",f"{data}","-n","2","-l",f"{length}","-s",f"{sigma}","-k",f"{significance}","-m","0","-o",f"{yfile}"]
+    if search_range is not None:
+        cmd += ["-r",f"{search_range[0]}:{search_range[1]}"]
     for idx in indices:
-        AddProjectionIndex(full_command,idx)
-    result = subprocess.run(full_command,capture_output=True)
+        AddProjectionIndex(cmd,idx)
+    return cmd
 
-    while True:
+def LocateCandidates(file: str,data: str,indices: list,prefix: str,length: int,sigma: int,significance: float,search_range):
+    """
+    Find every peak candidate inside search_range for each projection with GenPeakLocator (SNIP + CFAR).
+    Projections without any candidate are retried alone with a lower significance, then a wider sigma.
+    Returns a dict idx -> list of candidates (dicts with Energy, FWHM, Significance), or None if GenPeakLocator itself fails.
+    Projections that never find a candidate map to an empty list.
+    """
+    results = {idx: [] for idx in indices}
+    remaining = list(indices)
+    attempts = []
+    for k in [significance, 0.8*significance, 0.6*significance]:
+        attempts.append((max(k,2.0),sigma))
+    attempts.append((max(0.6*significance,2.0),int(sigma*1.5)))
+    attempts.append((max(0.6*significance,2.0),int(sigma*2.0)))
+
+    for attempt,(k,s) in enumerate(attempts):
+        if len(remaining) == 0:
+            break
+        yfile = f"{prefix}.yaml" if attempt == 0 else f"{prefix}_retry{attempt}.yaml"
+        if os.path.exists(yfile):
+            os.remove(yfile)
+        cmd = LocatePeakCommand(file,data,remaining,yfile,length,s,k,search_range)
+        result = subprocess.run(cmd,capture_output=True)
+        # exit code 2 means the yaml was written but nothing was found anywhere
+        if result.returncode not in (0,2) or not os.path.exists(yfile):
+            print(f"GenPeakLocator failed (exit {result.returncode}) : {' '.join(cmd)}")
+            print(result.stdout.decode())
+            return None
+
         with open(yfile,'r') as f:
             y = yaml.safe_load(f)
+        if attempt > 0:
+            os.remove(yfile)
 
-        bad_indices = []
-        pks = []
-        for idx,pk in enumerate(y['Peaks']):
-            pk_loc = pk['Locations']
-            if len(pk_loc) == 0 or len(pk_loc) > 1:
-                bad_indices.append(idx)
+        still_bad = []
+        for idx,pk in zip(remaining,y['Peaks']):
+            locs = pk['Locations']
+            if pk.get('Status','OK') == 'OK' and len(locs) > 0:
+                results[idx] = [{'Energy': l['Energy'],'FWHM': l.get('FWHM',0.0),'Significance': l.get('Significance',0.0)} for l in locs]
             else:
-                pks.append(pk_loc[0]['Energy'])
-        if len(bad_indices) == 0:
-            return pks
+                still_bad.append(idx)
+        if len(still_bad) > 0:
+            print(f"{prefix}: no peak found for projections {still_bad} with significance {k:.1f} sigma {s}, retrying")
+        remaining = still_bad
+
+    return results
+
+# windows (as gain factors around the expected position) tried, in order, before the full --search-window
+SEARCH_TIERS = [1.25,1.6]
+# allowed FWHM/centroid of a candidate relative to the ring median of the picks
+WIDTH_LIMITS = [0.4,2.5]
+
+def SearchRange(target: float,window: float):
+    return [target/window,target*window]
+
+def SelectPeak(cands: list,target: float,window: float,user_range: bool):
+    """
+    Pick the most significant candidate in the tightest window around the expected position that has one.
+    Returns (candidate, window factor used) or (None, None). With a user supplied --search-range the most
+    significant candidate in that range is used (window reported as 0).
+    """
+    if len(cands) == 0:
+        return None,None
+    if user_range:
+        return max(cands,key=lambda c: c['Significance']),0.0
+    tiers = [t for t in SEARCH_TIERS if t < window] + [window]
+    for t in tiers:
+        inside = [c for c in cands if abs(np.log(c['Energy']/target)) <= np.log(t)]
+        if len(inside) > 0:
+            return max(inside,key=lambda c: c['Significance']),t
+    return None,None
+
+def PartnerName(name: str):
+    """C1F <-> C1B, the other PMT on the same crystal"""
+    return name[:-1] + ('B' if name[-1] == 'F' else 'F')
+
+def CheckRing(names: dict,indices: list,cands: dict,picks: dict,tol: float):
+    """
+    Compare every pick against the ring median and its front/back partner (same crystal).
+    A pick further than tol (fractional gain) from the ring median is:
+      CRYSTAL  : kept, its partner agrees with it and is off the median the same way (crystal level effect, e.g. wet)
+      REPICK   : replaced by the most significant candidate within tol of the ring median
+      OUTLIER  : kept, nothing near the ring median, needs a human look
+    Modifies picks in place and returns (ring median, dict idx -> flag string).
+    """
+    energies = [picks[idx]['Energy'] for idx in indices if picks.get(idx) is not None]
+    flags = {idx: '' for idx in indices}
+    if len(energies) == 0:
+        return None,flags
+    med = float(np.median(energies))
+    lt = np.log(1.0+tol)
+    by_name = {names[idx]: idx for idx in indices}
+    initial = {idx: (picks[idx]['Energy'] if picks.get(idx) is not None else None) for idx in indices}
+    for idx in indices:
+        e = initial[idx]
+        if e is None:
+            flags[idx] = 'NOPEAK'
+            continue
+        if abs(np.log(e/med)) <= lt:
+            continue
+        pidx = by_name.get(PartnerName(names[idx]))
+        pe = initial.get(pidx) if pidx is not None else None
+        if pe is not None and abs(np.log(e/pe)) <= lt and abs(np.log(pe/med)) > lt:
+            flags[idx] = 'CRYSTAL'
+            continue
+        alt = [c for c in cands[idx] if abs(np.log(c['Energy']/med)) <= lt]
+        if len(alt) > 0:
+            best = max(alt,key=lambda c: c['Significance'])
+            flags[idx] = f"REPICK({e:.0f})"
+            picks[idx] = best
         else:
-            if threshold < 0.5:
-                threshold += 0.1;
-                full_command[10] = f"{threshold}"
-                continue
-            elif sigma < 200:
-                sigma += 10
-                full_command[8] = f"{sigma}"
-                continue
-            elif length < 50:
-                length += 5 
-                full_command[6] = f"{length}"
-                continue
-            else:
-                for idx in bad_indices:
-                    print(f"unable to find any peaks for projection: {idx}")
-                    return None
+            flags[idx] = 'OUTLIER'
+    return med,flags
+
+def LocateRing(file: str,data: str,ring: str,indices: list,names: dict,target: float,scale: float,args):
+    """locate, select and consistency check the peaks of one ring, returns a list of row dicts in index order or None"""
+    length = max(1,int(round(args.search_length*scale)))
+    sigma = max(1,int(round(args.search_sigma*scale)))
+    user_range = args.search_range is not None
+    srange = args.search_range if user_range else SearchRange(target,args.search_window)
+    cands = LocateCandidates(file,data,indices,f"{ring}Peaks",length,sigma,args.search_significance,srange)
+    if cands is None:
+        return None
+    picks = {}
+    tiers = {}
+    for idx in indices:
+        picks[idx],tiers[idx] = SelectPeak(cands[idx],target,args.search_window,user_range)
+    # the real line has about the same relative width (resolution) in every PMT of a ring, drop candidates that are
+    # much broader (continuum humps) or narrower (spikes) than the ring median and select again
+    widths = [p['FWHM']/p['Energy'] for p in picks.values() if p is not None and p['FWHM'] > 0.0]
+    width_flags = set()
+    if len(widths) > 0:
+        mrel = float(np.median(widths))
+        def sane(c):
+            return c['FWHM'] > 0.0 and WIDTH_LIMITS[0]*mrel <= c['FWHM']/c['Energy'] <= WIDTH_LIMITS[1]*mrel
+        for idx in indices:
+            kept = [c for c in cands[idx] if sane(c)]
+            if len(kept) > 0:
+                cands[idx] = kept
+                picks[idx],tiers[idx] = SelectPeak(kept,target,args.search_window,user_range)
+            elif picks[idx] is not None:
+                width_flags.add(idx)
+    med,flags = CheckRing(names,indices,cands,picks,args.consistency_tol)
+    for idx in width_flags:
+        flags[idx] = (flags[idx] + ' WIDTH').strip()
+    rows = []
+    for idx in indices:
+        p = picks[idx]
+        rows.append({'ring': ring,'idx': idx,'name': names[idx],'target': target,'pick': p,'window': tiers[idx],
+                     'ncand': len(cands[idx]),'median': med,'flag': flags[idx],'fit': None})
+    return rows
+
+def PrintSummary(rows: list,tol: float):
+    """one line per PMT for the human double check"""
+    by_name = {r['name']: r for r in rows}
+    print(f"{'ring':<7}{'proj':>5}{'PMT':>5}{'target':>9}{'located':>9}{'signif':>8}{'FWHM':>7}{'window':>7}{'/ring':>7}{'/F-B':>7}{'fit':>9}{'fit/tgt':>8}  flags")
+    for r in rows:
+        p = r['pick']
+        loc = f"{p['Energy']:9.1f}" if p else f"{'--':>9}"
+        sig = f"{p['Significance']:8.1f}" if p else f"{'--':>8}"
+        fw = f"{p['FWHM']:7.1f}" if p else f"{'--':>7}"
+        win = f"{r['window']:7.2f}" if r['window'] is not None else f"{'--':>7}"
+        ring = f"{p['Energy']/r['median']:7.3f}" if p and r['median'] else f"{'--':>7}"
+        partner = by_name.get(PartnerName(r['name']))
+        mine = r['fit'] if r['fit'] is not None else (p['Energy'] if p else None)
+        theirs = None
+        if partner is not None:
+            theirs = partner['fit'] if partner['fit'] is not None else (partner['pick']['Energy'] if partner['pick'] else None)
+        fb = f"{mine/theirs:7.3f}" if mine and theirs else f"{'--':>7}"
+        fit = f"{r['fit']:9.1f}" if r['fit'] is not None else f"{'--':>9}"
+        ft = f"{r['fit']/r['target']:8.3f}" if r['fit'] is not None else f"{'--':>8}"
+        flags = r['flag']
+        if r['fit'] is not None and abs(np.log(mine/theirs if theirs else 1.0)) > np.log(1.0+tol):
+            flags = (flags + ' F-B').strip()
+        print(f"{r['ring']:<7}{r['idx']:>5}{r['name']:>5}{r['target']:9.1f}{loc}{sig}{fw}{win}{ring}{fb}{fit}{ft}  {flags}")
+
+def SigmaBoundsFromFWHM(sigma: list,fwhm: float):
+    """narrow the global sigma bounds around the located peak width, falling back to the global bounds"""
+    if fwhm is None or fwhm <= 0.0:
+        return list(sigma)
+    s = fwhm/2.3548
+    low = max(sigma[0],0.5*s)
+    high = min(sigma[1],2.0*s)
+    if low >= high:
+        return list(sigma)
+    return [low,high]
             
 def DoSingleFit(file: str,data: str,idx: int,prefix: str,area: list,compton: list,pk: float,sigma: list,slope: list,offset: list,r: list,nfails: int):
     #for a good 1460, usually fit from 1200 to 1650
@@ -126,12 +283,6 @@ def DoSingleFit(file: str,data: str,idx: int,prefix: str,area: list,compton: lis
             r.append(y['FitResults'][0]['Values']['Mean'])
             return
 
-def CorrectMaskedPeaks(pks: list,indices: list,pk: float,failed_indices: list):
-    for idx,cpk in enumerate(pks):
-        if cpk is None:
-            pks[idx] = pk
-            failed_indices.append(indices[idx])
-
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description='Script to generate fits and update the voltage file for MTAS',\
             formatter_class=argparse.ArgumentDefaultsHelpFormatter)
@@ -150,12 +301,17 @@ if __name__ == "__main__":
 
     parser.add_argument('-d','--data',type=str,default='Raw',help='2D histogram used to project the individual portions out of')
     parser.add_argument('-f','--facility',type=str,required=True,help='facility configuration FRIB/ANL')
-    parser.add_argument('-l','--search-length',type=int,default=25,help='filter length used in determining the peak location')
+    parser.add_argument('-l','--search-length',type=int,default=100,help='SNIP background length in bins (~ the full width of the peak) used in determining the peak location')
     parser.add_argument('-o','--output',type=str,default='updated.ssv',help='name of the outputfile')
     parser.add_argument('-p','--peak',type=float,default=1460.820,help='peak centroid used to determine the calibration factor')
+    parser.add_argument('--center-peak',type=float,default=None,help='target channel for the center crystals, only needed when they are matched at a different gain than the rings (e.g. 2921.64 for 0.5 keV/ch), defaults to --peak')
     parser.add_argument('-r','--root-file',type=str,required=True,help='name of the root file we need to fit and rip apart')
-    parser.add_argument('-s','--search-sigma',type=int,default=200,help='sigma in bins of the peak used to determine peak location')
-    parser.add_argument('-t','--search-threshold',type=int,default=0.5,help='threshold used in peak location')
+    parser.add_argument('-s','--search-sigma',type=int,default=50,help='rough sigma in bins of the peak, used as the CFAR window width in peak location')
+    parser.add_argument('-k','--search-significance',type=float,default=5.0,help='number of noise sigmas a peak must exceed in peak location, lowered automatically on retries')
+    parser.add_argument('--search-range',type=float,nargs=2,default=None,help='only search for the peak within [low,high] (raw channels) for every ring, overrides --search-window')
+    parser.add_argument('--search-window',type=float,default=3.0,help='largest gain factor away from the target to search, the tightest of x1.25, x1.6 and this with a candidate is used')
+    parser.add_argument('--consistency-tol',type=float,default=0.15,help='fractional gain difference from the ring median before a pick is checked against its front/back partner and re-picked')
+    parser.add_argument('--locate-only',action='store_true',help='only locate the peaks and print the summary table, no fits or voltage changes')
     parser.add_argument('-v','--volt-file',type=str,required=True,help='name of the voltage file we need to update')
 
     args = parser.parse_args()
@@ -236,77 +392,53 @@ if __name__ == "__main__":
     else:
         sys.exit(1)
 
-    cpeaks = LocatePeaks(args.root_file,args.data,center_indices,'CenterPeaks',args.search_length,args.search_sigma,args.search_threshold)
-    if cpeaks is None:
-        sys.exit(1)
-    ipeaks = LocatePeaks(args.root_file,args.data,inner_indices,'InnerPeaks',args.search_length,args.search_sigma,args.search_threshold)
-    if ipeaks is None:
-        sys.exit(1)
-    mpeaks = LocatePeaks(args.root_file,args.data,middle_indices,'MiddlePeaks',args.search_length,args.search_sigma,args.search_threshold)
-    if mpeaks is None:
-        sys.exit(1)
-    opeaks = LocatePeaks(args.root_file,args.data,outer_indices,'OuterPeaks',args.search_length,args.search_sigma,args.search_threshold)
-    if opeaks is None:
-        sys.exit(1)
+    center_peak = args.center_peak if args.center_peak is not None else args.peak
+    rings = [('Center',center_indices,center_peak),('Inner',inner_indices,args.peak),
+             ('Middle',middle_indices,args.peak),('Outer',outer_indices,args.peak)]
+    names = {}
+    for _,indices,_ in rings:
+        for idx in indices:
+            names[idx] = reverse_pmt_uid_map[his_uid_map[idx-center_indices[0]]]
 
-    c = []
-    for idx,pk in zip(center_indices,cpeaks):
-        DoSingleFit(args.root_file,args.data,idx,'Center',args.area,args.compton_area,pk,args.sigma,args.bkg_slope,args.bkg_offset,c,args.num_fails)
-    i = []
-    for idx,pk in zip(inner_indices,ipeaks):
-        DoSingleFit(args.root_file,args.data,idx,'Inner',args.area,args.compton_area,pk,args.sigma,args.bkg_slope,args.bkg_offset,i,args.num_fails)
-    m = []
-    for idx,pk in zip(middle_indices,mpeaks):
-        DoSingleFit(args.root_file,args.data,idx,'Middle',args.area,args.compton_area,pk,args.sigma,args.bkg_slope,args.bkg_offset,m,args.num_fails)
-    o = []
-    for idx,pk in zip(outer_indices,opeaks):
-        DoSingleFit(args.root_file,args.data,idx,'Outer',args.area,args.compton_area,pk,args.sigma,args.bkg_slope,args.bkg_offset,o,args.num_fails)
+    rows = []
+    for ring,indices,target in rings:
+        # --search-length/--search-sigma are given at the --peak gain, scale them with the expected position
+        # (e.g. the center at 0.5 keV/ch has its peak twice as wide in channels)
+        r = LocateRing(args.root_file,args.data,ring,indices,names,target,target/args.peak,args)
+        if r is None:
+            sys.exit(1)
+        rows += r
 
-    failed_indices = []
-    CorrectMaskedPeaks(c,center_indices,args.peak,failed_indices)
-    CorrectMaskedPeaks(i,inner_indices,args.peak,failed_indices)
-    CorrectMaskedPeaks(m,middle_indices,args.peak,failed_indices)
-    CorrectMaskedPeaks(o,outer_indices,args.peak,failed_indices)
+    print("Located peaks (window: gain factor around the target the pick came from; /ring, /F-B: ratio to ring median, to same crystal partner):")
+    PrintSummary(rows,args.consistency_tol)
+    missing = [row['idx'] for row in rows if row['pick'] is None]
+    if len(missing) > 0:
+        print(f"unable to find any peaks for projections: {missing}")
+        sys.exit(1)
+    if args.locate_only:
+        sys.exit(0)
 
-    cd = []
-    for idx,pk in zip(center_indices,c):
-        delta = (args.peak - pk)/args.chan_per_volt
+    for row in rows:
+        fitres = []
+        DoSingleFit(args.root_file,args.data,row['idx'],row['ring'],args.area,args.compton_area,row['pick']['Energy'],SigmaBoundsFromFWHM(args.sigma,row['pick']['FWHM']),args.bkg_slope,args.bkg_offset,fitres,args.num_fails)
+        row['fit'] = fitres[0]
+
+    failed_indices = [row['idx'] for row in rows if row['fit'] is None]
+
+    deltas = {}
+    for row in rows:
+        # a failed fit leaves the voltage alone
+        pk = row['fit'] if row['fit'] is not None else row['target']
+        delta = (row['target'] - pk)/args.chan_per_volt
         if abs(delta) > args.volt_delta_limit:
             delta /= 2.0
-            print(f"Center PMT: {idx} exceeded delta limit [{args.volt_delta_limit}], reducing it to {delta}")
+            print(f"{row['ring']} PMT: {row['idx']} exceeded delta limit [{args.volt_delta_limit}], reducing it to {delta}")
         else:
-            print(f"Center PMT: {idx} within delta limit [{args.volt_delta_limit}], shifting it by {delta}")
-        cd.append(delta)
+            print(f"{row['ring']} PMT: {row['idx']} within delta limit [{args.volt_delta_limit}], shifting it by {delta}")
+        deltas[row['idx']] = delta
 
-    id = []
-    for idx,pk in zip(inner_indices,i):
-        delta = (args.peak - pk)/args.chan_per_volt
-        if abs(delta) > args.volt_delta_limit:
-            delta /= 2.0
-            print(f"Inner PMT: {idx} exceeded delta limit [{args.volt_delta_limit}], reducing it to {delta}")
-        else:
-            print(f"Inner PMT: {idx} within delta limit [{args.volt_delta_limit}], shifting it by {delta}")
-        id.append(delta)
-
-    md = []
-    for idx,pk in zip(middle_indices,m):
-        delta = (args.peak - pk)/args.chan_per_volt
-        if abs(delta) > args.volt_delta_limit:
-            delta /= 2.0
-            print(f"Middle PMT: {idx} exceeded delta limit [{args.volt_delta_limit}], reducing it to {delta}")
-        else:
-            print(f"Middle PMT: {idx} within delta limit [{args.volt_delta_limit}], shifting it by {delta}")
-        md.append(delta)
-
-    od = []
-    for idx,pk in zip(outer_indices,o):
-        delta = (args.peak - pk)/args.chan_per_volt
-        if abs(delta) > args.volt_delta_limit:
-            delta /= 2.0
-            print(f"Outer PMT: {idx} exceeded delta limit [{args.volt_delta_limit}], reducing it to {delta}")
-        else:
-            print(f"Outer PMT: {idx} within delta limit [{args.volt_delta_limit}], shifting it by {delta}")
-        od.append(delta)
+    print("Fit results:")
+    PrintSummary(rows,args.consistency_tol)
 
     hadd_command = ["hadd","-f","CompleteFit.root"]
     yfiles = []
@@ -370,16 +502,7 @@ if __name__ == "__main__":
 
         Deltas = dict()
         Proj = dict()
-        for idx,delta in zip(center_indices,cd):
-            Deltas[idx-center_indices[0]] = delta
-            Proj[idx-center_indices[0]] = f"{args.data}_proj_x{idx}"
-        for idx,delta in zip(inner_indices,id):
-            Deltas[idx-center_indices[0]] = delta
-            Proj[idx-center_indices[0]] = f"{args.data}_proj_x{idx}"
-        for idx,delta in zip(middle_indices,md):
-            Deltas[idx-center_indices[0]] = delta
-            Proj[idx-center_indices[0]] = f"{args.data}_proj_x{idx}"
-        for idx,delta in zip(outer_indices,od):
+        for idx,delta in deltas.items():
             Deltas[idx-center_indices[0]] = delta
             Proj[idx-center_indices[0]] = f"{args.data}_proj_x{idx}"
 
