@@ -54,7 +54,8 @@ namespace {
 	};
 
 	/// EM fit of the bands to the values, started from the split that separates them best (Otsu)
-	Bands FitBands(const std::vector<float>& values) {
+	/// With source the position and the width of the lower band are taken from there
+	Bands FitBands(const std::vector<float>& values, const Bands* source = nullptr) {
 		Bands result;
 		constexpr int nbins = 1000;
 		constexpr double mincounts = 100.0;
@@ -128,6 +129,10 @@ namespace {
 			sigma[side] = std::max(0.5 * (q84 - q16), width);
 			frac[side] = 0.98 * c / n;
 		}
+		if (source != nullptr) {
+			mean[0] = source->mean[0];
+			sigma[0] = source->sigma[0];
+		}
 		double bg = 0.02;
 		const double flat = 1.0 / (hi - lo);
 		for (int iter = 0; iter < 300; ++iter) {
@@ -160,11 +165,14 @@ namespace {
 			}
 			double change = 0.0;
 			for (int k = 0; k < 2; ++k) {
+				frac[k] = c[k] / (c[0] + c[1] + cbg);
+				if (k == 0 and source != nullptr) {
+					continue;
+				}
 				double m = s1[k] / c[k];
 				change = std::max(change, std::abs(m - mean[k]) / sigma[k]);
 				mean[k] = m;
 				sigma[k] = std::sqrt(std::max(s2[k] / c[k] - m * m, width * width / 12.0));
-				frac[k] = c[k] / (c[0] + c[1] + cbg);
 			}
 			bg = cbg / (c[0] + c[1] + cbg);
 			if (change < 1.0e-5) {
@@ -555,12 +563,226 @@ namespace {
 		return w;
 	}
 
+	/// the band of a gamma source (EM with one Gaussian and a flat background), only the lower band is filled
+	Bands FitSource(std::vector<float> values) {
+		Bands result;
+		if (values.size() < 100) {
+			return result;
+		}
+		std::sort(values.begin(), values.end());
+		auto at = [&values](double q) { return static_cast<double>(values[static_cast<size_t>(q * (values.size() - 1))]); };
+		double mean = at(0.5);
+		double sigma = 0.5 * (at(0.84) - at(0.16));
+		const double flat = 1.0 / std::max(at(1.0) - at(0.0), 1.0e-6);
+		double bg = 0.02;
+		for (int iter = 0; iter < 200 and sigma > 0.0; ++iter) {
+			double c = 0.0, s1 = 0.0, s2 = 0.0;
+			for (float v : values) {
+				double u = (v - mean) / sigma;
+				double g = (1.0 - bg) / (sigma * std::sqrt(2.0 * M_PI)) * std::exp(-0.5 * u * u);
+				double r = g / (g + bg * flat);
+				c += r;
+				s1 += r * v;
+				s2 += r * v * v;
+			}
+			double m = s1 / c;
+			double change = std::abs(m - mean) / sigma;
+			mean = m;
+			sigma = std::sqrt(std::max(s2 / c - m * m, 0.0));
+			bg = std::max(1.0 - c / values.size(), 1.0e-6);
+			if (change < 1.0e-5) {
+				break;
+			}
+		}
+		result.mean[0] = mean;
+		result.sigma[0] = sigma;
+		result.counts[0] = (1.0 - bg) * values.size();
+		result.valid = sigma > 0.0;
+		return result;
+	}
+
+	PSDBand MakeBand(const Bands& b, double integral, size_t nvalues) {
+		PSDBand r;
+		r.integral = integral;
+		for (int k = 0; k < 2; ++k) {
+			r.mean[k] = b.mean[k];
+			r.sigma[k] = b.sigma[k];
+		}
+		r.background = std::max(b.background / std::max<size_t>(1, nvalues), 1.0e-4);
+		return r;
+	}
+
+	/// part of the band (0 gamma, 1 neutron) with a llr above the cut
+	double PartAbove(const PSDBand& b, int band, double cut) {
+		double above = 0.0, all = 0.0;
+		for (double u = -5.0; u <= 5.0; u += 0.005) {
+			double llr = b.LLR(b.mean[band] + u * b.sigma[band]);
+			double g = std::exp(-0.5 * u * u);
+			all += g;
+			above += llr > cut ? g : 0.0;
+		}
+		return above / all;
+	}
+
 	std::string FOMString(double fom) {
 		return fom > 0.0 ? fmt::format("{:.3f}", fom) : "-";
 	}
 
 	std::string RangeName(const Range& r) {
 		return fmt::format("{:.0f}-{:.0f}", r.elow, r.ehigh);
+	}
+
+	/// the bands of one energy range for the neutron likelihood
+	struct LLRRange {
+		double elow = 0.0;
+		double ehigh = 0.0;
+		std::vector<std::pair<float, float>> source; ///< PSD and total of the hits of the gamma source
+		Bands fit;
+		Bands halffit[2]; ///< gamma band from one half of the source
+		std::string reason; ///< why the range has no llr, empty when it has one
+		size_t tested = 0;
+		double measured[2] = {0.0, 0.0}; ///< part of the source gammas with a llr above 0 and 2.2
+		double expected[2] = {0.0, 0.0};
+		double kept[2] = {0.0, 0.0}; ///< part of the neutrons above the same cuts
+	};
+
+	constexpr double llrcuts[2] = {0.0, 2.2};
+
+	/// Fits the bands with the PSD of the weights and adds the good ranges to the weights.
+	/// A range is good when the bands are found, are far enough apart, the gammas are where the weights should put them, and the gammas of the source are not called neutrons
+	/// much more often than the bands say. Only ranges without a bad one between them and the best range are used.
+	void MakeBands(const std::vector<Range>& ranges, std::vector<LLRRange>& llr, PSDWeights& weights) {
+		constexpr size_t minsource = 200;
+		constexpr double minfom = 0.6;
+		constexpr double gammaplace = 0.25; // the weights put the gammas here at every energy
+		constexpr double maxshift = 0.05; // a tenth of the distance between the bands
+		const auto eval = WeightEvaluator(weights);
+		std::vector<double> totals(ranges.size());
+		std::vector<size_t> counts(ranges.size());
+		size_t best = ranges.size();
+		for (size_t ii = 0; ii < ranges.size(); ++ii) {
+			auto& r = llr[ii];
+			const auto values = Values(ranges[ii], eval, -1);
+			totals[ii] = MedianTotal(ranges[ii], weights.begin, weights.end);
+			counts[ii] = values.size();
+			const bool hassource = r.source.size() >= minsource;
+			Bands source[3]; // two halves and all of it
+			for (int part = 0; part < 3 and hassource; ++part) {
+				std::vector<float> v;
+				for (size_t jj = 0; jj < r.source.size(); ++jj) {
+					if (part == 2 or static_cast<int>(jj % 2) == part) {
+						v.push_back(r.source[jj].first);
+					}
+				}
+				source[part] = FitSource(v);
+			}
+			r.fit = FitBands(values, source[2].valid ? &source[2] : nullptr);
+			for (int half = 0; half < 2; ++half) {
+				r.halffit[half] = source[half].valid ? FitBands(values, &source[half]) : r.fit;
+			}
+			if (not(r.fit.valid and r.halffit[0].valid and r.halffit[1].valid)) {
+				r.reason = "no, two bands not found";
+				r.fit.valid = false;
+			} else if (r.fit.fom < minfom) {
+				r.reason = "no, bands too close";
+			} else if (std::abs(r.fit.mean[0] - gammaplace) > maxshift) {
+				r.reason = "no, the weights do not put the gammas at 0.25";
+			} else if (best == ranges.size() or r.fit.fom > llr[best].fit.fom) {
+				best = ii;
+			}
+		}
+		if (best == ranges.size()) {
+			return;
+		}
+		// first and last + 1 of the good ranges around the best one
+		auto block = [&]() {
+			size_t first = best;
+			size_t last = best + 1;
+			while (first > 0 and llr[first - 1].reason.empty()) {
+				--first;
+			}
+			while (last < llr.size() and llr[last].reason.empty()) {
+				++last;
+			}
+			return std::make_pair(first, last);
+		};
+		auto fill = [&](PSDWeights& w, int half) {
+			w.bands.clear();
+			const auto [first, last] = block();
+			for (size_t ii = first; ii < last; ++ii) {
+				if (w.bands.empty() or totals[ii] > w.bands.back().integral) {
+					w.bands.push_back(MakeBand(half < 0 ? llr[ii].fit : llr[ii].halffit[half], totals[ii], counts[ii]));
+				}
+			}
+		};
+		// a bad range changes the bands of its neighbours, so start again after each one
+		for (bool again = true; again;) {
+			again = false;
+			PSDWeights halves[2] = {weights, weights};
+			fill(halves[0], 0);
+			fill(halves[1], 1);
+			const auto [first, last] = block();
+			for (size_t ii = last; ii-- > first and not again;) {
+				auto& r = llr[ii];
+				r.tested = 0;
+				double above[2] = {0.0, 0.0}, expected[2] = {0.0, 0.0}, nexpected = 0.0;
+				if (r.source.size() >= minsource) {
+					for (size_t jj = 0; jj < r.source.size(); ++jj) {
+						const auto& w = halves[1 - jj % 2];
+						const auto& [psd, total] = r.source[jj];
+						const double value = w.LLR(psd, total);
+						++r.tested;
+						for (int cut = 0; cut < 2; ++cut) {
+							above[cut] += value > llrcuts[cut];
+							if (jj % 50 < 2) {
+								expected[cut] += PartAbove(w.BandAt(total), 0, llrcuts[cut]);
+							}
+						}
+						nexpected += jj % 50 < 2;
+					}
+				}
+				for (int cut = 0; cut < 2 and r.tested > 0; ++cut) {
+					r.measured[cut] = above[cut] / r.tested;
+					r.expected[cut] = expected[cut] / nexpected;
+					const double error = std::sqrt(std::max(1.0, above[cut])) / r.tested;
+					if (ii != best and r.measured[cut] > 2.0 * r.expected[cut] + 0.005 + 2.0 * error) {
+						r.reason = "no, too many gammas of the source look like neutrons";
+						again = true;
+					}
+				}
+			}
+		}
+		fill(weights, -1);
+		const auto [first, last] = block();
+		for (size_t ii = 0; ii < llr.size(); ++ii) {
+			auto& r = llr[ii];
+			if (not r.fit.valid) {
+				continue;
+			}
+			const auto band = MakeBand(r.fit, totals[ii], counts[ii]);
+			for (int cut = 0; cut < 2; ++cut) {
+				r.kept[cut] = PartAbove(band, 1, llrcuts[cut]);
+				if (r.tested == 0) {
+					r.expected[cut] = PartAbove(band, 0, llrcuts[cut]);
+				}
+			}
+			if (ii < first and r.reason.empty()) {
+				r.reason = "no, a range above this one is bad";
+			} else if (ii >= last) {
+				r.reason = "bands of the range below";
+			}
+		}
+		for (size_t ii = last; ii < llr.size(); ++ii) {
+			llr[ii].reason = "bands of the range below";
+		}
+		// nearly all pulses of the first range
+		std::vector<double> t;
+		for (const auto& e : ranges[first].events) {
+			t.push_back(e.pulse.Integral(weights.begin, weights.end));
+		}
+		std::nth_element(t.begin(), t.begin() + t.size() / 50, t.end());
+		weights.llrmin = std::max(t[t.size() / 50], 1.0e-3);
+		weights.Check();
 	}
 
 	/// PSD of one range with the fitted bands
@@ -580,6 +802,38 @@ namespace {
 		}
 		his.Write();
 	}
+
+	/// PSD of one range and of the gamma source, scaled to the gamma band, with the bands of the llr
+	void WriteBands(const LLRRange& r, const Range& range, size_t idx, const Evaluator& eval) {
+		const std::string title = fmt::format("{} keV, llr : {}", RangeName(range), r.reason.empty() ? "yes" : r.reason);
+		TH1D run(fmt::format("range{:02d}_run", idx).c_str(), (title + "; PSD (arb.); Counts").c_str(), 400, -0.5, 1.5);
+		for (float v : Values(range, eval, -1)) {
+			run.Fill(v);
+		}
+		if (r.fit.valid) {
+			for (int k = 0; k < 2; ++k) {
+				TF1 func(k == 0 ? "gamma" : "neutron", "gausn", -0.5, 1.5);
+				func.SetParameters(run.GetBinWidth(1) * r.fit.counts[k], r.fit.mean[k], r.fit.sigma[k]);
+				func.SetNpx(2000);
+				func.SetLineColor(k == 0 ? 4 : 2);
+				run.GetListOfFunctions()->Add(func.Clone());
+			}
+		}
+		run.Write();
+		if (r.source.empty()) {
+			return;
+		}
+		TH1D source(fmt::format("range{:02d}_source", idx).c_str(), (title + ", gamma source; PSD (arb.); Counts (scaled)").c_str(), 400, -0.5, 1.5);
+		source.Sumw2();
+		for (const auto& [psd, total] : r.source) {
+			source.Fill(psd);
+		}
+		if (r.fit.valid) {
+			source.Scale(r.fit.counts[0] / r.source.size());
+		}
+		source.SetLineColor(3);
+		source.Write();
+	}
 } // namespace
 
 int main(int argc, char* argv[]) {
@@ -587,6 +841,7 @@ int main(int argc, char* argv[]) {
 	std::string outputfile;
 	std::string weightfile;
 	std::string testfile;
+	std::string gammafile;
 	std::string treename;
 	int crate = 0;
 	int module = 0;
@@ -617,6 +872,7 @@ int main(int argc, char* argv[]) {
 		("outputfile,o", boost::program_options::value<std::string>(&outputfile)->default_value("PSDOptimizer.root"), "root file for the plots")
 		("weights,w", boost::program_options::value<std::string>(&weightfile), "also make weights for the slices of the pulse and write them to this file")
 		("test-weights", boost::program_options::value<std::string>(&testfile), "use the weights of this file unchanged, to see if they hold for another run")
+		("gamma", boost::program_options::value<std::string>(&gammafile), "root file of a scan with only a gamma source, same channel and settings. With --weights : the gamma band for the neutron likelihood (llr) is taken from it")
 		("emin", boost::program_options::value<double>(&emin)->default_value(25.0), "lowest energy to optimize (calibrated, as in the tree)")
 		("emax", boost::program_options::value<double>(&emax)->default_value(1800.0), "highest energy to optimize")
 		("nranges", boost::program_options::value<int>(&nranges)->default_value(10), "number of energy ranges between emin and emax (logarithmic)")
@@ -649,6 +905,9 @@ int main(int argc, char* argv[]) {
 		if (vm.count("weights") and vm.count("test-weights")) {
 			throw std::runtime_error("--weights makes weights and --test-weights uses existing ones, give only one of them");
 		}
+		if (vm.count("gamma") and not vm.count("weights")) {
+			throw std::runtime_error("--gamma needs --weights, the bands are written to the weight file");
+		}
 	} catch (std::exception& e) {
 		spdlog::error(e.what());
 		exit(EXIT_FAILURE);
@@ -662,17 +921,21 @@ int main(int argc, char* argv[]) {
 		if (rfile == nullptr or rfile->IsZombie()) {
 			throw std::runtime_error("unable to open " + inputfile);
 		}
-		auto tree = rfile->Get<TTree>(treename.c_str());
-		if (tree == nullptr) {
-			throw std::runtime_error("no tree " + treename + " in " + inputfile + ", scan without '-t false' and with the RootDevProcessor in the xml");
-		}
+		auto gettree = [&treename](TFile& file, const std::string& name) {
+			auto t = file.Get<TTree>(treename.c_str());
+			if (t == nullptr) {
+				throw std::runtime_error("no tree " + treename + " in " + name + ", scan without '-t false' and with the RootDevProcessor in the xml");
+			}
+			return t;
+		};
+		auto tree = gettree(*rfile, inputfile);
 
 		using Address = std::tuple<int, int, int>;
 		const Address wanted(crate, module, channel);
 		// calls func for every hit of the channel until it returns false, returns the hits of the other channels
-		auto loop = [&](const std::function<bool(const ProcessorStruct::RootDev&)>& func) {
+		auto looptree = [&](TTree* t, const std::function<bool(const ProcessorStruct::RootDev&)>& func) {
 			std::map<Address, unsigned long long> others;
-			TTreeReader reader(tree);
+			TTreeReader reader(t);
 			TTreeReaderValue<RootDevVec> hits(reader, "data_vec");
 			while (reader.Next()) {
 				for (const auto& hit : *hits) {
@@ -689,6 +952,7 @@ int main(int argc, char* argv[]) {
 			}
 			return others;
 		};
+		auto loop = [&](const std::function<bool(const ProcessorStruct::RootDev&)>& func) { return looptree(tree, func); };
 
 		// settings of the pulse from the first traces
 		std::vector<std::vector<unsigned int>> sample;
@@ -711,15 +975,17 @@ int main(int argc, char* argv[]) {
 			}
 			throw std::runtime_error(fmt::format("no hits of channel {}:{}:{} in the tree, it has (crate:module:channel){}", crate, module, channel, found.empty() ? " none" : found));
 		}
-		if (step == 0) {
-			bool pairs = std::all_of(sample.begin(), sample.end(), [](const auto& t) {
-				for (size_t ii = 0; ii + 1 < t.size(); ii += 2) {
-					if (t[ii] != t[ii + 1]) {
-						return false;
-					}
+		auto equalpairs = [](const std::vector<unsigned int>& t) {
+			for (size_t ii = 0; ii + 1 < t.size(); ii += 2) {
+				if (t[ii] != t[ii + 1]) {
+					return false;
 				}
-				return true;
-			});
+			}
+			return true;
+		};
+		const bool mainpairs = std::all_of(sample.begin(), sample.end(), equalpairs);
+		if (step == 0) {
+			bool pairs = mainpairs;
 			step = pairs ? 2 : 1;
 			if (pairs) {
 				spdlog::info("samples 0 and 1, 2 and 3, ... are equal in all of the first {} traces, using every second sample", sample.size());
@@ -927,6 +1193,7 @@ int main(int argc, char* argv[]) {
 
 		// final weights from all events
 		PSDWeights weights = fileweights;
+		std::vector<LLRRange> llrranges(ranges.size());
 		if (makeweights) {
 			auto model = MakeModel(ranges, gate, begin, lastuse, step, baseline, noise, -1);
 			for (size_t ii = 0; ii < ranges.size(); ++ii) {
@@ -938,8 +1205,61 @@ int main(int argc, char* argv[]) {
 			settings.baseline = baseline;
 			settings.min = static_cast<size_t>(peakmin);
 			settings.max = static_cast<size_t>(peakmax);
+
+			// the bands for the neutron likelihood, with the PSD from the saved weights
+			for (auto& r : llrranges) {
+				r.elow = ranges[&r - llrranges.data()].elow;
+				r.ehigh = ranges[&r - llrranges.data()].ehigh;
+			}
+			if (not gammafile.empty()) {
+				std::unique_ptr<TFile> gfile(TFile::Open(gammafile.c_str(), "READ"));
+				if (gfile == nullptr or gfile->IsZombie()) {
+					throw std::runtime_error("unable to open " + gammafile);
+				}
+				TracePSD calc(weights, baseline, peakmin, peakmax, step, threshold);
+				bool pairs = true;
+				size_t nsource = 0, badlength = 0;
+				looptree(gettree(*gfile, gammafile), [&](const ProcessorStruct::RootDev& hit) {
+					if (usable(hit, calc)) {
+						++nsource;
+						badlength += hit.trace.size() != length;
+						pairs = pairs and equalpairs(hit.trace);
+						for (auto& r : llrranges) {
+							if (hit.energy >= r.elow and hit.energy < r.ehigh) {
+								r.source.emplace_back(static_cast<float>(calc.GetPSD()), static_cast<float>(calc.GetTotal()));
+							}
+						}
+					}
+					return true;
+				});
+				if (nsource == 0) {
+					throw std::runtime_error(fmt::format("no usable hits of channel {}:{}:{} in {}", crate, module, channel, gammafile));
+				}
+				if (pairs != mainpairs or badlength > 0) {
+					throw std::runtime_error(gammafile + " was taken with other trace settings (length of the trace or second analog trace) than " + inputfile);
+				}
+				spdlog::info("gamma source : {} usable hits in {}", nsource, gammafile);
+			}
+			MakeBands(ranges, llrranges, weights);
+
 			weights.Write(weightfile, settings, fmt::format("GenPSDOptimizer : channel {}:{}:{} of {}", crate, module, channel, inputfile));
 			spdlog::info("weights for {} slices made from {} ranges with well separated bands, written to {}", model.edges.size() - 1, model.nclean, weightfile);
+		}
+
+		if (makeweights) {
+			spdlog::info("bands for the neutron likelihood llr{}", gammafile.empty() ? ", both from the fit (--gamma can take the gamma band from a source)" : ", the gamma band is from the source. Gammas with llr above 0 and 2.2 in %, measured with the half of the source that was not used / expected from the bands");
+			spdlog::info("{:>14} {:>16} {:>16} {:>6} {:>15} {:>15} {:>13}  {}", "energy", "gamma band", "neutron band", "FOM", "gammas > 0", "gammas > 2.2", "neutrons kept", "llr");
+			for (const auto& r : llrranges) {
+				auto part = [&r](int cut) {
+					return r.tested > 0 ? fmt::format("{:.2f} / {:.2f}", 100.0 * r.measured[cut], 100.0 * r.expected[cut]) : fmt::format("- / {:.2f}", 100.0 * r.expected[cut]);
+				};
+				spdlog::info("{:>14} {:>16} {:>16} {:>6} {:>15} {:>15} {:>13}  {}", fmt::format("{:.0f}-{:.0f}", r.elow, r.ehigh),
+					     r.fit.valid ? fmt::format("{:.3f} +- {:.3f}", r.fit.mean[0], r.fit.sigma[0]) : "-", r.fit.valid ? fmt::format("{:.3f} +- {:.3f}", r.fit.mean[1], r.fit.sigma[1]) : "-", FOMString(r.fit.valid ? r.fit.fom : 0.0),
+					     r.fit.valid ? part(0) : "-", r.fit.valid ? part(1) : "-", r.fit.valid ? fmt::format("{:.1f} {:.1f}", 100.0 * r.kept[0], 100.0 * r.kept[1]) : "-", r.reason.empty() ? "yes" : r.reason);
+			}
+			if (weights.bands.empty()) {
+				spdlog::warn("no energy range is good enough for a llr, the weight file has no bands");
+			}
 		}
 
 		spdlog::info("FOM of each energy range, on events that were not used to choose the gate or the weights");
@@ -1061,6 +1381,33 @@ int main(int argc, char* argv[]) {
 			if (haveweights) {
 				WriteRange(ranges[ii], ii, "weights", WeightEvaluator(weights));
 			}
+		}
+		if (not weights.bands.empty()) {
+			auto llrdir = ofile->mkdir("llr");
+			llrdir->cd();
+			for (size_t ii = 0; ii < llrranges.size(); ++ii) {
+				WriteBands(llrranges[ii], ranges[ii], ii, WeightEvaluator(weights));
+			}
+			ofile->cd();
+			auto writellr = [&](TTree* t, const std::string& name, const std::string& title) {
+				TH2D h(name.c_str(), (title + "; Energy (keV); ln(neutron / gamma)").c_str(), 2048, 0.0, 8192.0, 400, -20.0, 20.0);
+				h.SetDirectory(nullptr);
+				TracePSD calc(weights, baseline, peakmin, peakmax, step, threshold);
+				looptree(t, [&](const ProcessorStruct::RootDev& hit) {
+					if (usable(hit, calc)) {
+						h.Fill(hit.energy, calc.GetLLR());
+					}
+					return true;
+				});
+				ofile->cd();
+				h.Write();
+			};
+			writellr(tree, "LLRvE", "Neutron likelihood");
+			if (not gammafile.empty()) {
+				std::unique_ptr<TFile> gfile(TFile::Open(gammafile.c_str(), "READ"));
+				writellr(gettree(*gfile, gammafile), "LLRvE_source", "Neutron likelihood, gamma source");
+			}
+			ofile->cd();
 		}
 		ofile->Close();
 		spdlog::info("plots are in {}", outputfile);

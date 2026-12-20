@@ -170,6 +170,54 @@ namespace {
 		Check(Throws([&]() { PSDWeights::Read(filename, in); }), "missing weight file is an error");
 	}
 
+	void Likelihood(const std::string& filename) {
+		PSDBand b;
+		b.integral = 1000.0;
+		b.mean[0] = 0.25;
+		b.mean[1] = 0.75;
+		b.sigma[0] = b.sigma[1] = 0.1;
+		b.background = 1.0e-9;
+		Check(Near(b.LLR(0.5), 0.0, 1.0e-9), "llr in the middle between equal bands is 0");
+		// equal widths : llr = (mean1 - mean0) / sigma^2 * (psd - middle)
+		Check(Near(b.LLR(0.55), 2.5, 1.0e-5) and Near(b.LLR(0.45), -2.5, 1.0e-5), "llr of known bands");
+		Check(b.LLR(1.26) == -999.0 and b.LLR(-0.26) == -999.0 and b.LLR(1.24) > 0.0, "no llr far away from both bands");
+		b.background = 0.01;
+		Check(b.LLR(0.75) < std::log(4.0 / 0.01) and b.LLR(0.75) > 5.0, "the background limits the llr");
+
+		PSDWeights w = PSDWeights::Gate(-5.0, 9.0, 49.0);
+		Check(w.LLR(0.5, 1000.0) == -999.0, "no llr without bands");
+		PSDBand c = b;
+		c.integral = 4000.0;
+		c.sigma[0] = c.sigma[1] = 0.05;
+		c.mean[1] = 0.85;
+		c.background = 0.02;
+		w.bands = {b, c};
+		w.llrmin = 800.0;
+		w.Check();
+		Check(w.LLR(0.5, 799.0) == -999.0 and w.LLR(0.5, 800.0) > -999.0, "smallest pulse with a llr");
+		auto middle = w.BandAt(2000.0);
+		Check(Near(middle.mean[1], 0.80, 1.0e-9) and Near(middle.sigma[0], 0.1 / std::sqrt(2.0), 1.0e-9) and Near(middle.background, 0.015, 1.0e-9), "bands between two sizes");
+		Check(Near(w.BandAt(500.0).sigma[0], 0.1 * std::sqrt(2.0), 1.0e-9) and w.BandAt(500.0).mean[1] == 0.75, "bands below the first size");
+		Check(w.BandAt(1.0e6).sigma[0] == 0.05 and w.BandAt(1.0e6).mean[1] == 0.85, "bands above the last size");
+
+		PSDWeights::FileSettings s;
+		s.step = 1;
+		s.baseline = 30;
+		s.min = 30;
+		s.max = 60;
+		w.Write(filename, s, "test");
+		auto r = PSDWeights::Read(filename, s);
+		std::remove(filename.c_str());
+		Check(r.bands.size() == 2 and Near(r.LLR(0.45, 3000.0), w.LLR(0.45, 3000.0), 1.0e-6) and r.llrmin == w.llrmin, "bands of the weight file");
+
+		TracePSD psd(w, 30, 30, 60);
+		Check(psd.Run(Box(800.0, 0.2, 1)) == TracePSD::OK and psd.GetLLR() == w.LLR(psd.GetPSD(), psd.GetTotal()) and psd.GetLLR() > -999.0, "llr of a trace");
+		psd.Run(std::vector<double>());
+		Check(psd.GetLLR() == -999.0, "no llr for a rejected trace");
+		w.bands = {c, b};
+		Check(Throws([&]() { w.Check(); }), "bands that are not ascending are an error");
+	}
+
 	void Rejected() {
 		const auto gate = PSDWeights::Gate(-5.0, 9.0, 49.0);
 		TracePSD psd(gate, 30, 30, 60);
@@ -198,6 +246,7 @@ int main() {
 	DoubledSamples();
 	Weights();
 	File("tracepsd_test_weights.txt");
+	Likelihood("tracepsd_test_bands.txt");
 	Rejected();
 	std::printf("%s (%d failures)\n", failures == 0 ? "PASS" : "FAIL", failures);
 	return failures == 0 ? 0 : 1;

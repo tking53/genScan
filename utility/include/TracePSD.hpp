@@ -11,6 +11,8 @@
 ///   A gate (tail / total) is the same formula with weight 0 before the tail and 1 from there on.
 ///   Weights that depend on the pulse size are made by GenPSDOptimizer and read from a file.
 ///   All positions are in trace samples and relative to the half height point.
+///   4. llr = ln(likelihood of the psd for a neutron / for a gamma), when the weight file has the bands.
+///   The neutron to gamma ratio R of the run is not in it : P(neutron) = 1 / (1 + exp(-llr) / R)
 
 #include <algorithm>
 #include <cmath>
@@ -23,6 +25,28 @@
 
 #include "DigitalCFD.hpp"
 
+/// gamma (lower) and neutron (upper) band at one pulse size
+struct PSDBand {
+	double integral = 0.0; ///< total integral of the pulses
+	double mean[2] = {0.0, 0.0};
+	double sigma[2] = {0.0, 0.0};
+	double background = 0.0; ///< probability per unit of PSD of hits in neither band
+
+	/// -999 when the psd is too far away from both bands
+	double LLR(double psd) const {
+		constexpr double maxsigma = 5.0;
+		double u[2], density[2];
+		for (int k = 0; k < 2; ++k) {
+			u[k] = (psd - this->mean[k]) / this->sigma[k];
+			density[k] = std::exp(-0.5 * u[k] * u[k]) / (this->sigma[k] * std::sqrt(2.0 * M_PI)) + this->background;
+		}
+		if (not(std::min(std::abs(u[0]), std::abs(u[1])) <= maxsigma)) {
+			return -999.0;
+		}
+		return std::log(density[1] / density[0]);
+	}
+};
+
 /// weights of the slices, one set per pulse size
 struct PSDWeights {
 	double begin = 0.0; ///< start of the total
@@ -30,6 +54,8 @@ struct PSDWeights {
 	std::vector<double> edges; ///< slice ii is edges[ii] to edges[ii + 1]
 	std::vector<double> integrals; ///< total integral each set was made for, ascending
 	std::vector<std::vector<double>> weights; ///< [set][slice]
+	std::vector<PSDBand> bands; ///< ascending in the integral, empty when there is no llr
+	double llrmin = 0.0; ///< smallest total integral with a llr
 
 	static PSDWeights Gate(double begin, double tail, double end) {
 		if (not(begin < tail and tail < end)) {
@@ -56,6 +82,51 @@ struct PSDWeights {
 				throw std::runtime_error("PSD weights : every range needs one weight per slice");
 			}
 		}
+		double last = 0.0;
+		for (const auto& b : this->bands) {
+			if (not(b.integral > last and b.mean[0] < b.mean[1] and b.sigma[0] > 0.0 and b.sigma[1] > 0.0 and b.background > 0.0)) {
+				throw std::runtime_error("PSD bands : integrals must be ascending, the neutron band above the gamma band, sigma and background positive");
+			}
+			last = b.integral;
+		}
+	}
+
+	/// The bands at a total integral. The means change linearly with the logarithm of the total, the logarithm of
+	/// the widths as well. Below the first one the widths go on like between the first two, above the last one
+	/// nothing changes.
+	PSDBand BandAt(double total) const {
+		size_t hi = 0;
+		while (hi < this->bands.size() and this->bands[hi].integral < total) {
+			++hi;
+		}
+		if (hi == this->bands.size() or this->bands.size() == 1) {
+			return this->bands.back();
+		}
+		const bool below = hi == 0;
+		hi = std::max<size_t>(hi, 1);
+		const auto& a = this->bands[hi - 1];
+		const auto& b = this->bands[hi];
+		const double f = std::log(total / a.integral) / std::log(b.integral / a.integral);
+		PSDBand r = a;
+		r.integral = total;
+		for (int k = 0; k < 2; ++k) {
+			r.sigma[k] = a.sigma[k] * std::pow(b.sigma[k] / a.sigma[k], f);
+			if (not below) {
+				r.mean[k] = a.mean[k] + f * (b.mean[k] - a.mean[k]);
+			}
+		}
+		if (not below) {
+			r.background = a.background + f * (b.background - a.background);
+		}
+		return r;
+	}
+
+	/// -999 when there are no bands, the pulse is too small or the psd is in neither band
+	double LLR(double psd, double total) const {
+		if (this->bands.empty() or not(total >= this->llrmin) or not(total > 0.0)) {
+			return -999.0;
+		}
+		return this->BandAt(total).LLR(psd);
 	}
 
 	/// the file also holds the settings the weights were made with
@@ -87,6 +158,13 @@ struct PSDWeights {
 				out << " " << w;
 			}
 			out << "\n";
+		}
+		if (not this->bands.empty()) {
+			out << "# 'band' lines : total integral, gamma mean and sigma, neutron mean and sigma, background per unit of PSD\n";
+			out << "llrmin " << this->llrmin << "\n";
+			for (const auto& b : this->bands) {
+				out << "band " << b.integral << " " << b.mean[0] << " " << b.sigma[0] << " " << b.mean[1] << " " << b.sigma[1] << " " << b.background << "\n";
+			}
 		}
 		if (not out.good()) {
 			throw std::runtime_error("unable to write " + filename);
@@ -131,6 +209,17 @@ struct PSDWeights {
 			} else if (key == "range") {
 				w.integrals.push_back(vals[0]);
 				w.weights.emplace_back(vals.begin() + 1, vals.end());
+			} else if (key == "llrmin") {
+				w.llrmin = vals[0];
+			} else if (key == "band" and vals.size() == 6) {
+				PSDBand b;
+				b.integral = vals[0];
+				b.mean[0] = vals[1];
+				b.sigma[0] = vals[2];
+				b.mean[1] = vals[3];
+				b.sigma[1] = vals[4];
+				b.background = vals[5];
+				w.bands.push_back(b);
 			} else {
 				throw std::runtime_error("unknown entry " + key + " in the PSD weight file " + filename);
 			}
@@ -215,7 +304,8 @@ public:
 		, hi(hi)
 		, threshold(threshold)
 		, psd(-999.0)
-		, total(0.0) {
+		, total(0.0)
+		, llr(-999.0) {
 		this->weights.Check();
 		this->pulse.step = step;
 		if (step < 1 or this->cfd.blen < 1 or hi <= lo) {
@@ -230,6 +320,7 @@ public:
 	Status Load(const std::vector<U>& trace) {
 		this->psd = -999.0;
 		this->total = 0.0;
+		this->llr = -999.0;
 		if (trace.empty()) {
 			return NO_TRACE;
 		}
@@ -262,11 +353,13 @@ public:
 			this->psd = -999.0;
 			return OUTSIDE;
 		}
+		this->llr = this->weights.LLR(this->psd, this->total);
 		return OK;
 	}
 
 	double GetPSD() const { return this->psd; }
 	double GetTotal() const { return this->total; }
+	double GetLLR() const { return this->llr; }
 	const PulseIntegral& GetPulse() const { return this->pulse; }
 	const DigitalCFD<float>& GetCFD() const { return this->cfd; }
 
@@ -279,6 +372,7 @@ private:
 	double threshold;
 	double psd;
 	double total;
+	double llr;
 	std::vector<float> used;
 };
 
