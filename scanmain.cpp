@@ -257,7 +257,7 @@ int main(int argc, char* argv[]) {
 		} else if (dataformat.compare("caen_bin_single_channel") == 0) {
 			dataparser.reset(new DataParser(DataParser::DataFileType::CAEN_BIN_SINGLE_CHANNEL, logname));
 		} else {
-			throw std::runtime_error("Unknown file format : " + dataformat + ", supported types are evt,evt_to,evt-presort,ldf,pld,caen_root,caen_bin");
+			throw std::runtime_error("Unknown file format : " + dataformat + ", supported types are evt,evt_to,evt-presort,ldf,pacman_ldf,pld,caen_root,caen_bin_single_file,caen_bin_time_sorted,caen_bin_single_channel");
 		}
 	} catch (std::runtime_error const& e) {
 		console->error(e.what());

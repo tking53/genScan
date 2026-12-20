@@ -193,3 +193,22 @@ DeutLS->Draw("arr.psd:arr.energy", "arr.det==2 && arr.saturate==0", "colz")
 - LDF (UTK Pixie16)
 - EVT (NSCLDaq Pixie16)
 - EVT_TO (Allmond Pixie16)
+- CoMPASS binary files (CAEN), see below
+
+### CoMPASS files
+The format depends on how CoMPASS saved the list files:
+
+| `-x` | CoMPASS setting | Files |
+|---|---|---|
+| `caen_bin_single_channel` | one file per channel | `DataR_CH0@DT5730S_14693_run_1.BIN`, ... |
+| `caen_bin_time_sorted` | one single file, with time sorting | `SDataR_run_1.BIN` |
+| `caen_bin_single_file` | one single file, without time sorting. The whole file is loaded into memory | `DataR_run_1.BIN` |
+
+With one file per channel give all files of the run, in any order:
+```bash
+GenScanor -x caen_bin_single_channel -c config.xml -o run_1 RAW/*.BIN
+```
+- The hits of all channels are read in time order, so the events are the same as with one time sorted file.
+- With a maximum file size CoMPASS splits a channel into `..._run_1.BIN`, `..._run_1_1.BIN`, `..._run_1_2.BIN` and so on. Give all of them, only the first one has the header that is needed to read the others.
+- Only one run can be scanned at a time, and raw and filtered files can't be mixed. The names of the files must not be changed.
+- Every channel has to be in time order. The log has an error with the number of hits that are not.
