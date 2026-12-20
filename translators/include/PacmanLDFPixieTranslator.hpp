@@ -15,6 +15,7 @@ public:
 	PacmanLDFPixieTranslator(const std::string&, const std::string&);
 	~PacmanLDFPixieTranslator();
 	Translator::TRANSLATORSTATE Parse(boost::container::devector<PhysicsData>&);
+	virtual void FinalizeFiles();
 
 	enum HRIBF_TYPES {
 		HEAD = 1145128264,

@@ -69,6 +69,11 @@ PacmanLDFPixieTranslator::~PacmanLDFPixieTranslator() {
 	}
 }
 
+void PacmanLDFPixieTranslator::FinalizeFiles() {
+	this->SortSplitFiles();
+	Translator::FinalizeFiles();
+}
+
 Translator::TRANSLATORSTATE PacmanLDFPixieTranslator::Parse(boost::container::devector<PhysicsData>& RawEvents) {
 	// this->console->info("enter");
 	if (this->FinishedCurrentFile) {

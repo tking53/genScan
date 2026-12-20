@@ -65,6 +65,7 @@ int main(int argc, char* argv[]) {
 	std::string configfile;
 	std::string outputfile;
 	bool enabletree;
+	bool inorder;
 	std::vector<std::string> FileNames;
 	int port;
 	int limit;
@@ -89,6 +90,9 @@ int main(int argc, char* argv[]) {
 		 		"[filename] filename for channel map")
 		("file,f", boost::program_options::value<std::vector<std::string>>(&FileNames),
 		 		"[file1 file2 file3 ...] list of files used for input")
+		("in-order", boost::program_options::bool_switch(&inorder),
+		 		"read the files in the order they are given. Without it the ldf and pacman_ldf formats sort the files of "
+				"one run by number (PREFIX.ldf, PREFIX-1.ldf, PREFIX-2.ldf, ...). Files with different prefixes are never sorted")
 		("help,h", "produce this message")
 		("max_crates,i", boost::program_options::value<int>(&MAX_CRATES)->default_value(1),
 		 		"[MAX_CRATES] Number of crates to expect in data stream")
@@ -260,6 +264,7 @@ int main(int argc, char* argv[]) {
 		exit(EXIT_FAILURE);
 	}
 	try {
+		dataparser->SetKeepFileOrder(inorder);
 		dataparser->SetInputFiles(FileNames);
 	} catch (std::runtime_error const& e) {
 		console->error(e.what());
@@ -456,7 +461,7 @@ int main(int argc, char* argv[]) {
 	TTree* filelist = new TTree("inputfiles", "list of input files used to scan data");
 	std::string filelistToRoot = "";
 	filelist->Branch("filename", &filelistToRoot);
-	for (const auto& f : FileNames) {
+	for (const auto& f : dataparser->GetInputFiles()) {
 		filelistToRoot = f;
 		filelist->Fill();
 	}

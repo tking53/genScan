@@ -65,6 +65,11 @@ LDFPixieTranslator::~LDFPixieTranslator() {
 	}
 }
 
+void LDFPixieTranslator::FinalizeFiles() {
+	this->SortSplitFiles();
+	Translator::FinalizeFiles();
+}
+
 Translator::TRANSLATORSTATE LDFPixieTranslator::Parse(boost::container::devector<PhysicsData>& RawEvents) {
 	// this->console->info("enter");
 	if (this->FinishedCurrentFile) {

@@ -1,8 +1,11 @@
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <limits>
+#include <numeric>
 #include <stdexcept>
 
+#include "StringManipFunctions.hpp"
 #include "Translator.hpp"
 
 namespace {
@@ -26,6 +29,7 @@ Translator::Translator(const std::string& log, const std::string& translatorname
 	this->console = spdlog::get(this->LogName)->clone(this->TranslatorName);
 	this->console->info("Created Translator [{}]", this->TranslatorName);
 
+	this->KeepFileOrder = false;
 	this->LastReadEvtWithin = false;
 	this->CurrExtTS = std::numeric_limits<uint64_t>::max();
 
@@ -62,6 +66,69 @@ void Translator::FinalizeFiles() {
 	this->FinishedCurrentFile = true;
 	for (const auto& f : this->InputFiles) {
 		this->InputStems.push_back(std::filesystem::path(f).stem().string());
+	}
+}
+
+void Translator::SetKeepFileOrder(bool keep) {
+	this->KeepFileOrder = keep;
+}
+
+const std::vector<std::string>& Translator::GetInputFiles() const {
+	return this->InputFiles;
+}
+
+void Translator::SortSplitFiles() {
+	if (this->InputFiles.size() < 2) {
+		return;
+	}
+	if (this->KeepFileOrder) {
+		this->console->info("Reading the files in the order they were given");
+		return;
+	}
+
+	std::string prefix;
+	const auto numbers = StringManip::GetSplitFileNumbers(this->InputFiles, prefix);
+	if (numbers.empty()) {
+		this->console->info("The files don't all share one prefix, reading them in the order they were given");
+		return;
+	}
+
+	std::vector<size_t> order(numbers.size());
+	std::iota(order.begin(), order.end(), 0);
+	std::stable_sort(order.begin(), order.end(), [&numbers](size_t a, size_t b) { return numbers[a] < numbers[b]; });
+
+	for (size_t ii = 1; ii < order.size(); ++ii) {
+		if (numbers[order[ii]] == numbers[order[ii - 1]]) {
+			this->console->warn("{} and {} are the same piece of {}, reading the files in the order they were given",
+			                    this->InputFiles[order[ii - 1]], this->InputFiles[order[ii]], prefix);
+			return;
+		}
+	}
+	for (size_t ii = 1; ii < order.size(); ++ii) {
+		const auto previous = numbers[order[ii - 1]];
+		const auto current = numbers[order[ii]];
+		if (current == previous + 2) {
+			this->console->warn("File {}-{} is missing from the input files", prefix, previous + 1);
+		} else if (current > previous + 2) {
+			this->console->warn("Files {0}-{1} to {0}-{2} are missing from the input files", prefix, previous + 1, current - 1);
+		}
+	}
+
+	if (std::is_sorted(order.begin(), order.end())) {
+		this->console->info("The files of {} are already in order", prefix);
+		return;
+	}
+	std::vector<std::string> sortedfiles;
+	std::vector<int> sortedsizes;
+	for (const auto& idx : order) {
+		sortedfiles.push_back(this->InputFiles[idx]);
+		sortedsizes.push_back(this->FileSizes[idx]);
+	}
+	this->InputFiles = sortedfiles;
+	this->FileSizes = sortedsizes;
+	this->console->info("Sorted the files of {}, use --in-order to keep the order they were given in. They are read as", prefix);
+	for (const auto& f : this->InputFiles) {
+		this->console->info("{}", f);
 	}
 }
 

@@ -38,17 +38,25 @@ public:
 	virtual bool AddFile(const std::string&);
 	[[noreturn]] virtual TRANSLATORSTATE Parse([[maybe_unused]] boost::container::devector<PhysicsData>&);
 	virtual void FinalizeFiles();
+	/// keep the files in the order they were added, for translators that would sort split files
+	void SetKeepFileOrder(bool);
+	/// the files in the order they are read, once FinalizeFiles has been called
+	const std::vector<std::string>& GetInputFiles() const;
 	virtual bool OpenNextFile();
 	virtual void SetChannelMap(const std::shared_ptr<ChannelMap>&);
 	virtual void SetCorrelator(const std::shared_ptr<Correlator>&);
 
 protected:
+	/// puts PREFIX.ext, PREFIX-1.ext, PREFIX-2.ext, ... in order if all the files share one prefix
+	void SortSplitFiles();
+
 	std::string LogName;
 	std::string TranslatorName;
 
 	std::vector<std::string> InputFiles;
 	std::vector<std::string> InputStems;
 	std::vector<int> FileSizes;
+	bool KeepFileOrder;
 	std::ifstream CurrentFile;
 	size_t NumTotalFiles;
 	size_t NumFilesRemaining;
