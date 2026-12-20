@@ -20,6 +20,7 @@
 
 #include "HistogramManager.hpp"
 #include "PhysicsData.hpp"
+#include "TracePSD.hpp"
 #include "WaveformAnalyzer.hpp"
 
 namespace {
@@ -181,6 +182,23 @@ namespace {
 			// half height is close to sample 41
 			Check(Near(o.GetTimeStamp(), 1000.0 - 100.0 + 2.0 * 41.0 + 7.0, 2.0), "time of the crossing");
 			Check(own.plots.PlotExist("PSD_1000") and not own.plots.PlotExist("WAVE_1000"), "only the plots of the loaded components exist");
+		}
+		// a weight file made with the CMA : the CMA node and the one calculated for the PSD give the same
+		for (int polarity : {1, -1}) {
+			PSDWeights::FileSettings s;
+			s.baseline = 30;
+			s.min = 35;
+			s.max = 60;
+			s.cmahalfwidth = 8;
+			s.cmathreshold = 4.5f;
+			PSDWeights::Gate(-5.0, 8.0, 50.0).Write("waveformtest_cma.txt", s, "test");
+			const std::string file = "<TracePSD weights=\"waveformtest_cma.txt\" />";
+			const auto trace = Pulse(polarity);
+			const double own = Setup(Settings(file)).Run(trace).GetTracePSD();
+			const double shared = Setup(Settings(BaselineAuto + "<CMA halfWidth=\"8\" rejectThreshold=\"4.5\" />" + file)).Run(trace).GetTracePSD();
+			const double other = Setup(Settings(BaselineAuto + "<CMA halfWidth=\"12\" rejectThreshold=\"2\" />" + file)).Run(trace).GetTracePSD();
+			Check(own > 0.1 and own < 0.9 and own == shared and own == other, "PSD with the CMA of the weight file");
+			std::filesystem::remove("waveformtest_cma.txt");
 		}
 		// saturated hits and hits without a trace are counted by the components
 		Setup setup(Settings(BaselinePos + "<TracePSD" + gate + "/><Timing min=\"35\" max=\"60\" />"));

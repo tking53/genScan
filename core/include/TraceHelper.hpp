@@ -3,7 +3,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <deque>
 #include <stdexcept>
 #include <vector>
 #include <string>
@@ -14,6 +13,7 @@
 #include <iostream>
 
 #include "MathFunctions.hpp"
+#include "MovingBaseline.hpp"
 
 template<class T, class U>
 class TraceHelper final {
@@ -190,36 +190,9 @@ public:
 	/// @param[in] halfWidth samples before and after the current one
 	/// @param[in] rejectThreshold samples further away from the moving average (the pulse) are not added to it
 	void SubtractMovingBaseline(const size_t halfWidth, const float rejectThreshold) {
-		if (halfWidth < 1 or 2 * halfWidth > this->data.size()) {
+		// the function in MovingBaseline.hpp
+		if (not ::SubtractMovingBaseline(this->data, halfWidth, rejectThreshold, this->Polarity, this->data_baselinesub)) {
 			throw std::runtime_error("TraceHelper : the CMA halfWidth does not fit in the trace");
-		}
-		auto preload = this->data[0];
-		std::deque<float> movingbaseline_filter(halfWidth, preload);
-		float movingbaseline_value = preload * halfWidth;
-		for (size_t ii = 0; ii < halfWidth; ++ii) {
-			if (std::abs(static_cast<float>(this->data[ii]) - movingbaseline_value / static_cast<float>(movingbaseline_filter.size())) < rejectThreshold) {
-				movingbaseline_filter.push_back(this->data[ii]);
-				movingbaseline_value += this->data[ii];
-			}
-		}
-
-		this->data_baselinesub.resize(this->data.size());
-		for (size_t ii = 0; ii < this->data.size(); ++ii) {
-			if (std::abs(static_cast<float>(this->data[ii]) - movingbaseline_value / static_cast<float>(movingbaseline_filter.size())) < rejectThreshold) {
-				if (ii + halfWidth < this->data.size()) {
-					if (movingbaseline_filter.size() >= halfWidth * 2 + 1) {
-						movingbaseline_value -= movingbaseline_filter.front();
-						movingbaseline_filter.pop_front();
-					}
-					movingbaseline_filter.push_back(this->data[ii]);
-					movingbaseline_value += this->data[ii];
-				} else {
-					movingbaseline_value -= movingbaseline_filter.front();
-					movingbaseline_filter.pop_front();
-				}
-			}
-			const U diff = this->data[ii] - movingbaseline_value / static_cast<float>(movingbaseline_filter.size());
-			this->data_baselinesub[ii] = (this->Polarity < 0) ? -diff : diff;
 		}
 		// we're going to assume this does not shift from the original position
 		this->BaselineSubMax = this->data_baselinesub[this->MaxInfo.first];

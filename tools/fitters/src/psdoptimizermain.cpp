@@ -853,6 +853,8 @@ int main(int argc, char* argv[]) {
 	size_t maxevents = 0;
 	int step = 0;
 	int baseline = 0;
+	int cmahalfwidth = 0;
+	float cmathreshold = 0.0f;
 	int peakmin = -1;
 	int peakmax = -1;
 	double begin = 0.0;
@@ -879,6 +881,8 @@ int main(int argc, char* argv[]) {
 		("max-events", boost::program_options::value<size_t>(&maxevents)->default_value(40000), "events per range for the optimization, evenly spread over the run")
 		("step", boost::program_options::value<int>(&step)->default_value(0), "use every step-th sample (0 -> 2 when all samples come in equal pairs, otherwise 1)")
 		("baseline", boost::program_options::value<int>(&baseline)->default_value(0), "samples at the start of the trace for the baseline (0 -> up to just before the pulse)")
+		("cma", boost::program_options::value<int>(&cmahalfwidth)->default_value(0), "half width in samples of a moving baseline, as halfWidth of the CMA node (0 -> the mean of the --baseline samples)")
+		("cma-threshold", boost::program_options::value<float>(&cmathreshold)->default_value(3.5f), "with --cma : samples further away from the moving baseline are not added to it, as rejectThreshold of the CMA node")
 		("min", boost::program_options::value<int>(&peakmin)->default_value(-1), "the peak is searched from this sample on (-1 -> automatic)")
 		("max", boost::program_options::value<int>(&peakmax)->default_value(-1), "the peak is searched before this sample (-1 -> automatic)")
 		("threshold", boost::program_options::value<double>(&threshold)->default_value(0.0), "minimum peak height above the baseline")
@@ -901,6 +905,12 @@ int main(int argc, char* argv[]) {
 		}
 		if (not(emin > 0.0 and emax > emin) or nranges < 1 or maxevents < 1000 or step < 0 or baseline < 0 or begin >= 0.0) {
 			throw std::runtime_error("need 0 < emin < emax, nranges >= 1, max-events >= 1000, step >= 0, baseline >= 0 and begin < 0");
+		}
+		if (cmahalfwidth < 0 or not(cmathreshold > 0.0f)) {
+			throw std::runtime_error("need cma >= 0 and cma-threshold > 0");
+		}
+		if (vm.count("test-weights") and not(vm["cma"].defaulted() and vm["cma-threshold"].defaulted())) {
+			throw std::runtime_error("--test-weights uses the baseline the weights were made with, don't give --cma or --cma-threshold");
 		}
 		if (vm.count("weights") and vm.count("test-weights")) {
 			throw std::runtime_error("--weights makes weights and --test-weights uses existing ones, give only one of them");
@@ -999,11 +1009,16 @@ int main(int argc, char* argv[]) {
 				throw std::runtime_error(fmt::format("the weights were made with step {}, this file needs step {}", settings.step, step));
 			}
 			baseline = settings.baseline;
+			cmahalfwidth = static_cast<int>(settings.cmahalfwidth);
+			cmathreshold = settings.cmathreshold;
 			peakmin = static_cast<int>(settings.min);
 			peakmax = static_cast<int>(settings.max);
 			begin = fileweights.begin;
 		}
 		const size_t length = sample.front().size();
+		if (2 * static_cast<size_t>(cmahalfwidth) > length) {
+			throw std::runtime_error(fmt::format("--cma {} is too large for traces with {} samples", cmahalfwidth, length));
+		}
 		double lastuse = 0.0; // largest distance from the half height point that is inside of nearly every trace
 		double firstuse = begin; // the same for the part before the pulse, only for the average pulse plots
 		{
@@ -1049,8 +1064,21 @@ int main(int argc, char* argv[]) {
 			ranges[ii].elow = emin * std::pow(emax / emin, static_cast<double>(ii) / nranges);
 			ranges[ii].ehigh = emin * std::pow(emax / emin, static_cast<double>(ii + 1) / nranges);
 		}
+		// with the baseline settings from above
+		auto makepsd = [&](const PSDWeights& w) {
+			TracePSD calc(w, baseline, peakmin, peakmax, step, threshold);
+			if (cmahalfwidth > 0) {
+				calc.SetCMA(static_cast<size_t>(cmahalfwidth), cmathreshold);
+			}
+			return calc;
+		};
+		if (cmahalfwidth > 0) {
+			spdlog::info("moving baseline (CMA) : halfWidth {} rejectThreshold {}", cmahalfwidth, cmathreshold);
+		}
+		// samples in the baseline below the pulse, the CMA stops there
+		const int noisebaseline = cmahalfwidth > 0 ? 2 * cmahalfwidth + 1 : baseline;
 		const PSDWeights loadgate = PSDWeights::Gate(begin, 0.0, lastuse);
-		TracePSD psd(loadgate, baseline, peakmin, peakmax, step, threshold);
+		TracePSD psd = makepsd(loadgate);
 		unsigned long long nhits = 0, npileup = 0, nsaturated = 0, nnotrace = 0, nnocrossing = 0, noutside = 0;
 		double noisesum = 0.0;
 		unsigned long long noisecount = 0;
@@ -1177,7 +1205,7 @@ int main(int argc, char* argv[]) {
 				}
 			}
 			if (makeweights) {
-				auto model = MakeModel(ranges, gate, begin, lastuse, step, baseline, noise, half);
+				auto model = MakeModel(ranges, gate, begin, lastuse, step, noisebaseline, noise, half);
 				if (not model.valid) {
 					throw std::runtime_error("the bands are not far enough apart in any range (FOM 1.5) to make weights, use the gate");
 				}
@@ -1195,7 +1223,7 @@ int main(int argc, char* argv[]) {
 		PSDWeights weights = fileweights;
 		std::vector<LLRRange> llrranges(ranges.size());
 		if (makeweights) {
-			auto model = MakeModel(ranges, gate, begin, lastuse, step, baseline, noise, -1);
+			auto model = MakeModel(ranges, gate, begin, lastuse, step, noisebaseline, noise, -1);
 			for (size_t ii = 0; ii < ranges.size(); ++ii) {
 				usegate[ii] = testweights[ii].Mean() <= testgate[ii].Mean();
 			}
@@ -1203,6 +1231,8 @@ int main(int argc, char* argv[]) {
 			haveweights = true;
 			settings.step = step;
 			settings.baseline = baseline;
+			settings.cmahalfwidth = static_cast<size_t>(cmahalfwidth);
+			settings.cmathreshold = cmathreshold;
 			settings.min = static_cast<size_t>(peakmin);
 			settings.max = static_cast<size_t>(peakmax);
 
@@ -1216,7 +1246,7 @@ int main(int argc, char* argv[]) {
 				if (gfile == nullptr or gfile->IsZombie()) {
 					throw std::runtime_error("unable to open " + gammafile);
 				}
-				TracePSD calc(weights, baseline, peakmin, peakmax, step, threshold);
+				TracePSD calc = makepsd(weights);
 				bool pairs = true;
 				size_t nsource = 0, badlength = 0;
 				looptree(gettree(*gfile, gammafile), [&](const ProcessorStruct::RootDev& hit) {
@@ -1281,7 +1311,9 @@ int main(int argc, char* argv[]) {
 
 		std::string weightattribute = makeweights ? weightfile : testfile;
 		// one message, so that the node can be copied without the time stamps
-		spdlog::info("node for the settings of the WaveformAnalyzer :\n<settings Crate=\"[{}]\" Module=\"[{}]\" Channel=\"[{}]\">\n\t<TracePSD baseline=\"{}\" min=\"{}\" max=\"{}\" begin=\"{}\" tail=\"{}\" end=\"{}\" step=\"{}\" weights=\"{}\" />\n</settings>", crate, module, channel, baseline, peakmin, peakmax, begin, gate.tail, gate.end, step, weightattribute);
+		const std::string baselinenodes = cmahalfwidth > 0 ? fmt::format("\t<Baseline min=\"0\" max=\"{}\" polarity=\"auto\" />\n\t<CMA halfWidth=\"{}\" rejectThreshold=\"{}\" />\n", baseline, cmahalfwidth, cmathreshold) : "";
+		const std::string baselineattribute = cmahalfwidth > 0 ? "" : fmt::format("baseline=\"{}\" ", baseline);
+		spdlog::info("settings for the WaveformAnalyzer :\n<settings Crate=\"[{}]\" Module=\"[{}]\" Channel=\"[{}]\">\n{}\t<TracePSD {}min=\"{}\" max=\"{}\" begin=\"{}\" tail=\"{}\" end=\"{}\" step=\"{}\" weights=\"{}\" />\n</settings>", crate, module, channel, baselinenodes, baselineattribute, peakmin, peakmax, begin, gate.tail, gate.end, step, weightattribute);
 
 		// plots
 		std::unique_ptr<TFile> ofile(TFile::Open(outputfile.c_str(), "RECREATE"));
@@ -1299,7 +1331,7 @@ int main(int argc, char* argv[]) {
 			auto hgate = make2d("PSDvE_gate", fmt::format("Trace gate {} to {}", gate.tail, gate.end));
 			auto hdigitizer = make2d("PSDvE_digitizer", "Digitizer 1 - QDC/Energy");
 			auto hweights = make2d("PSDvE_weights", "Weighted trace");
-			TracePSD calcgate(gateweights, baseline, peakmin, peakmax, step, threshold);
+			TracePSD calcgate = makepsd(gateweights);
 			loop([&](const ProcessorStruct::RootDev& hit) {
 				if (hasqdc) {
 					hdigitizer->Fill(hit.energy, digitizer(hit));
@@ -1392,7 +1424,7 @@ int main(int argc, char* argv[]) {
 			auto writellr = [&](TTree* t, const std::string& name, const std::string& title) {
 				TH2D h(name.c_str(), (title + "; Energy (keV); ln(neutron / gamma)").c_str(), 2048, 0.0, 8192.0, 400, -20.0, 20.0);
 				h.SetDirectory(nullptr);
-				TracePSD calc(weights, baseline, peakmin, peakmax, step, threshold);
+				TracePSD calc = makepsd(weights);
 				looptree(t, [&](const ProcessorStruct::RootDev& hit) {
 					if (usable(hit, calc)) {
 						h.Fill(hit.energy, calc.GetLLR());

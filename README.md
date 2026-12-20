@@ -189,6 +189,7 @@ GenPSDOptimizer -f scan.root --crate 0 --module 1 --channel 0 --emin 25 --emax 1
 - The figure of merit (FOM) is the distance of the two bands divided by the sum of their FWHM. It is printed for each energy range, next to the PSD of the digitizer (`1 - QDC/Energy`) when there are QDC sums.
 - `-w` also makes weights: every part of the pulse counts as much as it helps to separate the bands, depending on the size of the pulse. The bands are then at 0.25 and 0.75 for all energies. A range where the weights are not better keeps the gate.
 - The gate and the weights are chosen on every second event and tested on the others, then the other way around. To see if weights hold for another run use `--test-weights weights.txt` on its tree.
+- `--cma 30 --cma-threshold 6` uses a moving baseline, the same as `<CMA halfWidth="30" rejectThreshold="6" />`, and not the mean of the `--baseline` samples. This is for baselines that move during the trace. If the threshold is too small or too large for the noise, or the window too short, the average follows the tail of the pulse and the bands get closer, so compare the FOM with a run without it. The weight file remembers these settings, older versions of GenScanor can't read such a file.
 - Some digitizer software writes every sample twice, CoMPASS does when a second analog probe is recorded. The tool finds this and uses every second sample (`step`).
 - `out.root` has the PSD vs energy plots (`PSDvE_*`, same axes as `DLS_3000_x`), the FOM against energy, the average pulse of each band, and the fitted bands of every energy range in `ranges`. Check there that the fit found the right bands.
 
@@ -202,6 +203,7 @@ The `TracePSD` node of the [WaveformAnalyzer](#traces) calculates the same value
 <Processor name="DeuteratedLiquidScintillatorProcessor" number="4" psd_source="trace" />
 ```
 - With `weights=""` the gate is used (tail / total). With a weight file the pulse settings come from that file, the scan warns when the xml has other values. The file is searched in the directory GenScanor is started in.
+- A weight file made with `--cma` uses the `CMA` node when its settings are the same, and the `Baseline` node starts at 0 and has the same length. Otherwise the `TracePSD` node calculates the moving baseline of the file itself.
 - `baseline` is the number of samples at the start of the trace for the baseline. Without it the one of the `Baseline` or `CMA` node is used. The peak is searched from `min` to `max`. `threshold` (minimum peak height) and `polarity` (`auto`, `positive`, `negative`) are optional.
 - `psd_source="trace"` puts the value into the `DLS` plots and tree. The default is `digitizer` (`1 - QDC/Energy`). Saturated hits and hits without a usable trace have no trace PSD (-999), they are not in the PSD plots. The log has the number of them, and `PSD_1002` the reason.
 - Processors get the value with `PhysicsData::GetTracePSD()`.

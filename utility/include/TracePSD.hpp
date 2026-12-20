@@ -18,12 +18,14 @@
 #include <cmath>
 #include <cstddef>
 #include <fstream>
+#include <numeric>
 #include <sstream>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
 #include "DigitalCFD.hpp"
+#include "MovingBaseline.hpp"
 
 /// gamma (lower) and neutron (upper) band at one pulse size
 struct PSDBand {
@@ -135,6 +137,8 @@ struct PSDWeights {
 		int baseline = 0;
 		size_t min = 0;
 		size_t max = 0;
+		size_t cmahalfwidth = 0; ///< 0 : mean of the first samples, otherwise a moving baseline (MovingBaseline.hpp)
+		float cmathreshold = 0.0f;
 	};
 
 	void Write(const std::string& filename, const FileSettings& s, const std::string& comment) const {
@@ -147,6 +151,9 @@ struct PSDWeights {
 		out << "# " << comment << "\n";
 		out << "# positions in trace samples from the half height point, 'range' lines : total integral, one weight per slice\n";
 		out << "step " << s.step << "\nbaseline " << s.baseline << "\nmin " << s.min << "\nmax " << s.max << "\n";
+		if (s.cmahalfwidth > 0) {
+			out << "cma " << s.cmahalfwidth << " " << s.cmathreshold << "\n";
+		}
 		out << "begin " << this->begin << "\nend " << this->end << "\nedges";
 		for (double e : this->edges) {
 			out << " " << e;
@@ -200,6 +207,9 @@ struct PSDWeights {
 				s.min = static_cast<size_t>(vals[0]);
 			} else if (key == "max") {
 				s.max = static_cast<size_t>(vals[0]);
+			} else if (key == "cma" and vals.size() == 2 and vals[0] >= 1.0 and vals[1] > 0.0) {
+				s.cmahalfwidth = static_cast<size_t>(vals[0]);
+				s.cmathreshold = static_cast<float>(vals[1]);
 			} else if (key == "begin") {
 				w.begin = vals[0];
 			} else if (key == "end") {
@@ -305,7 +315,9 @@ public:
 		, threshold(threshold)
 		, psd(-999.0)
 		, total(0.0)
-		, llr(-999.0) {
+		, llr(-999.0)
+		, cmahalfwidth(0)
+		, cmathreshold(0.0f) {
 		this->weights.Check();
 		this->pulse.step = step;
 		if (step < 1 or this->cfd.blen < 1 or hi <= lo) {
@@ -315,9 +327,19 @@ public:
 		this->hi = (hi + step - 1) / step;
 	}
 
+	/// Use a moving baseline (MovingBaseline.hpp) in Load and Run and not the mean of the first samples.
+	/// These are still used for the noise and for the polarity.
+	void SetCMA(size_t halfwidth, float rejectthreshold) {
+		this->cmahalfwidth = halfwidth;
+		this->cmathreshold = rejectthreshold;
+	}
+
 	/// baseline, half height point and running sum, without the PSD value
 	template<class U>
 	Status Load(const std::vector<U>& trace) {
+		if (this->cmahalfwidth > 0) {
+			return this->LoadCMA(trace);
+		}
 		if (not this->SelectSamples(trace)) {
 			return NO_TRACE;
 		}
@@ -338,14 +360,8 @@ public:
 	/// @param[in] sigma standard deviation of the baseline
 	template<class U>
 	Status RunSubtracted(const std::vector<U>& trace, double sigma) {
-		if (not this->SelectSamples(trace)) {
-			return NO_TRACE;
-		}
-		if (not this->cfd.RunSubtracted(this->used, sigma, this->lo, this->hi, this->threshold)) {
-			return NO_CROSSING;
-		}
-		this->SumUp();
-		return this->Evaluate();
+		auto status = this->LoadSubtracted(trace, sigma);
+		return status == OK ? this->Evaluate() : status;
 	}
 
 	double GetPSD() const { return this->psd; }
@@ -355,6 +371,46 @@ public:
 	const DigitalCFD<float>& GetCFD() const { return this->cfd; }
 
 private:
+	template<class U>
+	Status LoadSubtracted(const std::vector<U>& trace, double sigma) {
+		if (not this->SelectSamples(trace)) {
+			return NO_TRACE;
+		}
+		if (not this->cfd.RunSubtracted(this->used, sigma, this->lo, this->hi, this->threshold)) {
+			return NO_CROSSING;
+		}
+		this->SumUp();
+		return OK;
+	}
+
+	/// the same as the Baseline (from sample 0 on) and CMA nodes of the WaveformAnalyzer
+	template<class U>
+	Status LoadCMA(const std::vector<U>& trace) {
+		if (not this->SelectSamples(trace)) {
+			return NO_TRACE;
+		}
+		const size_t n = static_cast<size_t>(this->cfd.blen * this->pulse.step);
+		if (n > trace.size()) {
+			return NO_CROSSING;
+		}
+		const double mean = std::accumulate(trace.begin(), trace.begin() + n, 0.0) / static_cast<double>(n);
+		double sum2 = 0.0;
+		for (size_t ii = 0; ii < n; ++ii) {
+			const double diff = static_cast<double>(trace[ii]) - mean;
+			sum2 += diff * diff;
+		}
+		const double sigma = n > 1 ? std::sqrt(sum2 / static_cast<double>(n - 1)) : 0.0;
+		int polarity = this->cfd.polarity;
+		if (polarity == 0) {
+			const auto [lowest, highest] = std::minmax_element(trace.begin(), trace.end());
+			polarity = mean - static_cast<double>(*lowest) > static_cast<double>(*highest) - mean ? -1 : 1;
+		}
+		if (not SubtractMovingBaseline(trace, this->cmahalfwidth, this->cmathreshold, polarity, this->subtracted)) {
+			return NO_CROSSING;
+		}
+		return this->LoadSubtracted(this->subtracted, sigma);
+	}
+
 	/// resets the results and keeps every step-th sample, false without a trace
 	template<class U>
 	bool SelectSamples(const std::vector<U>& trace) {
@@ -399,7 +455,10 @@ private:
 	double psd;
 	double total;
 	double llr;
+	size_t cmahalfwidth; ///< 0 without a moving baseline
+	float cmathreshold;
 	std::vector<float> used;
+	std::vector<float> subtracted; ///< only with a moving baseline
 };
 
 #endif

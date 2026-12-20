@@ -36,7 +36,8 @@ size_t PSDAnalyzer::AddSettings(const pugi::xml_node& node) {
 	const double threshold = node.attribute("threshold").as_double(0.0);
 	const int polarity = this->ReadPolarity(node);
 	const auto baselinenode = node.parent().child("Baseline");
-	const bool hascma = not node.parent().child("CMA").empty();
+	const auto cmanode = node.parent().child("CMA");
+	const bool hascma = not cmanode.empty();
 	bool shared = node.attribute("baseline").empty();
 
 	PSDWeights weights;
@@ -71,9 +72,11 @@ size_t PSDAnalyzer::AddSettings(const pugi::xml_node& node) {
 			this->console->info("Neutron likelihood (llr) : {} bands, for pulses with a total integral above {}", weights.bands.size(), weights.llrmin);
 			this->HasBands = true;
 		}
-		const bool samebaseline = not hascma and baselinenode.attribute("min").as_int(-1) == 0 and baselinenode.attribute("max").as_int(-1) == pulse.baseline;
+		// the defaults are the ones of the CMAAnalyzer
+		const bool samecma = hascma ? (pulse.cmahalfwidth == cmanode.attribute("halfWidth").as_uint(10) and pulse.cmathreshold == cmanode.attribute("rejectThreshold").as_float(3.5)) : pulse.cmahalfwidth == 0;
+		const bool samebaseline = samecma and baselinenode.attribute("min").as_int(-1) == 0 and baselinenode.attribute("max").as_int(-1) == pulse.baseline;
 		if (shared and not samebaseline) {
-			this->console->info("{} was made with the first {} samples as baseline, this is used for the PSD and not the one of the {}", weightfile, pulse.baseline, hascma ? "CMA" : "Baseline node");
+			this->console->info("{} was made with another baseline than the one of the {} node, the one of the file is used for the PSD", weightfile, hascma ? "CMA" : "Baseline");
 			shared = false;
 		}
 	}
@@ -89,9 +92,15 @@ size_t PSDAnalyzer::AddSettings(const pugi::xml_node& node) {
 		this->console->info("Baseline of the {} node", hascma ? "CMA" : "Baseline");
 	} else {
 		this->console->info("Own baseline from the first {} samples, polarity {}", pulse.baseline, node.attribute("polarity").as_string("auto"));
+		if (pulse.cmahalfwidth > 0) {
+			this->console->info("Own CMA halfWidth {} rejectThreshold {}, from the weight file", pulse.cmahalfwidth, pulse.cmathreshold);
+		}
 	}
 	this->console->info("peak window [{}, {}) step {} threshold {}", pulse.min, pulse.max, pulse.step, threshold);
 	this->Settings.push_back(PSDSettings{TracePSD(weights, pulse.baseline, pulse.min, pulse.max, pulse.step, threshold, polarity), shared});
+	if (not shared and pulse.cmahalfwidth > 0) {
+		this->Settings.back().psd.SetCMA(pulse.cmahalfwidth, pulse.cmathreshold);
+	}
 	return this->Settings.size() - 1;
 }
 
