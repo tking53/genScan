@@ -149,7 +149,9 @@ GenPSDOptimizer -f scan.root --crate 0 --module 1 --channel 0 --emin 25 --emax 1
 The `PSDAnalyzer` calculates the same value in a scan. `GenPSDOptimizer` prints the `settings` node for it, one node is needed for every detector:
 ```xml
 <Analyzer name="PSDAnalyzer" included_types="dls">
-	<settings Crate="[0]" Module="[1]" Channel="[0]" baseline="38" min="38" max="62" begin="-6" tail="10" end="80" step="2" weights="weights.txt" />
+	<settings Crate="[0]" Module="[1]" Channel="[0]">
+		<Parameters baseline="38" min="38" max="62" begin="-6" tail="10" end="80" step="2" weights="weights.txt" />
+	</settings>
 </Analyzer>
 <Processor name="DeuteratedLiquidScintillatorProcessor" number="4" psd_source="trace" />
 ```

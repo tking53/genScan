@@ -110,8 +110,21 @@ void PSDAnalyzer::Init(const pugi::xml_node& config) {
 		auto re = this->GenerateRegex(settings.attribute("Crate").as_string("[\\d]"), settings.attribute("Module").as_string("[\\d]"), settings.attribute("Channel").as_string("[\\d]"));
 		this->console->info("Found settings node regex:{}", re.str());
 
-		double threshold = settings.attribute("threshold").as_double(0.0);
-		std::string polstr = settings.attribute("polarity").as_string("auto");
+		// everything except for the channel is in the Parameters node
+		for (const char* name : {"baseline", "min", "max", "begin", "tail", "end", "step", "weights", "threshold", "polarity"}) {
+			if (not settings.attribute(name).empty()) {
+				this->console->error("The {} attribute has to be in a Parameters node inside of the PSDAnalyzer settings, not in the settings tag", name);
+				throw std::runtime_error(std::string("PSDAnalyzer settings : ") + name + " has to be in the Parameters node");
+			}
+		}
+		const pugi::xml_node parameters = settings.child("Parameters");
+		if (parameters.empty()) {
+			this->console->error("Missing Parameters node in PSDAnalyzer settings, GenPSDOptimizer prints the whole node");
+			throw std::runtime_error("Missing Parameters node in PSDAnalyzer settings");
+		}
+
+		double threshold = parameters.attribute("threshold").as_double(0.0);
+		std::string polstr = parameters.attribute("polarity").as_string("auto");
 		int polarity = 0;
 		if (polstr == "positive" or polstr == "+1" or polstr == "1") {
 			polarity = 1;
@@ -123,25 +136,25 @@ void PSDAnalyzer::Init(const pugi::xml_node& config) {
 
 		PSDWeights weights;
 		PSDWeights::FileSettings pulse;
-		std::string weightfile = settings.attribute("weights").as_string("");
+		std::string weightfile = parameters.attribute("weights").as_string("");
 		if (weightfile.empty()) {
 			for (const char* name : {"baseline", "min", "max", "begin", "tail", "end"}) {
-				if (settings.attribute(name).empty()) {
-					this->console->error("Missing {} attribute in PSDAnalyzer settings, GenPSDOptimizer prints the whole node", name);
-					throw std::runtime_error(std::string("Missing ") + name + " attribute in PSDAnalyzer settings");
+				if (parameters.attribute(name).empty()) {
+					this->console->error("Missing {} attribute in the Parameters node of the PSDAnalyzer settings, GenPSDOptimizer prints the whole node", name);
+					throw std::runtime_error(std::string("Missing ") + name + " attribute in the Parameters node of the PSDAnalyzer settings");
 				}
 			}
-			pulse.step = settings.attribute("step").as_int(1);
-			pulse.baseline = settings.attribute("baseline").as_int();
-			pulse.min = settings.attribute("min").as_uint();
-			pulse.max = settings.attribute("max").as_uint();
-			weights = PSDWeights::Gate(settings.attribute("begin").as_double(), settings.attribute("tail").as_double(), settings.attribute("end").as_double());
-			this->console->info("Gate : begin {} tail {} end {}", settings.attribute("begin").as_double(), settings.attribute("tail").as_double(), settings.attribute("end").as_double());
+			pulse.step = parameters.attribute("step").as_int(1);
+			pulse.baseline = parameters.attribute("baseline").as_int();
+			pulse.min = parameters.attribute("min").as_uint();
+			pulse.max = parameters.attribute("max").as_uint();
+			weights = PSDWeights::Gate(parameters.attribute("begin").as_double(), parameters.attribute("tail").as_double(), parameters.attribute("end").as_double());
+			this->console->info("Gate : begin {} tail {} end {}", parameters.attribute("begin").as_double(), parameters.attribute("tail").as_double(), parameters.attribute("end").as_double());
 		} else {
 			// the weights only fit to the settings they were made with, so these come from the file as well
 			weights = PSDWeights::Read(weightfile, pulse);
 			auto compare = [&](const char* name, double infile) {
-				auto attribute = settings.attribute(name);
+				auto attribute = parameters.attribute(name);
 				if (not attribute.empty() and attribute.as_double() != infile) {
 					this->console->warn("{}=\"{}\" in the xml is not used, {} was made with {}", name, attribute.as_string(), weightfile, infile);
 				}
