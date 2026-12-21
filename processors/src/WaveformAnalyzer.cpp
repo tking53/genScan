@@ -13,6 +13,7 @@
 #include "PSDAnalyzer.hpp"
 #include "QDCAnalyzer.hpp"
 #include "TimingAnalyzer.hpp"
+#include "PileupAnalyzer.hpp"
 
 namespace {
 	/// nodes and attributes of older xmls, and what to write now
@@ -44,6 +45,7 @@ WaveformAnalyzer::WaveformAnalyzer(const std::string& log)
 	this->Components.push_back({"FixedPSD", [log]() { return std::make_unique<FixedPSDAnalyzer>(log); }, nullptr});
 	this->Components.push_back({"TracePSD", [log]() { return std::make_unique<PSDAnalyzer>(log); }, nullptr});
 	this->Components.push_back({"Timing", [log]() { return std::make_unique<TimingAnalyzer>(log); }, nullptr});
+	this->Components.push_back({"Pileup", [log]() { return std::make_unique<PileupAnalyzer>(log); }, nullptr});
 	this->Components.push_back({"Fit", [log]() { return std::make_unique<FitAnalyzer>(log); }, nullptr});
 }
 

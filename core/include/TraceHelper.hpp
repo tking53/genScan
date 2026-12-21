@@ -225,6 +225,11 @@ public:
 		std::adjacent_difference(derivative_data_baselinesub.begin(), derivative_data_baselinesub.end(), derivative_data_baselinesub.begin());
 	}
 
+	/// @brief +1 or -1, from the polarity given to CalcBaseline or found there
+	int GetPolarity() const {
+		return this->Polarity;
+	}
+
 	const U& GetPreTriggerBaseline() const {
 		return this->PreTriggerBaselineInfo.first;
 	}

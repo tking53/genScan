@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <memory>
+#include <random>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -20,6 +21,7 @@
 
 #include "HistogramManager.hpp"
 #include "PhysicsData.hpp"
+#include "PileupFinder.hpp"
 #include "TracePSD.hpp"
 #include "WaveformAnalyzer.hpp"
 
@@ -53,9 +55,10 @@ namespace {
 			this->analyzer.DeclarePlots(&(this->plots));
 		}
 
-		PhysicsData Run(const std::vector<uint16_t>& trace, int channel = 0) {
+		PhysicsData Run(const std::vector<uint16_t>& trace, int channel = 0, bool saturated = false) {
 			PhysicsData hit(4, 4, 0, 1, channel, 1, 16 + channel, 100, 1000);
 			hit.SetRawTrace(trace);
+			hit.SetSaturation(saturated);
 			hit.SetTimeStamp(1000.0);
 			hit.SetNSPerSample(2.0);
 			hit.SetTraceDelayNS(100.0);
@@ -217,6 +220,112 @@ namespace {
 		Check(without.Run(trace).GetTraceQDCSums().empty(), "no QDC sums without the node");
 	}
 
+	/// Pulse(1) with a second pulse of the same shape, a reflection of 6% at 25 samples after the edge, and noise
+	std::vector<uint16_t> Piled(double second, size_t at, bool reflection, unsigned seed = 1, size_t pulseat = 40, size_t length = 160) {
+		std::mt19937 gen(seed);
+		std::normal_distribution<double> noise(0.0, 1.0);
+		auto shape = [](double t) { return t < 0.0 ? 0.0 : (t < 4.0 ? 200.0 * (t + 1.0) : 800.0 * std::exp(-(t - 3.0) / 10.0)); };
+		std::vector<uint16_t> t(length);
+		for (size_t ii = 0; ii < length; ++ii) {
+			const double tt = static_cast<double>(ii) - static_cast<double>(pulseat);
+			double v = 1000.0 + noise(gen) + shape(tt);
+			if (reflection) {
+				v += 0.06 * shape(tt - 25.0);
+			}
+			if (second > 0.0) {
+				v += second * shape(static_cast<double>(ii) - static_cast<double>(at));
+			}
+			t[ii] = static_cast<uint16_t>(std::lround(v));
+		}
+		return t;
+	}
+
+	void Pileup() {
+		const std::string plain = "<Pileup rise=\"2\" gap=\"1\" k=\"6\" />";
+		{
+			Setup setup(Settings(BaselinePos + plain));
+			const auto& clean = setup.Run(Piled(0.0, 0, false)).GetTracePileup();
+			Check(clean.Found() and clean.after == 0 and clean.before == 0 and std::abs(clean.crossing - 39.0f) <= 2.0f, "pileup : clean pulse");
+			auto hit = setup.Run(Piled(0.3, 80, false));
+			const auto& piled = hit.GetTracePileup();
+			Check(piled.after == 1 and std::abs(piled.distance[0] - 40.0f) <= 2.0f and std::abs(piled.ratio[0] - 0.3f) < 0.1f, "pileup : second pulse found at its distance and size");
+			// a pulse in the baseline makes its standard deviation large, so the noise is given
+			Setup fixednoise(Settings(BaselinePos + "<Pileup rise=\"2\" gap=\"1\" k=\"6\" noise=\"1.5\" />"));
+			const auto& early = fixednoise.Run(Piled(0.3, 12, false)).GetTracePileup();
+			Check(early.Found() and early.before == 1, "pileup : pulse before the main one");
+			Check(not setup.Run(Piled(0.0, 0, false), 0, true).GetTracePileup().Found() and setup.plots.GetPlot<TH2*>("PILE_1000")->GetBinContent(1, 17) == 1, "pileup : saturated hits are not searched");
+			Check(setup.Run(Piled(0.0, 0, true)).GetTracePileup().after == 1, "pileup : without a shape the reflection is found");
+			int falsealarms = 0;
+			for (unsigned seed = 0; seed < 500; ++seed) {
+				falsealarms += setup.Run(Piled(0.0, 0, false, seed)).GetTracePileup().after > 0;
+			}
+			Check(falsealarms <= 2, "pileup : false alarms on noise " + std::to_string(falsealarms));
+		}
+		{
+			// shape learned from pulses with the reflection, as GenPileupTester does it
+			PileupShape s;
+			s.rise = 2;
+			s.gap = 1;
+			s.k = 6.0;
+			s.lo = 30;
+			PileupFinder finder(s);
+			std::vector<std::vector<double>> values;
+			for (unsigned seed = 0; seed < 200; ++seed) {
+				const auto trace = Piled(0.0, 0, true, seed);
+				std::vector<float> x(trace.size());
+				for (size_t ii = 0; ii < trace.size(); ++ii) {
+					x[ii] = static_cast<float>(trace[ii]) - 1000.0f;
+				}
+				const auto& res = finder.Run(x, 1.0);
+				const auto& f = finder.GetFilter();
+				for (size_t jj = finder.GetMainTop() + 1, off = 0; jj + s.rise <= f.size(); ++jj, ++off) {
+					if (values.size() <= off) {
+						values.resize(off + 1);
+					}
+					values[off].push_back(f[jj] / res.height);
+				}
+			}
+			for (auto& v : values) {
+				std::sort(v.begin(), v.end());
+				s.mean.push_back(static_cast<float>(v[v.size() / 2]));
+				s.spread.push_back(static_cast<float>(std::max(0.002, (v[v.size() * 84 / 100] - v[v.size() * 16 / 100]) / 2.0)));
+			}
+			s.Write("waveformtest_shape.txt", "test");
+			Setup setup(Settings(BaselinePos + "<Pileup shape=\"waveformtest_shape.txt\" />"));
+			int reflections = 0;
+			int found = 0;
+			for (unsigned seed = 1000; seed < 1200; ++seed) {
+				reflections += setup.Run(Piled(0.0, 0, true, seed)).GetTracePileup().after > 0;
+				found += setup.Run(Piled(0.3, 95, true, seed)).GetTracePileup().after > 0;
+			}
+			Check(reflections <= 2, "pileup : the reflection is part of the shape, found " + std::to_string(reflections));
+			Check(found >= 195, "pileup : second pulse found with the shape " + std::to_string(found));
+			CheckError(Settings(BaselinePos + "<Pileup shape=\"waveformtest_shape.txt\" rise=\"3\" />"), "comes from the shape file");
+			std::filesystem::remove("waveformtest_shape.txt");
+			CheckError(Settings(BaselinePos + "<Pileup shape=\"waveformtest_none.txt\" />"), "unable to open the pileup shape file");
+		}
+		{
+			// pairs of equal samples
+			auto trace = Piled(0.3, 80, false);
+			for (size_t ii = 0; ii + 1 < trace.size(); ii += 2) {
+				trace[ii + 1] = trace[ii];
+			}
+			Setup setup(Settings(BaselinePos + "<Pileup rise=\"1\" gap=\"1\" k=\"6\" step=\"2\" />"));
+			const auto& res = setup.Run(trace).GetTracePileup();
+			Check(res.after == 1 and std::abs(res.distance[0] - 40.0f) <= 4.0f, "pileup : step 2");
+		}
+		{
+			Setup mean(Settings(BaselinePos + plain));
+			Setup cma(Settings(BaselinePos + "<CMA halfWidth=\"10\" rejectThreshold=\"3.5\" />" + plain));
+			const auto a = mean.Run(Piled(0.3, 80, false)).GetTracePileup();
+			const auto b = cma.Run(Piled(0.3, 80, false)).GetTracePileup();
+			Check(a.after == b.after and a.distance == b.distance and a.ratio == b.ratio and a.height == b.height, "pileup : the mean baseline also with a CMA node");
+		}
+		Setup without(Settings(BaselinePos));
+		Check(not without.Run(Piled(0.3, 80, false)).GetTracePileup().Found(), "pileup : nothing without the node");
+		CheckError(Settings("<Pileup />"), "needs a Baseline node");
+	}
+
 	void ShortTraces() {
 		Setup setup(Settings(BaselinePos + "<QDC bounds=\"0,110\" /><FixedPSD begin=\"35\" middle=\"50\" end=\"90\" />") + Settings("<PostBaseline min=\"0\" max=\"10\" />", "Crate=\"[0]\" Module=\"[1]\" Channel=\"[1]\""));
 		setup.Run({});
@@ -311,6 +420,7 @@ int main() {
 	MovingBaseline();
 	PSDAndTiming();
 	LargeSums();
+	Pileup();
 	ShortTraces();
 	Histograms();
 	Errors();

@@ -17,6 +17,7 @@
 #include <cstdint>
 #endif
 
+#include "PileupFinder.hpp"
 #include "TraceHelper.hpp"
 
 /// @brief channel-map labels shared by every hit of a channel
@@ -438,6 +439,11 @@ public:
 	/// ln(likelihood of the trace PSD for a neutron / for a gamma), -999 when there is none
 	void SetTraceLLR(double);
 	double GetTraceLLR() const;
+	/// @brief other pulses in the trace (set by the Pileup node of the WaveformAnalyzer), Found() is false without that node
+	void SetTracePileup(const PileupResult&);
+	/// @brief +1 or -1, polarity of the pulse found by the Baseline node of the WaveformAnalyzer
+	int GetTracePolarity() const;
+	const PileupResult& GetTracePileup() const;
 
 private:
 	// this is info decoded from the data files
@@ -501,6 +507,7 @@ private:
 	double TraceDelayNS;
 	double TracePSDValue;
 	double TraceLLRValue;
+	PileupResult TracePileupValue;
 
 	// Trace Helper, should probably hide this from end user though
 	// and only expose what it can determine
