@@ -241,7 +241,7 @@ GenPileupTester -f scan.root --crate 0 --module 1 --channel 0 --ns 2 -o out.root
 ```
 - A difference filter (mean of `rise` samples minus the mean of `rise` samples `gap` samples earlier) is compared with `k` (5) times its noise. The noise is the electronic one plus photon statistics, so the ripple of single photons in the tail of large pulses is not a pulse.
 - The highest pulse that starts in [`min`, `max`) is the main pulse. After it the learned shape, scaled to the main pulse, is subtracted and the threshold is raised where the pulses differ from each other (neutrons and gammas, for example). The shape file has all settings, only `k` can be changed in the node.
-- The baseline is the mean of the `Baseline` node, also with a `CMA` node, so use the `Baseline` node the tool prints. Saturated hits are not searched.
+- The baseline is the mean of the `Baseline` node, also with a `CMA` node, so use the `Baseline` node the tool prints, or give its `max` to the tool with `--baseline`. The noise of the filter does not depend on the baseline (it cancels in the difference), it is measured over all samples before `min`, so a short `Baseline` is fine. Saturated hits are not searched.
 - Hits are only flagged. Processors get the result with `PhysicsData::GetTracePileup()`: the number of pulses after (`after`, -1 without a main pulse) and before (`before`) the main one, and for the first four after it the distance in samples and the height relative to the main pulse. The `DeutLS` tree has `tpileup` (all other pulses, -1 without a main pulse) and `tpileupdist` (distance of the first one after it):
 ```
 DeutLS->Draw("arr.psd:arr.energy", "arr.det==0 && arr.tpileup==0", "colz")

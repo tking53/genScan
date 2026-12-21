@@ -84,13 +84,13 @@ int main(int argc, char* argv[]) {
 		("outputfile,o", boost::program_options::value<std::string>(&outputfile)->default_value("PileupTester.root"), "root file for the plots")
 		("shape,w", boost::program_options::value<std::string>(&shapefile), "write the learned shape to this file, for the shape attribute of the Pileup node")
 		("test-shape", boost::program_options::value<std::string>(&testfile), "use the shape and settings of this file unchanged, to see if they hold for another run")
-		("baseline", boost::program_options::value<int>(&baseline)->default_value(0), "samples at the start of the trace for the baseline, as max of the Baseline node (0 -> up to just before the pulse)")
+		("baseline", boost::program_options::value<int>(&baseline)->default_value(0), "samples at the start of the trace whose mean is subtracted, as max of the Baseline node (0 -> up to just before the pulse)")
 		("polarity", boost::program_options::value<std::string>(&polarityname)->default_value("auto"), "of the pulses, auto, positive or negative")
 		("step", boost::program_options::value<int>(&step)->default_value(0), "use every step-th sample (0 -> 2 when all samples come in equal pairs, otherwise 1)")
 		("rise", boost::program_options::value<int>(&rise)->default_value(2), "samples in each of the two means of the filter")
 		("gap", boost::program_options::value<int>(&gap)->default_value(2), "samples between the two means")
 		("k", boost::program_options::value<double>(&k)->default_value(5.0), "threshold in units of the noise")
-		("min", boost::program_options::value<int>(&mainmin)->default_value(-1), "the main pulse starts from this sample on (-1 -> the end of the baseline)")
+		("min", boost::program_options::value<int>(&mainmin)->default_value(-1), "the main pulse starts from this sample on, the noise is measured before it (-1 -> just before the pulse, at least the baseline)")
 		("max", boost::program_options::value<int>(&mainmax)->default_value(-1), "the main pulse starts before this sample (-1 -> automatic)")
 		("ns", boost::program_options::value<double>(&ns)->default_value(0.0), "ns per sample, to compare the hits with other pulses with the count rate (0 -> no comparison)")
 		("max-events", boost::program_options::value<size_t>(&maxevents)->default_value(20000), "clean pulses for the shape and the made-up pileup, evenly spread over the run")
@@ -229,14 +229,15 @@ int main(int argc, char* argv[]) {
 			starts.push_back(static_cast<double>(ii));
 			peaks.push_back(static_cast<double>(ipeak));
 		}
+		// below the typical start of the pulse, a few traces with an early pulse don't move it
+		const double typical = Quantile(starts, 0.5);
+		const double margin = std::min(0.5 * typical, std::max(4.0 * step, 3.0 * (typical - Quantile(starts, 0.25))));
+		const int quiet = std::max(2 * step, static_cast<int>(std::floor((typical - margin) / step)) * step);
 		if (baseline == 0) {
-			// below the typical start of the pulse, a few traces with an early pulse don't move it
-			const double typical = Quantile(starts, 0.5);
-			const double margin = std::min(0.5 * typical, std::max(4.0 * step, 3.0 * (typical - Quantile(starts, 0.25))));
-			baseline = std::max(2 * step, static_cast<int>(std::floor((typical - margin) / step)) * step);
+			baseline = quiet;
 		}
 		if (mainmin < 0) {
-			mainmin = baseline;
+			mainmin = std::max(baseline, quiet);
 		}
 		if (mainmax < 0) {
 			mainmax = static_cast<int>(std::min(static_cast<double>(length), Quantile(peaks, 0.99) + 4.0 * step));
@@ -244,8 +245,8 @@ int main(int argc, char* argv[]) {
 		if (mainmax <= mainmin or static_cast<size_t>(baseline) >= length) {
 			throw std::runtime_error(fmt::format("the window of the main pulse [{}, {}) or the baseline {} does not fit, set --baseline, --min and --max", mainmin, mainmax, baseline));
 		}
-		spdlog::info("{} hits, {} samples per trace, polarity {}, step {}, pulse starts at {:.0f} (98% between {:.0f} and {:.0f}), baseline [0, {}), main pulse starts in [{}, {})",
-			     nhits, length, polarity > 0 ? "positive" : "negative", step, Quantile(starts, 0.5), Quantile(starts, 0.01), Quantile(starts, 0.99), baseline, mainmin, mainmax);
+		spdlog::info("{} hits, {} samples per trace, polarity {}, step {}, pulse starts at {:.0f} (98% between {:.0f} and {:.0f}), baseline [0, {}), noise [0, {}), main pulse starts in [{}, {})",
+			     nhits, length, polarity > 0 ? "positive" : "negative", step, Quantile(starts, 0.5), Quantile(starts, 0.01), Quantile(starts, 0.99), baseline, mainmin, mainmin, mainmax);
 
 		// the same baseline as the Baseline node with min 0 and max baseline
 		auto subtract = [&](const std::vector<unsigned int>& t, std::vector<float>& x, double& sigma) {
@@ -285,23 +286,25 @@ int main(int argc, char* argv[]) {
 		const size_t used = length / settings.step;
 
 		if (not havefile) {
-			// noise of the filter in the baseline, from the traces themselves
+			// noise of the filter before the main pulse, from the traces themselves. The filter is a difference of two means, the
+			// baseline cancels, so all samples before the main pulse are used and not only the ones of the baseline.
 			std::vector<double> filtervals;
 			PileupShape plain = settings;
 			plain.lo = 0;
 			plain.hi = length;
 			PileupFinder all(plain);
 			const size_t first = settings.rise + settings.gap;
-			const size_t endbase = static_cast<size_t>(baseline) / settings.step;
+			const size_t endnoise = static_cast<size_t>(mainmin) / settings.step;
 			for (const auto& t : sample) {
 				subtract(t, x, sigma);
 				all.Run(x, sigma);
-				for (size_t jj = first; jj < endbase; ++jj) {
+				// every filter value used ends before the main pulse can start
+				for (size_t jj = first; jj + settings.rise <= endnoise; ++jj) {
 					filtervals.push_back(all.GetFilter()[jj] + 0.0);
 				}
 			}
 			if (filtervals.size() < 100) {
-				throw std::runtime_error("the baseline is too short for the filter, use a longer --baseline or smaller --rise and --gap");
+				throw std::runtime_error("too few samples before the main pulse for the noise of the filter, use a larger --min or smaller --rise and --gap");
 			}
 			settings.noise = RobustSigma(filtervals, Median(filtervals));
 
