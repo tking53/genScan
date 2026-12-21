@@ -86,7 +86,8 @@ DeuteratedLiquidScintillatorProcessor::~DeuteratedLiquidScintillatorProcessor() 
 		hismanager->Fill("DLS_5000_" + std::to_string(detpos), energy, llr);
 		hismanager->Fill("DLS_6000_" + std::to_string(detpos), psd, llr);
 		hismanager->Fill("DLS_7000_" + std::to_string(detpos), rawenergy/tmax, llr);
-		this->data.push_back({psd, energy, evt->GetTimeStamp(), tmax, evt->GetSaturation(), evt->GetPileup(), evt->GetSubType(), evt->GetGroup(), evt->GetTags(), detpos, llr});
+		const auto& pileup = evt->GetTracePileup();
+		this->data.push_back({psd, energy, evt->GetTimeStamp(), tmax, evt->GetSaturation(), evt->GetPileup(), evt->GetSubType(), evt->GetGroup(), evt->GetTags(), detpos, llr, pileup.Total(), pileup.after > 0 ? pileup.distance[0] : -1.0f});
 	}
 
 	Processor::EndProcess();
