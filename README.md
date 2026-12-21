@@ -246,7 +246,7 @@ GenPileupTester -f scan.root --crate 0 --module 1 --channel 0 --ns 2 -o out.root
 ```
 DeutLS->Draw("arr.psd:arr.energy", "arr.det==0 && arr.tpileup==0", "colz")
 ```
-- `GenPileupTester` prints how many hits have other pulses, how many random pulses the count rate predicts (with `--ns`, the ns per sample), the false alarms on clean pulses, and how often made-up pileup (two clean pulses added at a known distance and size) is found. `out.root` has the shape, the distances, the efficiency map and examples of flagged traces. Use `--test-shape` to check a shape on another run.
+- `GenPileupTester` prints how many hits have other pulses, how many random pulses the count rate predicts (with `--ns`, the ns per sample), the false alarms on clean pulses, and how often made-up pileup (two clean pulses added at a known distance and size) is found. `out.root` has the shape, the distances, the efficiency map and examples of flagged traces. Use `--test-shape` to check a shape on another run. `root -l 'scripts/drawflagged.cxx("out.root")'` draws the examples in a grid, the trace above the filter and its threshold.
 - Pulses at the same distance in many hits are not random pileup. In the DLS of run 150 most of them are 112-160 samples after the main pulse, likely afterpulses of the photomultiplier, outside of the `TracePSD` gate. Cut them with `tpileupdist` if needed.
 - Without `shape` the filter is compared with the threshold after the main pulse as well, reflections and undershoots are then found as pulses. `noise` (of the filter, ADC) should be given then, otherwise it comes from the baseline of each trace and a pulse in the baseline hides itself.
 
