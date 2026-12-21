@@ -6,6 +6,8 @@
 #include "RootDevStruct.hpp"
 #include <TTree.h>
 
+#include <algorithm>
+
 RootDevProcessor::RootDevProcessor(const std::string& log)
 	: Processor(log, "RootDevProcessor", {"RD"}) {
 }
@@ -41,6 +43,17 @@ RootDevProcessor::RootDevProcessor(const std::string& log)
 			this->CurrData.qdcSums = evt->GetQDCSums();
 			this->CurrData.qdclength = this->CurrData.qdcSums.size();
 			this->CurrData.tmax = std::abs(evt->GetPSDBoundedTraceMaxInfo().second - evt->GetTracePreTriggerBaseline().first);
+
+			const auto& pileup = evt->GetTracePileup();
+			const size_t nstored = static_cast<size_t>(std::clamp(pileup.after, 0, static_cast<int>(PileupResult::MaxStored)));
+			this->CurrData.tpileup = pileup.Total();
+			this->CurrData.tpileupdist = nstored > 0 ? pileup.distance[0] : -1.0f;
+			this->CurrData.tpileupafter = pileup.after;
+			this->CurrData.tpileupbefore = pileup.before;
+			this->CurrData.tpileupcross = pileup.crossing;
+			this->CurrData.tpileupheight = pileup.height;
+			this->CurrData.tpileupdists.assign(pileup.distance.begin(), pileup.distance.begin() + nstored);
+			this->CurrData.tpileupratios.assign(pileup.ratio.begin(), pileup.ratio.begin() + nstored);
 
 			this->DataVec.push_back(this->CurrData);
 		}
