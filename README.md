@@ -154,6 +154,7 @@ Everything that is done with the traces is in the `WaveformAnalyzer`. Each node 
 | `FixedPSD` | head and tail at fixed samples | `begin`, `middle`, `end` | `WAVE_1030-1035` |
 | `TracePSD` | PSD relative to the pulse, neutron likelihood, see [below](#pulse-shape-discrimination) | `min`, `max`, `begin`, `tail`, `end` or `weights` [`baseline`, `polarity`, `step`, `threshold`] | `PSD_1000-1003` |
 | `Timing` | replaces the timestamp with the time of a digital CFD, needs the `TraceDelay` in the Map | `min`, `max` [`fraction`, `average`, `offset`, `threshold`, `baseline`, `polarity`] | `TIME_1000-1003` |
+| `Pileup` | other pulses in the trace, see [below](#pileup-in-the-trace) | [`shape`, `k`] or [`rise`, `gap`, `step`, `min`, `max`, `noise`, `photon`, `k`] | `PILE_1000-1003` |
 | `Fit` | fits the trace with the `FitParam` nodes inside, very slow | `name`, `min`, `max` [`max_save`] | |
 
 - All positions are in trace samples. The order of the nodes doesn't matter.
@@ -226,6 +227,28 @@ DeutLS->Draw("arr.energy", "(arr.det==0 && arr.llr>-999) / (1 + exp(-arr.llr) / 
 - `llr` is -999 without a PSD, more than 5 sigma away from both bands, with a gate instead of a weight file, and for pulses that are too small. The tool prints which energy ranges are used and why others are not. The limit is on the integral of the pulse, so it is not sharp in energy.
 - With `--gamma` the table also has the part of the source gammas that look like neutrons, next to what the bands predict. The neutron band always comes from the fit, only time of flight can test it.
 - Weight files with bands can't be read by older versions of GenScanor. Files without bands still work, they give no `llr`.
+
+### Pileup in the trace
+A second pulse in the trace changes the PSD and the energy, but the digitizers only flag a part of them. The `Pileup` node of the [WaveformAnalyzer](#traces) looks for other pulses before and after the main pulse. Every pulse has its own reflections, undershoots and slow light, so these are learned first from clean pulses of the channel with `GenPileupTester` (same tree as for `GenPSDOptimizer`):
+```bash
+GenPileupTester -f scan.root --crate 0 --module 1 --channel 0 --ns 2 -o out.root -w pileup_ch0.txt
+```
+```xml
+<settings Crate="[0]" Module="[1]" Channel="[0]">
+	<Baseline min="0" max="40" polarity="negative" />
+	<Pileup shape="pileup_ch0.txt" />
+</settings>
+```
+- A difference filter (mean of `rise` samples minus the mean of `rise` samples `gap` samples earlier) is compared with `k` (5) times its noise. The noise is the electronic one plus photon statistics, so the ripple of single photons in the tail of large pulses is not a pulse.
+- The highest pulse that starts in [`min`, `max`) is the main pulse. After it the learned shape, scaled to the main pulse, is subtracted and the threshold is raised where the pulses differ from each other (neutrons and gammas, for example). The shape file has all settings, only `k` can be changed in the node.
+- The baseline is the mean of the `Baseline` node, also with a `CMA` node, so use the `Baseline` node the tool prints. Saturated hits are not searched.
+- Hits are only flagged. Processors get the result with `PhysicsData::GetTracePileup()`: the number of pulses after (`after`, -1 without a main pulse) and before (`before`) the main one, and for the first four after it the distance in samples and the height relative to the main pulse. The `DeutLS` tree has `tpileup` (all other pulses, -1 without a main pulse) and `tpileupdist` (distance of the first one after it):
+```
+DeutLS->Draw("arr.psd:arr.energy", "arr.det==0 && arr.tpileup==0", "colz")
+```
+- `GenPileupTester` prints how many hits have other pulses, how many random pulses the count rate predicts (with `--ns`, the ns per sample), the false alarms on clean pulses, and how often made-up pileup (two clean pulses added at a known distance and size) is found. `out.root` has the shape, the distances, the efficiency map and examples of flagged traces. Use `--test-shape` to check a shape on another run.
+- Pulses at the same distance in many hits are not random pileup. In the DLS of run 150 most of them are 112-160 samples after the main pulse, likely afterpulses of the photomultiplier, outside of the `TracePSD` gate. Cut them with `tpileupdist` if needed.
+- Without `shape` the filter is compared with the threshold after the main pulse as well, reflections and undershoots are then found as pulses. `noise` (of the filter, ADC) should be given then, otherwise it comes from the baseline of each trace and a pulse in the baseline hides itself.
 
 ### Deuterated liquid scintillator tree
 The `DeutLS` tree has every hit of an event in `arr`. `arr.det` is the detector number, the `group` in the xml Map and the same number as in `DLS_3000_x`:

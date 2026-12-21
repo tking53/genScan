@@ -46,6 +46,10 @@ add_executable(GenPSDOptimizer src/psdoptimizermain.cpp)
 target_link_libraries(GenPSDOptimizer PRIVATE Eigen3::Eigen RootDevStruct GenScanProcessors GenScanUtility ${ROOT_LIBRARIES})
 list(APPEND EXE_LIST GenPSDOptimizer)
 
+add_executable(GenPileupTester src/pileuptestermain.cpp)
+target_link_libraries(GenPileupTester PRIVATE RootDevStruct GenScanProcessors GenScanUtility ${ROOT_LIBRARIES})
+list(APPEND EXE_LIST GenPileupTester)
+
 # PeakLocator.hpp is header only and ROOT independent, so the test only needs its include path
 add_executable(GenPeakLocatorTest test/peaklocator_test.cpp)
 target_include_directories(GenPeakLocatorTest PRIVATE ${CMAKE_SOURCE_DIR}/fitters/include)
