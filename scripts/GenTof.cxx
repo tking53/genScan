@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <iostream>
 #include <stdexcept>
 #include <string>
@@ -305,6 +306,43 @@ void GenTof(const std::string& config,const std::string& inputfile,const std::st
 	auto tdiff_low = doc["tdiff"]["low"].as<double>();
 	auto detector = doc["detector"].as<int>(0); // group of the scintillator in the xml Map
 
+	// random background : hits of each selection in a window of folded tdiff without beam neutrons (after the flash
+	// tail, before the fastest neutrons), spread flat over the neutron window. Optional
+	const bool use_background = static_cast<bool>(doc["background"]);
+	double bg_low = 0.0;
+	double bg_high = 0.0;
+	bool bg_analytical = false;
+	bool bg_monte_carlo = false;
+	int bg_samples = 20;
+	if (use_background) {
+		const auto background = doc["background"];
+		if (not background["low"] or not background["high"] or not background["methods"]) {
+			throw std::runtime_error("background in " + config + " needs low, high and methods");
+		}
+		bg_low = background["low"].as<double>();
+		bg_high = background["high"].as<double>();
+		if (bg_low >= bg_high) {
+			throw std::runtime_error("background in " + config + " needs low < high");
+		}
+		if (bg_low < tdiff_high and bg_high > tdiff_low) {
+			throw std::runtime_error("background window in " + config + " overlaps the neutron tdiff window");
+		}
+		for (const auto& method : background["methods"]) {
+			const auto name = method.as<std::string>();
+			if (name == "analytical") {
+				bg_analytical = true;
+			} else if (name == "monte_carlo") {
+				bg_monte_carlo = true;
+			} else {
+				throw std::runtime_error("unknown background method " + name + " in " + config + ", use analytical and/or monte_carlo");
+			}
+		}
+		bg_samples = background["samples"].as<int>(20);
+		if (bg_samples < 1) {
+			throw std::runtime_error("background samples in " + config + " must be at least 1");
+		}
+	}
+
 	// energy axis : uniform with bins, or with resolution bins as wide as the energy resolution of the time of flight
 	const auto energy_axis = doc["axis"]["energy"];
 	const bool energy_by_resolution = static_cast<bool>(energy_axis["resolution"]);
@@ -425,6 +463,7 @@ void GenTof(const std::string& config,const std::string& inputfile,const std::st
 	std::uniform_real_distribution<float> uniform_h(-delta_dist,delta_dist);
 	std::uniform_real_distribution<float> uniform_r(0,1); // r^2 / radius^2, uniform over the cross section
 	std::uniform_real_distribution<float> uniform_t(0,2.0*TMath::Pi());
+	std::uniform_real_distribution<double> uniform_window(tdiff_low, tdiff_high); // monte_carlo background times
 
 	std::map<std::string,h1_info> h1_singles_map {
 		{"tdiff",{HisHelper<ROOT::RDF::TH1DModel>("tdiff","tdiff Neutron - #gamma; Time Difference (ns)",3000,-1500,1500),"tdiff"}},
@@ -512,6 +551,19 @@ void GenTof(const std::string& config,const std::string& inputfile,const std::st
 		return light >= llr_light and llr < llr_high and llr > llr_low and in_time(tdiff_folded);
 	};
 
+	// the same selections in the background window
+	auto in_background = [&](const double& tdiff_folded) {
+		return tdiff_folded < bg_high and tdiff_folded > bg_low;
+	};
+
+	auto psd_background = [&](const double& light, const double& psd, const double& tdiff_folded) {
+		return light >= psd_light and psd < psd_high and psd > psd_low and in_background(tdiff_folded);
+	};
+
+	auto llr_background = [&](const double& light, const double& llr, const double& tdiff_folded) {
+		return light >= llr_light and llr < llr_high and llr > llr_low and in_background(tdiff_folded);
+	};
+
 	auto tdiff = [&](const RVecDLS& dls, const ROOT::RVecD& beam_times) {
 		return get_hit(dls).ts - beam_times[0];
 	};
@@ -579,6 +631,99 @@ void GenTof(const std::string& config,const std::string& inputfile,const std::st
 		return (gamma - 1.0) * mass;
 	};
 
+	// monte_carlo background : every background hit gets bg_samples random folded tdiffs in the neutron window and goes
+	// through the same chain as the neutrons, weighted so the sum is the expected background in the neutron window
+	const double mc_weight = use_background ? (tdiff_high - tdiff_low) / ((bg_high - bg_low) * bg_samples) : 0.0;
+	auto mc_tdiff_folded = [&]() {
+		ROOT::RVecD times(bg_samples);
+		for (auto& time : times) {
+			time = uniform_window(gen);
+		}
+		return times;
+	};
+	auto mc_tof = [&](const ROOT::RVecD& times) {
+		return times - offset;
+	};
+	auto mc_distance = [&](const ROOT::RVecD& times) {
+		ROOT::RVecD distances(times.size());
+		for (auto& value : distances) {
+			value = distance();
+		}
+		return distances;
+	};
+	auto mc_beta = [&](const ROOT::RVecD& tofs, const ROOT::RVecD& distances) {
+		ROOT::RVecD values(tofs.size());
+		for (size_t ii = 0; ii < tofs.size(); ++ii) {
+			values[ii] = beta(tofs[ii], distances[ii]);
+		}
+		return values;
+	};
+	auto mc_gamma = [&](const ROOT::RVecD& betas) {
+		ROOT::RVecD values(betas.size());
+		for (size_t ii = 0; ii < betas.size(); ++ii) {
+			values[ii] = gamma(betas[ii]);
+		}
+		return values;
+	};
+	auto mc_nerg_classical = [&](const ROOT::RVecD& tofs, const ROOT::RVecD& distances) {
+		ROOT::RVecD values(tofs.size());
+		for (size_t ii = 0; ii < tofs.size(); ++ii) {
+			values[ii] = nerg_classical(tofs[ii], distances[ii]);
+		}
+		return values;
+	};
+	auto mc_nerg_relativistic = [&](const ROOT::RVecD& gammas) {
+		ROOT::RVecD values(gammas.size());
+		for (size_t ii = 0; ii < gammas.size(); ++ii) {
+			values[ii] = nerg_relativistic(gammas[ii]);
+		}
+		return values;
+	};
+	auto mc_light = [&](const double& light) {
+		return ROOT::RVecD(bg_samples, light);
+	};
+	auto mc_weights = [&]() {
+		return ROOT::RVecD(bg_samples, mc_weight);
+	};
+	auto add_monte_carlo_columns = [&](ROOT::RDF::RNode node) -> ROOT::RDF::RNode {
+		return node.Define("mc_tdiff_folded",mc_tdiff_folded,{})
+			   .Define("mc_tof",mc_tof,{"mc_tdiff_folded"})
+			   .Define("mc_distance",mc_distance,{"mc_tdiff_folded"})
+			   .Define("mc_beta",mc_beta,{"mc_tof","mc_distance"})
+			   .Define("mc_gamma",mc_gamma,{"mc_beta"})
+			   .Define("mc_nerg_classical",mc_nerg_classical,{"mc_tof","mc_distance"})
+			   .Define("mc_nerg_relativistic",mc_nerg_relativistic,{"mc_gamma"})
+			   .Define("mc_light",mc_light,{"light"})
+			   .Define("mc_weight",mc_weights,{});
+	};
+
+	// analytical background : time of flight of a neutron with this beta, gamma or energy over the mean flight path.
+	// 0 or below (and the underflow) : never arrives
+	auto tof_of = [&](const std::string& column, const double& value) {
+		double speed = 0.0; // beta
+		if (column == "beta") {
+			speed = value;
+		} else if (column == "gamma") {
+			speed = value > 1.0 ? std::sqrt(1.0 - 1.0 / (value * value)) : 0.0;
+		} else if (column == "nerg_classical") {
+			speed = value > 0.0 ? std::sqrt(2.0 * value / mass) : 0.0;
+		} else if (column == "nerg_relativistic") {
+			const double gamma_value = 1.0 + value / mass;
+			speed = value > 0.0 ? std::sqrt(1.0 - 1.0 / (gamma_value * gamma_value)) : 0.0;
+		} else {
+			throw std::runtime_error("no time of flight for the column " + column);
+		}
+		return speed > 0.0 ? mean_path / (c * speed) : std::numeric_limits<double>::infinity();
+	};
+	// time of flight in the neutron window that falls in the bin [low, high) of column
+	auto tof_in_window = [&](const std::string& column, const double& low, const double& high) {
+		const double tof_a = tof_of(column, low);
+		const double tof_b = tof_of(column, high);
+		const double first = std::max(std::min(tof_a, tof_b), tdiff_low - offset);
+		const double last = std::min(std::max(tof_a, tof_b), tdiff_high - offset);
+		return std::max(0.0, last - first);
+	};
+
 	auto df = ROOT::RDataFrame(*DeutLS); 
 	auto df_hits = df.Define("num_hits",num_hits,{"arr"}); // Number of hits in the chosen detector
 	auto total_hits = df_hits.Sum<int>("num_hits");
@@ -600,10 +745,15 @@ void GenTof(const std::string& config,const std::string& inputfile,const std::st
 	};
 
 	// the neutron plots of each selection get its name as suffix : response_relativistic_psd, response_relativistic_llr, ...
-	std::vector<std::pair<std::string, ROOT::RDF::RNode>> selections;
-	selections.emplace_back("psd", add_neutron_columns(df_filter.Filter(psd_neutrons,{"light","psd","tdiff_folded"})));
+	struct Selection {
+		std::string name;
+		ROOT::RDF::RNode neutrons;
+		ROOT::RDF::RNode background; // the same cuts in the background window
+	};
+	std::vector<Selection> selections;
+	selections.push_back({"psd", add_neutron_columns(df_filter.Filter(psd_neutrons,{"light","psd","tdiff_folded"})), df_filter.Filter(psd_background,{"light","psd","tdiff_folded"})});
 	if (use_llr) {
-		selections.emplace_back("llr", add_neutron_columns(df_filter.Filter(llr_neutrons,{"light","llr","tdiff_folded"})));
+		selections.push_back({"llr", add_neutron_columns(df_filter.Filter(llr_neutrons,{"light","llr","tdiff_folded"})), df_filter.Filter(llr_background,{"light","llr","tdiff_folded"})});
 	}
 
 	ROOT::RDF::Experimental::AddProgressBar(df);
@@ -643,24 +793,63 @@ void GenTof(const std::string& config,const std::string& inputfile,const std::st
 		axis.push_back(2);
 	}
 
-	// plots for each neutron selection
+	// plots for each neutron selection, with the background ones
+	struct NeutronPlot {
+		size_t selection;
+		std::string name; // raw plot
+		std::string column; // column of the time of flight axis : x of 1D, y of 2D
+		size_t raw; // index in plots
+		size_t monte_carlo; // index in plots of the monte_carlo background
+	};
+	std::vector<NeutronPlot> neutron_plots;
 	std::vector<ROOT::RDF::RResultPtr<ULong64_t>> neutron_counts;
-	for (auto& [name, node] : selections) {
+	std::vector<ROOT::RDF::RResultPtr<TH1D>> bg_light;
+	for (size_t isel = 0; isel < selections.size(); ++isel) {
+		auto& selection = selections[isel];
+		const std::string& name = selection.name;
+		ROOT::RDF::RNode node = selection.neutrons;
+		ROOT::RDF::RNode mc_node = (use_background and bg_monte_carlo) ? add_monte_carlo_columns(selection.background) : selection.background;
 		for (auto& kv : h1_neutrons_map) {
 			auto model = get_model(kv.second);
 			model.fName = model.fName + "_" + name.c_str();
 			model.fTitle = TString(name.c_str()) + " : " + model.fTitle;
+			NeutronPlot plot{isel, model.fName.Data(), get_xvalue(kv.second), plots.size(), 0};
 			plots.push_back(node.Histo1D(model, get_xvalue(kv.second)));
 			axis.push_back(1);
+			if (use_background and bg_monte_carlo) {
+				model.fName = model.fName + "_bg_monte_carlo";
+				model.fTitle = model.fTitle + " (background, monte carlo)";
+				plot.monte_carlo = plots.size();
+				plots.push_back(mc_node.Histo1D(model, "mc_" + get_xvalue(kv.second), "mc_weight"));
+				axis.push_back(1);
+			}
+			neutron_plots.push_back(plot);
 		}
 		for (auto& kv : h2_neutrons_map) {
 			auto model = get_model(kv.second);
 			model.fName = model.fName + "_" + name.c_str();
 			model.fTitle = TString(name.c_str()) + " : " + model.fTitle;
+			NeutronPlot plot{isel, model.fName.Data(), get_yvalue(kv.second), plots.size(), 0};
 			plots.push_back(node.Histo2D(model, get_xvalue(kv.second), get_yvalue(kv.second)));
 			axis.push_back(2);
+			if (use_background and bg_monte_carlo) {
+				model.fName = model.fName + "_bg_monte_carlo";
+				model.fTitle = model.fTitle + " (background, monte carlo)";
+				plot.monte_carlo = plots.size();
+				plots.push_back(mc_node.Histo2D(model, "mc_" + get_xvalue(kv.second), "mc_" + get_yvalue(kv.second), "mc_weight"));
+				axis.push_back(2);
+			}
+			neutron_plots.push_back(plot);
 		}
 		neutron_counts.push_back(node.Count());
+		if (use_background) {
+			// light of the background hits, binned as the response
+			const std::string bg_name = "bg_light_" + name;
+			const std::string bg_title = name + " : light in the background window " + std::to_string(bg_low) + " - " + std::to_string(bg_high) + " ns; Light (keVee)";
+			bg_light.push_back(selection.background.Histo1D({bg_name.c_str(), bg_title.c_str(), lbins, lmin, lmax}, "light"));
+			plots.push_back(bg_light.back());
+			axis.push_back(1);
+		}
 	}
 
 	// beam period from all events, not only the single ones
@@ -675,7 +864,65 @@ void GenTof(const std::string& config,const std::string& inputfile,const std::st
 	results.push_back(total_hits);
 	ROOT::RDF::RunGraphs(results);
 	for (size_t ii = 0; ii < selections.size(); ++ii) {
-		std::cout << "neutrons by " << selections[ii].first << " : " << *neutron_counts[ii] << std::endl;
+		std::cout << "neutrons by " << selections[ii].name << " : " << *neutron_counts[ii] << std::endl;
+		if (use_background) {
+			const double hits = bg_light[ii]->Integral(0, bg_light[ii]->GetNbinsX() + 1);
+			const double rate = hits / (bg_high - bg_low);
+			const double expected = rate * (tdiff_high - tdiff_low);
+			std::cout << "    background : " << hits << " hits in " << bg_low << " - " << bg_high << " ns, " << rate << " per ns, " << expected << " expected in the neutron window (" << 100.0 * expected / std::max<double>(1.0, *neutron_counts[ii]) << " % of the neutrons)" << std::endl;
+		}
+	}
+
+	// background and subtracted plots : name_bg_method and name_sub_method (raw - background)
+	std::vector<TH1*> background_plots;
+	for (const auto& plot : neutron_plots) {
+		TH1* raw = axis[plot.raw] == 1 ? static_cast<TH1*>(plots[plot.raw].GetPtr<TH1D>()) : static_cast<TH1*>(plots[plot.raw].GetPtr<TH2D>());
+		if (raw->GetSumw2N() == 0) {
+			raw->Sumw2();
+		}
+		auto subtract = [&](TH1* background, const std::string& method) {
+			auto sub = static_cast<TH1*>(raw->Clone((plot.name + "_sub_" + method).c_str()));
+			sub->SetDirectory(0);
+			sub->SetTitle((std::string(raw->GetTitle()) + " (background subtracted, " + method + ")").c_str());
+			sub->Add(background, -1.0);
+			background_plots.push_back(sub);
+		};
+		if (bg_analytical) {
+			auto background = static_cast<TH1*>(raw->Clone((plot.name + "_bg_analytical").c_str()));
+			background->SetDirectory(0);
+			background->Reset();
+			background->SetTitle((std::string(raw->GetTitle()) + " (background, analytical)").c_str());
+			TH1D* light_hits = bg_light[plot.selection].GetPtr();
+			const bool two_d = axis[plot.raw] == 2;
+			TAxis* time_axis = two_d ? background->GetYaxis() : background->GetXaxis();
+			const int nbins = time_axis->GetNbins();
+			for (int jj = 0; jj <= nbins + 1; ++jj) {
+				const double low = jj == 0 ? -std::numeric_limits<double>::infinity() : time_axis->GetBinLowEdge(jj);
+				const double high = jj == nbins + 1 ? std::numeric_limits<double>::infinity() : time_axis->GetBinUpEdge(jj);
+				const double scale = tof_in_window(plot.column, low, high) / (bg_high - bg_low);
+				if (scale <= 0.0) {
+					continue;
+				}
+				if (two_d) {
+					for (int ii = 0; ii <= light_hits->GetNbinsX() + 1; ++ii) {
+						const double hits = light_hits->GetBinContent(ii);
+						background->SetBinContent(ii, jj, hits * scale);
+						background->SetBinError(ii, jj, std::sqrt(hits) * scale);
+					}
+				} else {
+					const double hits = light_hits->Integral(0, light_hits->GetNbinsX() + 1);
+					background->SetBinContent(jj, hits * scale);
+					background->SetBinError(jj, std::sqrt(hits) * scale);
+				}
+			}
+			background->ResetStats();
+			background_plots.push_back(background);
+			subtract(background, "analytical");
+		}
+		if (bg_monte_carlo) {
+			TH1* background = axis[plot.monte_carlo] == 1 ? static_cast<TH1*>(plots[plot.monte_carlo].GetPtr<TH1D>()) : static_cast<TH1*>(plots[plot.monte_carlo].GetPtr<TH2D>());
+			subtract(background, "monte_carlo");
+		}
 	}
 	if (*total_hits == 0) {
 		std::cerr << "No hits of detector " << detector << " in the DeutLS tree. Check detector in the config, files from older scans have no detector number and need a new scan" << std::endl;
@@ -688,31 +935,25 @@ void GenTof(const std::string& config,const std::string& inputfile,const std::st
 	auto ofile = new TFile(outputfile.c_str(), "RECREATE");
 	std::cout << "Writing spectra" << std::endl;
 
+	auto write_plot = [](TH1* plot) {
+		plot->SetDirectory(0);
+		plot->GetXaxis()->SetTitleSize(0.04);
+		plot->GetXaxis()->SetLabelSize(0.04);
+		plot->GetYaxis()->SetTitleSize(0.04);
+		plot->GetYaxis()->SetLabelSize(0.04);
+		plot->GetXaxis()->CenterTitle();
+		plot->GetYaxis()->CenterTitle();
+		plot->Write(0, 2, 0);
+	};
 	for (size_t ii = 0; ii < plots.size(); ++ii) {
 		if (axis[ii] == 1) {
-			auto plot = plots[ii].GetPtr<TH1D>();
-			plot->SetDirectory(0);
-			plot->GetXaxis()->SetTitleSize(0.04);
-			plot->GetXaxis()->SetLabelSize(0.04);
-			plot->GetYaxis()->SetTitleSize(0.04);
-			plot->GetYaxis()->SetLabelSize(0.04);
-			plot->GetXaxis()->CenterTitle();
-			plot->GetYaxis()->CenterTitle();
-			plot->Write(0, 2, 0);
+			write_plot(plots[ii].GetPtr<TH1D>());
 		} else if (axis[ii] == 2) {
-			auto plot = plots[ii].GetPtr<TH2D>();
-			plot->SetDirectory(0);
-			plot->GetXaxis()->SetTitleSize(0.04);
-			plot->GetXaxis()->SetLabelSize(0.04);
-			plot->GetYaxis()->SetTitleSize(0.04);
-			plot->GetYaxis()->SetLabelSize(0.04);
-			plot->GetXaxis()->CenterTitle();
-			plot->GetYaxis()->CenterTitle();
-			plot->Write(0, 2, 0);
-
-		} else {
+			write_plot(plots[ii].GetPtr<TH2D>());
 		}
-
+	}
+	for (auto plot : background_plots) {
+		write_plot(plot);
 	}
 	ofile->Close();
 
