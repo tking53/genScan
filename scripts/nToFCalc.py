@@ -177,6 +177,10 @@ def neutron_energy(tof_ns, d, l, r, dt_ns):
 
     energy_error_geometry = dE_dd * distance_error
 
+    # Gamma flight time over the same distance, independent of the TOF.
+    gamma_tof = d / C * 1e9
+    gamma_tof_error = distance_error / C * 1e9
+
     # Timing uncertainty.
     energy_error_timing = dE_dt * dt
 
@@ -205,6 +209,8 @@ def neutron_energy(tof_ns, d, l, r, dt_ns):
         "total_distance_error": distance_error,
         "beta": beta,
         "gamma": gamma,
+        "gamma_tof": gamma_tof,
+        "gamma_tof_error": gamma_tof_error,
     }
 
 
@@ -349,6 +355,9 @@ def main():
 
     print(f"\nBeta:  {result['beta']:.8f}")
     print(f"Gamma: {result['gamma']:.8f}")
+
+    print(f"\nGamma flight time: {result['gamma_tof']:.4f} "
+          f"+/- {result['gamma_tof_error']:.4f} ns")
 
 
 if __name__ == "__main__":
