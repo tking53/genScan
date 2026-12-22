@@ -67,6 +67,60 @@ def geometry_uncertainty(d, l, r):
     return axial_error, radial_error, total_error
 
 
+def check_geometry(d, l, r):
+    if d <= 0:
+        raise ValueError("Flight distance must be positive.")
+
+    if l <= 0:
+        raise ValueError("Detector length must be positive.")
+
+    if r < 0:
+        raise ValueError("Detector radius cannot be negative.")
+
+
+def flash_offset(flash_ns, d, l, r, dflash_ns):
+    """
+    Calculate the time offset (time zero) from the measured gamma flash.
+
+    The flash is measured as detector time - beam time. The gammas fly
+    the distance d at the speed of light, so the time zero is the flash
+    minus their flight time. A neutron time of flight is then
+    tdiff - offset (as in GenTof).
+
+    The flight time uses the nominal distance d. The detector geometry
+    (same model as for the neutrons) and the uncertainty of the flash
+    position contribute to the uncertainty.
+    """
+
+    check_geometry(d, l, r)
+
+    if dflash_ns < 0:
+        raise ValueError("Flash uncertainty cannot be negative.")
+
+    # Gamma flight time (ns).
+    gamma_tof = d / C * 1e9
+
+    axial_error, radial_error, distance_error = (
+        geometry_uncertainty(d, l, r)
+    )
+
+    gamma_tof_error = distance_error / C * 1e9
+
+    offset = flash_ns - gamma_tof
+    offset_error = math.sqrt(dflash_ns**2 + gamma_tof_error**2)
+
+    return {
+        "offset": offset,
+        "total_error": offset_error,
+        "gamma_tof": gamma_tof,
+        "gamma_tof_error": gamma_tof_error,
+        "flash_error": dflash_ns,
+        "axial_distance_error": axial_error,
+        "radial_distance_error": radial_error,
+        "total_distance_error": distance_error,
+    }
+
+
 def neutron_energy(tof_ns, d, l, r, dt_ns):
     """
     Calculate relativistic neutron kinetic energy and uncertainty.
@@ -78,14 +132,7 @@ def neutron_energy(tof_ns, d, l, r, dt_ns):
     if tof_ns <= 0:
         raise ValueError("TOF must be positive.")
 
-    if d <= 0:
-        raise ValueError("Flight distance must be positive.")
-
-    if l <= 0:
-        raise ValueError("Detector length must be positive.")
-
-    if r < 0:
-        raise ValueError("Detector radius cannot be negative.")
+    check_geometry(d, l, r)
 
     if dt_ns < 0:
         raise ValueError("Timing uncertainty cannot be negative.")
@@ -163,14 +210,23 @@ def neutron_energy(tof_ns, d, l, r, dt_ns):
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Calculate relativistic neutron TOF energy."
+        description="Calculate relativistic neutron TOF energy, or with "
+        "--flash the time offset (time zero) from the gamma flash."
     )
 
-    parser.add_argument(
+    mode = parser.add_mutually_exclusive_group(required=True)
+
+    mode.add_argument(
         "-t", "--tof",
         type=float,
-        required=True,
         help="Neutron time of flight (ns)"
+    )
+
+    mode.add_argument(
+        "-f", "--flash",
+        type=float,
+        help="Measured gamma flash, detector time - beam time (ns). "
+             "Gives the offset to subtract from tdiff (GenTof offset)"
     )
 
     parser.add_argument(
@@ -198,10 +254,55 @@ def main():
         "--dt",
         type=float,
         default=0.0,
-        help="TOF timing uncertainty (ns)"
+        help="TOF timing uncertainty, or with --flash the uncertainty "
+             "of the flash position (ns)"
     )
 
     args = parser.parse_args()
+
+    if args.flash is not None:
+        try:
+            result = flash_offset(
+                args.flash,
+                args.distance,
+                args.length,
+                args.radius,
+                args.dt
+            )
+        except ValueError as error:
+            parser.error(str(error))
+
+        print(
+            f"Result: offset {result['offset']:.4f} "
+            f"+/- {result['total_error']:.4f} ns"
+        )
+
+        print(f"Gamma flash: {args.flash:.4f} "
+              f"+/- {result['flash_error']:.4f} ns")
+
+        print(f"Gamma flight time: {result['gamma_tof']:.4f} "
+              f"+/- {result['gamma_tof_error']:.4f} ns")
+
+        print("\nUncertainty contributions:")
+
+        print(f"  Axial distance uncertainty: "
+              f"{result['axial_distance_error']:.6e} m")
+
+        print(f"  Radial distance uncertainty: "
+              f"{result['radial_distance_error']:.6e} m")
+
+        print(f"  Combined distance uncertainty: "
+              f"{result['total_distance_error']:.6e} m")
+
+        print(f"  Geometry (gamma flight time): "
+              f"{result['gamma_tof_error']:.4f} ns")
+
+        print(f"  Flash position: "
+              f"{result['flash_error']:.4f} ns")
+
+        print(f"\nNeutron time of flight = tdiff - "
+              f"{result['offset']:.4f} ns")
+        return
 
     try:
         result = neutron_energy(
