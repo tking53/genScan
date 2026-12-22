@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cmath>
 #include <iostream>
 #include <stdexcept>
@@ -329,6 +330,19 @@ void GenTof(const std::string& config,const std::string& inputfile,const std::st
 	const double gamma_tof = mean_path / c;
 	const double offset = flash - gamma_tof;
 	std::cout << "gamma flash " << flash << " ns, mean flight path " << mean_path << " m, gamma flight time " << gamma_tof << " ns, time offset (tof = tdiff - offset) " << offset << " ns" << std::endl;
+
+	// beam period : a hit before time zero (negative tof) belongs to an earlier beam pulse, so tdiff is folded back into
+	// [offset, offset + period). Measure it with the rf_spacing plot : peaks at multiples of the period. 0 : no folding
+	const double period = doc["period"] ? doc["period"].as<double>() : 0.0;
+	if (period < 0.0) {
+		throw std::runtime_error("period in " + config + " can't be negative");
+	}
+	if (period > 0.0) {
+		std::cout << "beam period " << period << " ns, tdiff is folded into [" << offset << ", " << offset + period << ") ns" << std::endl;
+	} else {
+		std::cout << "no beam period in " << config << ", tdiff is not folded. The rf_spacing plot shows the period" << std::endl;
+	}
+	const double folded_high = period > 0.0 ? offset + period + 100.0 : 1500.0;
 			
 	std::random_device rd;
 	std::mt19937 gen(rd());
@@ -338,6 +352,7 @@ void GenTof(const std::string& config,const std::string& inputfile,const std::st
 
 	std::map<std::string,h1_info> h1_singles_map {
 		{"tdiff",{HisHelper<ROOT::RDF::TH1DModel>("tdiff","tdiff Neutron - #gamma; Time Difference (ns)",3000,-1500,1500),"tdiff"}},
+		{"tdiff_folded",{HisHelper<ROOT::RDF::TH1DModel>("tdiff_folded","tdiff folded into one beam period; Time Difference (ns)",static_cast<int>(std::ceil(folded_high + 100.0)),-100,std::ceil(folded_high)),"tdiff_folded"}},
 	};
 	std::map<std::string,h1_info> h1_neutrons_map {
 		{"beta",{HisHelper<ROOT::RDF::TH1DModel>("beta","#beta; Relativistic Velocity (arb.)",1000,0,1.0),"beta"}},
@@ -388,14 +403,42 @@ void GenTof(const std::string& config,const std::string& inputfile,const std::st
 		return get_hit(dls).psd;
 	};
 
-	auto neutrons = [&](const double& light,const double& psd, const double& tdiff) {
+	auto neutrons = [&](const double& light,const double& psd, const double& tdiff_folded) {
 		return light >= light_low and 
 		       (psd < psd_high and psd > psd_low) and 
-		       (tdiff < tdiff_high and tdiff > tdiff_low);
+		       (tdiff_folded < tdiff_high and tdiff_folded > tdiff_low);
 	};
 
 	auto tdiff = [&](const RVecDLS& dls, const RVecRootDev& rd) {
 		return get_hit(dls).ts - rd[0].time;
+	};
+
+	// hits before time zero came from an earlier pulse : move them by whole periods into [offset, offset + period)
+	auto tdiff_folded = [&](const double& tdiff) {
+		if (period <= 0.0) {
+			return tdiff;
+		}
+		const double since_zero = tdiff - offset;
+		return offset + since_zero - period * std::floor(since_zero / period);
+	};
+
+	// time between consecutive beam hits of the whole run (all events, in time order), for the period. Keeps the time of
+	// the last beam hit, so the data frame has to run on one thread
+	double last_beam = -1.0;
+	auto rf_spacing = [&last_beam](const RVecRootDev& rd) {
+		ROOT::RVecD times;
+		for (const auto& hit : rd) {
+			times.push_back(hit.time);
+		}
+		std::sort(times.begin(), times.end());
+		ROOT::RVecD spacings;
+		for (const auto& t : times) {
+			if (last_beam >= 0.0) {
+				spacings.push_back(t - last_beam);
+			}
+			last_beam = t;
+		}
+		return spacings;
 	};
 
 	auto tof = [&](const double& tdiff) {
@@ -442,10 +485,11 @@ void GenTof(const std::string& config,const std::string& inputfile,const std::st
 	auto df_filter = df_hits.Filter(single_event,{"num_hits","data_vec"}) // Filter down to single events in each detector
 			   .Define("light",light,{"arr"}) // Define light as an alias to help
 			   .Define("psd",psd,{"arr"}) // Define psd as an alias to help
-			   .Define("tdiff",tdiff,{"arr","data_vec"}); // Define the tdiff between the det and beam
+			   .Define("tdiff",tdiff,{"arr","data_vec"}) // Define the tdiff between the det and beam
+			   .Define("tdiff_folded",tdiff_folded,{"tdiff"}); // tdiff of the beam pulse the hit came from
 
-	auto df_neutrons = df_filter.Filter(neutrons,{"light","psd","tdiff"}) // Filter out to just the neutrons
-				    .Define("tof",tof,{"tdiff"}) // Define the tof for the neutrons
+	auto df_neutrons = df_filter.Filter(neutrons,{"light","psd","tdiff_folded"}) // Filter out to just the neutrons
+				    .Define("tof",tof,{"tdiff_folded"}) // Define the tof for the neutrons
 				    .Define("distance",distance,{}) // Define distance we will use
 				    .Define("beta",beta,{"tof","distance"}) // Define beta helper to get the relativistic ToF
 				    .Define("gamma",gamma,{"beta"}) // Define gamma helper to get the relativistic ToF
@@ -511,6 +555,10 @@ void GenTof(const std::string& config,const std::string& inputfile,const std::st
 		plots.push_back(df_neutrons.Histo2D(std::get<0>(h2), std::get<1>(h2), std::get<2>(h2)));
 		axis.push_back(2);
 	}
+
+	// beam period from all events, not only the single ones
+	plots.push_back(df.Define("rf_spacing",rf_spacing,{"data_vec"}).Histo1D({"rf_spacing","Time between consecutive beam hits, peaks at multiples of the period; Time (ns)",100000,0,10000},"rf_spacing"));
+	axis.push_back(1);
 
 	plots.push_back(total_hits);
 	ROOT::RDF::RunGraphs(plots);
