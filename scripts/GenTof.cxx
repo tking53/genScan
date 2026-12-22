@@ -306,9 +306,15 @@ void GenTof(const std::string& config,const std::string& inputfile,const std::st
 	auto tdiff_low = doc["tdiff"]["low"].as<double>();
 	auto detector = doc["detector"].as<int>(0); // group of the scintillator in the xml Map
 
-	auto ebins = doc["axis"]["energy"]["bins"].as<int>();
-	auto emin = doc["axis"]["energy"]["min"].as<double>();
-	auto emax = doc["axis"]["energy"]["max"].as<double>();
+	// energy axis : uniform with bins, or with resolution bins as wide as the energy resolution of the time of flight
+	const auto energy_axis = doc["axis"]["energy"];
+	const bool energy_by_resolution = static_cast<bool>(energy_axis["resolution"]);
+	auto ebins = energy_by_resolution ? 0 : energy_axis["bins"].as<int>();
+	auto emin = energy_axis["min"].as<double>();
+	auto emax = energy_axis["max"].as<double>();
+	if (emin < 0.0 or emax <= emin) {
+		throw std::runtime_error("axis: energy: in " + config + " needs 0 <= min < max");
+	}
 	
 	auto lbins = doc["axis"]["light"]["bins"].as<int>();
 	auto lmin = doc["axis"]["light"]["min"].as<double>();
@@ -347,6 +353,50 @@ void GenTof(const std::string& config,const std::string& inputfile,const std::st
 		}
 		return sum / (static_cast<double>(nz) * nr);
 	}();
+	// energy bin edges from the resolution, same model as nToFCalc : timing sigma, and the path uncertainty from the
+	// half length (axial) and the RMS of the extra path of hits off the axis (radial). Widths are rounded to whole keV
+	std::vector<double> energy_edges;
+	if (energy_by_resolution) {
+		const double sigma_time = energy_axis["resolution"]["time"].as<double>(); // ns
+		const double width = energy_axis["resolution"]["width"].as<double>(1.0); // bin width in sigma
+		if (sigma_time < 0.0 or width <= 0.0) {
+			throw std::runtime_error("axis: energy: resolution: in " + config + " needs time >= 0 and width > 0");
+		}
+		const double radial_rms = [&]() {
+			const int nz = 400;
+			const int nr = 400;
+			double sum = 0.0;
+			for (int iz = 0; iz < nz; ++iz) {
+				const double z = dist - delta_dist + (iz + 0.5) * 2.0 * delta_dist / nz;
+				for (int ir = 0; ir < nr; ++ir) {
+					const double rho = delta_radius * std::sqrt((ir + 0.5) / nr);
+					const double extra = rho * rho / (std::sqrt(z * z + rho * rho) + z);
+					sum += extra * extra;
+				}
+			}
+			return std::sqrt(sum / (static_cast<double>(nz) * nr));
+		}();
+		const double sigma_path = std::sqrt(delta_dist * delta_dist + radial_rms * radial_rms);
+		// sigma of the energy (MeV) at energy (MeV) : dE/dL = m gamma^3 beta^2 / L and dE/dt = m gamma^3 beta^2 / t
+		auto sigma_energy = [&](const double& energy) {
+			const double gamma_e = 1.0 + energy / mass;
+			const double beta_e = std::sqrt(1.0 - 1.0 / (gamma_e * gamma_e));
+			const double time = dist / (beta_e * c);
+			const double slope = mass * gamma_e * gamma_e * gamma_e * beta_e * beta_e;
+			return slope * std::sqrt((sigma_path / dist) * (sigma_path / dist) + (sigma_time / time) * (sigma_time / time));
+		};
+		double edge_kev = std::round(emin * 1000.0);
+		energy_edges.push_back(edge_kev / 1000.0);
+		while (edge_kev < emax * 1000.0) {
+			edge_kev += std::max(1.0, std::round(width * sigma_energy(edge_kev / 1000.0) * 1000.0));
+			energy_edges.push_back(edge_kev / 1000.0);
+		}
+		std::cout << "energy bins from the resolution : timing sigma " << sigma_time << " ns, path sigma " << sigma_path * 100.0 << " cm (radial " << radial_rms * 1000.0 << " mm), " << width << " sigma per bin, " << energy_edges.size() - 1 << " bins from " << energy_edges.front() << " to " << energy_edges.back() << " MeV" << std::endl;
+		for (const double energy : {0.5, 1.0, 2.0, 6.0, 10.0}) {
+			std::cout << "    sigma at " << energy << " MeV : " << sigma_energy(energy) * 1000.0 << " keV" << std::endl;
+		}
+	}
+
 	const double gamma_tof = mean_path / c;
 	const double offset = flash - gamma_tof;
 	std::cout << "gamma flash " << flash << " ns, mean flight path " << mean_path << " m, gamma flight time " << gamma_tof << " ns, time offset (tof = tdiff - offset) " << offset << " ns" << std::endl;
@@ -392,9 +442,15 @@ void GenTof(const std::string& config,const std::string& inputfile,const std::st
 	if (use_llr) {
 		h2_singles_map.insert({"bands_llr",{HisHelper<ROOT::RDF::TH2DModel>("bands_llr","bands llr; Light (keVee); llr (arb.)",5000,0,5000,800,-20,20),"light","llr"}});
 	}
+	auto response_model = [&](const std::string& name, const std::string& title) {
+		if (energy_by_resolution) {
+			return HisHelper<ROOT::RDF::TH2DModel>(name,title,lbins,lmin,lmax,energy_edges);
+		}
+		return HisHelper<ROOT::RDF::TH2DModel>(name,title,lbins,lmin,lmax,ebins,emin,emax);
+	};
 	std::map<std::string,h2_info> h2_neutrons_map {
-		{"response_classical",{HisHelper<ROOT::RDF::TH2DModel>("response_classical","response classical; Light (keVee); Energy (MeV);",lbins,lmin,lmax,ebins,emin,emax),"light","nerg_classical"}},
-		{"response_relativistic",{HisHelper<ROOT::RDF::TH2DModel>("response_relativistic","response relativistic; Light (keVee); Energy (MeV);",lbins,lmin,lmax,ebins,emin,emax),"light","nerg_relativistic"}},
+		{"response_classical",{response_model("response_classical","response classical; Light (keVee); Energy (MeV);"),"light","nerg_classical"}},
+		{"response_relativistic",{response_model("response_relativistic","response relativistic; Light (keVee); Energy (MeV);"),"light","nerg_relativistic"}},
 	};
 
 	auto input = TFile::Open(inputfile.c_str(),"READ");
