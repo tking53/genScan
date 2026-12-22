@@ -1,3 +1,6 @@
+#include <cmath>
+#include <iostream>
+#include <stdexcept>
 #include <string>
 #include <vector>
 #include <map>
@@ -271,7 +274,10 @@ void GenTof(const std::string& config,const std::string& inputfile,const std::st
 	auto dist = doc["distance"].as<double>();
 	auto delta_dist = doc["length"].as<double>();
 	auto delta_radius = doc["radius"].as<double>();
-	auto offset = doc["offset"].as<double>();
+	if (doc["offset"] and not doc["flash"]) {
+		throw std::runtime_error("offset was replaced by flash in " + config + " : give the fitted gamma flash (detector time - beam time in ns), GenTof shifts it by the gamma flight time itself");
+	}
+	auto flash = doc["flash"].as<double>(); // fitted gamma flash, detector time - beam time (ns)
 	auto psd_high = doc["psd"]["high"].as<double>();
 	auto psd_low = doc["psd"]["low"].as<double>();
 	auto light_low = doc["light"]["low"].as<double>();
@@ -290,7 +296,7 @@ void GenTof(const std::string& config,const std::string& inputfile,const std::st
 	// std::string inputfile = "/Users/truland/run3merged.root";
 	// std::string outputfile = "/Users/truland/run3response.root";
 	// double dist = 7.86; // m 
-	// double offset = 46.596; // 46.4914 for run 2, 45.8008 for run 3
+	// double flash = 46.596; // 46.4914 for run 2, 45.8008 for run 3
 	// double psd_low = 0.15;
 	// double psd_high = 0.5;
 	// double light_low = 100.0;
@@ -302,11 +308,32 @@ void GenTof(const std::string& config,const std::string& inputfile,const std::st
 	std::string beamtree = "RootDev";
 	double mass = 939.56542194; // MeV / c^2
 	double c = 0.299792458; // m / ns
+
+	// distance is to the center of the detector, length is its half length, radius its radius. The interaction point is
+	// uniform in the cylinder (same model as the distance of each neutron below), so the gammas of the flash fly the mean
+	// of the path to it. Time zero is the flash minus their flight time, tof = tdiff - offset.
+	auto mean_path = [&]() {
+		constexpr int nz = 400;
+		constexpr int nr = 400;
+		double sum = 0.0;
+		for (int iz = 0; iz < nz; ++iz) {
+			const double z = dist - delta_dist + (iz + 0.5) * 2.0 * delta_dist / nz;
+			for (int ir = 0; ir < nr; ++ir) {
+				// equal steps in r^2 : equal areas of the cross section
+				const double rho = delta_radius * std::sqrt((ir + 0.5) / nr);
+				sum += std::sqrt(z * z + rho * rho);
+			}
+		}
+		return sum / (static_cast<double>(nz) * nr);
+	}();
+	const double gamma_tof = mean_path / c;
+	const double offset = flash - gamma_tof;
+	std::cout << "gamma flash " << flash << " ns, mean flight path " << mean_path << " m, gamma flight time " << gamma_tof << " ns, time offset (tof = tdiff - offset) " << offset << " ns" << std::endl;
 			
 	std::random_device rd;
 	std::mt19937 gen(rd());
 	std::uniform_real_distribution<float> uniform_h(-delta_dist,delta_dist);
-	std::uniform_real_distribution<float> uniform_r(0,delta_radius);
+	std::uniform_real_distribution<float> uniform_r(0,1); // r^2 / radius^2, uniform over the cross section
 	std::uniform_real_distribution<float> uniform_t(0,2.0*TMath::Pi());
 
 	std::map<std::string,h1_info> h1_singles_map {
@@ -388,10 +415,9 @@ void GenTof(const std::string& config,const std::string& inputfile,const std::st
 		auto t = uniform_t(gen);
 		auto r = uniform_r(gen);
 		auto z = dist + uniform_h(gen);
-		auto x = TMath::Sqrt(r)*TMath::Cos(t);
-		auto y = TMath::Sqrt(r)*TMath::Sin(t);
+		auto x = delta_radius*TMath::Sqrt(r)*TMath::Cos(t);
+		auto y = delta_radius*TMath::Sqrt(r)*TMath::Sin(t);
 		return TMath::Sqrt(x*x + y*y + z*z);
-		return dist;
 	};
 
 	auto beta = [&](const double& tof,const double& distr) {
