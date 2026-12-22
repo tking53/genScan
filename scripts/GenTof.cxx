@@ -265,7 +265,6 @@ using h1d_model = std::tuple<ROOT::RDF::TH1DModel, std::string>;
 using h2d_model = std::tuple<ROOT::RDF::TH2DModel, std::string, std::string>;
 
 using RVecDLS = ROOT::RVec<ProcessorStruct::DLS>;
-using RVecRootDev = ROOT::RVec<ProcessorStruct::RootDev>;
 
 void GenTof(const std::string& config,const std::string& inputfile,const std::string& outputprefix) {
 	// inputs from config file
@@ -456,6 +455,12 @@ void GenTof(const std::string& config,const std::string& inputfile,const std::st
 	auto input = TFile::Open(inputfile.c_str(),"READ");
 	auto DeutLS = input->Get<TTree>(neutrontree.c_str());
 	auto RootDev = input->Get<TTree>(beamtree.c_str());
+	// only the beam hit times are used. RDataFrame reads a member of a split collection by reading the whole collection
+	// (traces included, most of the file), so every other member of the beam tree is switched off
+	RootDev->SetBranchStatus("*", false);
+	RootDev->SetBranchStatus("data_vec", true);
+	RootDev->SetBranchStatus("data_vec.*", false);
+	RootDev->SetBranchStatus("data_vec.time", true);
 
 	DeutLS->AddFriend(RootDev);
 
@@ -468,8 +473,9 @@ void GenTof(const std::string& config,const std::string& inputfile,const std::st
 		return num;
 	};
 
-	auto single_event = [](const int& num, const RVecRootDev& rd) {
-		return num == 1 and rd.size() == 1;
+	// beam_times : the time of each beam hit in the event (data_vec.time, only that sub-branch of RootDev is read)
+	auto single_event = [](const int& num, const ROOT::RVecD& beam_times) {
+		return num == 1 and beam_times.size() == 1;
 	};
 
 	// only used after single_event, so there is exactly one
@@ -506,8 +512,8 @@ void GenTof(const std::string& config,const std::string& inputfile,const std::st
 		return light >= llr_light and llr < llr_high and llr > llr_low and in_time(tdiff_folded);
 	};
 
-	auto tdiff = [&](const RVecDLS& dls, const RVecRootDev& rd) {
-		return get_hit(dls).ts - rd[0].time;
+	auto tdiff = [&](const RVecDLS& dls, const ROOT::RVecD& beam_times) {
+		return get_hit(dls).ts - beam_times[0];
 	};
 
 	// hits before time zero came from an earlier pulse : move them by whole periods into [offset, offset + period)
@@ -522,11 +528,8 @@ void GenTof(const std::string& config,const std::string& inputfile,const std::st
 	// time between consecutive beam hits of the whole run (all events, in time order), for the period. Keeps the time of
 	// the last beam hit, so the data frame has to run on one thread
 	double last_beam = -1.0;
-	auto rf_spacing = [&last_beam](const RVecRootDev& rd) {
-		ROOT::RVecD times;
-		for (const auto& hit : rd) {
-			times.push_back(hit.time);
-		}
+	auto rf_spacing = [&last_beam](const ROOT::RVecD& beam_times) {
+		ROOT::RVecD times = beam_times;
 		std::sort(times.begin(), times.end());
 		ROOT::RVecD spacings;
 		for (const auto& t : times) {
@@ -579,11 +582,11 @@ void GenTof(const std::string& config,const std::string& inputfile,const std::st
 	auto df = ROOT::RDataFrame(*DeutLS); 
 	auto df_hits = df.Define("num_hits",num_hits,{"arr"}); // Number of hits in the chosen detector
 	auto total_hits = df_hits.Sum<int>("num_hits");
-	auto df_filter = df_hits.Filter(single_event,{"num_hits","data_vec"}) // Filter down to single events in each detector
+	auto df_filter = df_hits.Filter(single_event,{"num_hits","data_vec.time"}) // Filter down to single events in each detector
 			   .Define("light",light,{"arr"}) // Define light as an alias to help
 			   .Define("psd",psd,{"arr"}) // Define psd as an alias to help
 			   .Define("llr",llr,{"arr"}) // neutron likelihood, -999 without
-			   .Define("tdiff",tdiff,{"arr","data_vec"}) // Define the tdiff between the det and beam
+			   .Define("tdiff",tdiff,{"arr","data_vec.time"}) // Define the tdiff between the det and beam
 			   .Define("tdiff_folded",tdiff_folded,{"tdiff"}); // tdiff of the beam pulse the hit came from
 
 	// the same neutron columns for every selection
@@ -661,7 +664,7 @@ void GenTof(const std::string& config,const std::string& inputfile,const std::st
 	}
 
 	// beam period from all events, not only the single ones
-	plots.push_back(df.Define("rf_spacing",rf_spacing,{"data_vec"}).Histo1D({"rf_spacing","Time between consecutive beam hits, peaks at multiples of the period; Time (ns)",100000,0,10000},"rf_spacing"));
+	plots.push_back(df.Define("rf_spacing",rf_spacing,{"data_vec.time"}).Histo1D({"rf_spacing","Time between consecutive beam hits, peaks at multiples of the period; Time (ns)",100000,0,10000},"rf_spacing"));
 	axis.push_back(1);
 
 	// one pass over the tree for the plots and the counts
