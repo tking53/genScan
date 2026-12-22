@@ -279,9 +279,29 @@ void GenTof(const std::string& config,const std::string& inputfile,const std::st
 		throw std::runtime_error("offset was replaced by flash in " + config + " : give the fitted gamma flash (detector time - beam time in ns), GenTof shifts it by the gamma flight time itself");
 	}
 	auto flash = doc["flash"].as<double>(); // fitted gamma flash, detector time - beam time (ns)
+	if (doc["light"]) {
+		throw std::runtime_error("light moved into psd (and llr) in " + config + " : give psd: light: (and llr: light:), the light threshold of each selection in keVee");
+	}
+	// neutrons by PSD : low < psd < high and light >= light
+	if (not doc["psd"] or not doc["psd"]["low"] or not doc["psd"]["high"] or not doc["psd"]["light"]) {
+		throw std::runtime_error("psd in " + config + " needs low, high and light");
+	}
 	auto psd_high = doc["psd"]["high"].as<double>();
 	auto psd_low = doc["psd"]["low"].as<double>();
-	auto light_low = doc["light"]["low"].as<double>();
+	auto psd_light = doc["psd"]["light"].as<double>();
+	// neutrons by the neutron likelihood llr (scan with psd_source="trace" and bands in the weight file), optional
+	const bool use_llr = static_cast<bool>(doc["llr"]);
+	double llr_high = 0.0;
+	double llr_low = 0.0;
+	double llr_light = 0.0;
+	if (use_llr) {
+		if (not doc["llr"]["low"] or not doc["llr"]["high"] or not doc["llr"]["light"]) {
+			throw std::runtime_error("llr in " + config + " needs low, high and light");
+		}
+		llr_high = doc["llr"]["high"].as<double>();
+		llr_low = doc["llr"]["low"].as<double>();
+		llr_light = doc["llr"]["light"].as<double>();
+	}
 	auto tdiff_high = doc["tdiff"]["high"].as<double>();
 	auto tdiff_low = doc["tdiff"]["low"].as<double>();
 	auto detector = doc["detector"].as<int>(0); // group of the scintillator in the xml Map
@@ -343,6 +363,13 @@ void GenTof(const std::string& config,const std::string& inputfile,const std::st
 		std::cout << "no beam period in " << config << ", tdiff is not folded. The rf_spacing plot shows the period" << std::endl;
 	}
 	const double folded_high = period > 0.0 ? offset + period + 100.0 : 1500.0;
+
+	std::cout << "neutrons by psd : " << psd_low << " < psd < " << psd_high << ", light >= " << psd_light << " keVee" << std::endl;
+	if (use_llr) {
+		std::cout << "neutrons by llr : " << llr_low << " < llr < " << llr_high << ", light >= " << llr_light << " keVee" << std::endl;
+	} else {
+		std::cout << "no llr in " << config << ", only the psd response matrices are made" << std::endl;
+	}
 			
 	std::random_device rd;
 	std::mt19937 gen(rd());
@@ -362,6 +389,9 @@ void GenTof(const std::string& config,const std::string& inputfile,const std::st
 	std::map<std::string,h2_info> h2_singles_map {
 		{"bands",{HisHelper<ROOT::RDF::TH2DModel>("bands","bands; Light (keVee); PSD (arb.)",5000,0,5000,1000,0,1),"light","psd"}},
 	};
+	if (use_llr) {
+		h2_singles_map.insert({"bands_llr",{HisHelper<ROOT::RDF::TH2DModel>("bands_llr","bands llr; Light (keVee); llr (arb.)",5000,0,5000,800,-20,20),"light","llr"}});
+	}
 	std::map<std::string,h2_info> h2_neutrons_map {
 		{"response_classical",{HisHelper<ROOT::RDF::TH2DModel>("response_classical","response classical; Light (keVee); Energy (MeV);",lbins,lmin,lmax,ebins,emin,emax),"light","nerg_classical"}},
 		{"response_relativistic",{HisHelper<ROOT::RDF::TH2DModel>("response_relativistic","response relativistic; Light (keVee); Energy (MeV);",lbins,lmin,lmax,ebins,emin,emax),"light","nerg_relativistic"}},
@@ -403,10 +433,21 @@ void GenTof(const std::string& config,const std::string& inputfile,const std::st
 		return get_hit(dls).psd;
 	};
 
-	auto neutrons = [&](const double& light,const double& psd, const double& tdiff_folded) {
-		return light >= light_low and 
-		       (psd < psd_high and psd > psd_low) and 
-		       (tdiff_folded < tdiff_high and tdiff_folded > tdiff_low);
+	auto llr = [&](const RVecDLS& dls) {
+		return get_hit(dls).llr;
+	};
+
+	auto in_time = [&](const double& tdiff_folded) {
+		return tdiff_folded < tdiff_high and tdiff_folded > tdiff_low;
+	};
+
+	auto psd_neutrons = [&](const double& light, const double& psd, const double& tdiff_folded) {
+		return light >= psd_light and psd < psd_high and psd > psd_low and in_time(tdiff_folded);
+	};
+
+	// hits without llr have -999
+	auto llr_neutrons = [&](const double& light, const double& llr, const double& tdiff_folded) {
+		return light >= llr_light and llr < llr_high and llr > llr_low and in_time(tdiff_folded);
 	};
 
 	auto tdiff = [&](const RVecDLS& dls, const RVecRootDev& rd) {
@@ -485,16 +526,26 @@ void GenTof(const std::string& config,const std::string& inputfile,const std::st
 	auto df_filter = df_hits.Filter(single_event,{"num_hits","data_vec"}) // Filter down to single events in each detector
 			   .Define("light",light,{"arr"}) // Define light as an alias to help
 			   .Define("psd",psd,{"arr"}) // Define psd as an alias to help
+			   .Define("llr",llr,{"arr"}) // neutron likelihood, -999 without
 			   .Define("tdiff",tdiff,{"arr","data_vec"}) // Define the tdiff between the det and beam
 			   .Define("tdiff_folded",tdiff_folded,{"tdiff"}); // tdiff of the beam pulse the hit came from
 
-	auto df_neutrons = df_filter.Filter(neutrons,{"light","psd","tdiff_folded"}) // Filter out to just the neutrons
-				    .Define("tof",tof,{"tdiff_folded"}) // Define the tof for the neutrons
-				    .Define("distance",distance,{}) // Define distance we will use
-				    .Define("beta",beta,{"tof","distance"}) // Define beta helper to get the relativistic ToF
-				    .Define("gamma",gamma,{"beta"}) // Define gamma helper to get the relativistic ToF
-				    .Define("nerg_classical",nerg_classical,{"tof","distance"}) // Define the neutron energy classically
-				    .Define("nerg_relativistic",nerg_relativistic,{"gamma"}); // Define the neutron energy relativistically
+	// the same neutron columns for every selection
+	auto add_neutron_columns = [&](ROOT::RDF::RNode node) -> ROOT::RDF::RNode {
+		return node.Define("tof",tof,{"tdiff_folded"}) // Define the tof for the neutrons
+			   .Define("distance",distance,{}) // Define distance we will use
+			   .Define("beta",beta,{"tof","distance"}) // Define beta helper to get the relativistic ToF
+			   .Define("gamma",gamma,{"beta"}) // Define gamma helper to get the relativistic ToF
+			   .Define("nerg_classical",nerg_classical,{"tof","distance"}) // Define the neutron energy classically
+			   .Define("nerg_relativistic",nerg_relativistic,{"gamma"}); // Define the neutron energy relativistically
+	};
+
+	// the neutron plots of each selection get its name as suffix : response_relativistic_psd, response_relativistic_llr, ...
+	std::vector<std::pair<std::string, ROOT::RDF::RNode>> selections;
+	selections.emplace_back("psd", add_neutron_columns(df_filter.Filter(psd_neutrons,{"light","psd","tdiff_folded"})));
+	if (use_llr) {
+		selections.emplace_back("llr", add_neutron_columns(df_filter.Filter(llr_neutrons,{"light","llr","tdiff_folded"})));
+	}
 
 	ROOT::RDF::Experimental::AddProgressBar(df);
 
@@ -533,36 +584,40 @@ void GenTof(const std::string& config,const std::string& inputfile,const std::st
 		axis.push_back(2);
 	}
 
-	// plots for neutron only filter
-	std::vector<h1d_model> models_neutrons_1d;
-	for (auto& kv : h1_neutrons_map) {
-		auto model = get_model(kv.second);
-		auto x = get_xvalue(kv.second);
-		models_neutrons_1d.push_back({model, x.c_str()});
-	}
-	std::vector<h2d_model> models_neutrons_2d;
-	for (auto& kv : h2_neutrons_map) {
-		auto model = get_model(kv.second);
-		auto x = get_xvalue(kv.second);
-		auto y = get_yvalue(kv.second);
-		models_neutrons_2d.push_back({model, x.c_str(), y.c_str()});
-	}
-	for (const auto& h1 : models_neutrons_1d) {
-		plots.push_back(df_neutrons.Histo1D(std::get<0>(h1), std::get<1>(h1)));
-		axis.push_back(1);
-	}
-	for (const auto& h2 : models_neutrons_2d) {
-		plots.push_back(df_neutrons.Histo2D(std::get<0>(h2), std::get<1>(h2), std::get<2>(h2)));
-		axis.push_back(2);
+	// plots for each neutron selection
+	std::vector<ROOT::RDF::RResultPtr<ULong64_t>> neutron_counts;
+	for (auto& [name, node] : selections) {
+		for (auto& kv : h1_neutrons_map) {
+			auto model = get_model(kv.second);
+			model.fName = model.fName + "_" + name.c_str();
+			model.fTitle = TString(name.c_str()) + " : " + model.fTitle;
+			plots.push_back(node.Histo1D(model, get_xvalue(kv.second)));
+			axis.push_back(1);
+		}
+		for (auto& kv : h2_neutrons_map) {
+			auto model = get_model(kv.second);
+			model.fName = model.fName + "_" + name.c_str();
+			model.fTitle = TString(name.c_str()) + " : " + model.fTitle;
+			plots.push_back(node.Histo2D(model, get_xvalue(kv.second), get_yvalue(kv.second)));
+			axis.push_back(2);
+		}
+		neutron_counts.push_back(node.Count());
 	}
 
 	// beam period from all events, not only the single ones
 	plots.push_back(df.Define("rf_spacing",rf_spacing,{"data_vec"}).Histo1D({"rf_spacing","Time between consecutive beam hits, peaks at multiples of the period; Time (ns)",100000,0,10000},"rf_spacing"));
 	axis.push_back(1);
 
-	plots.push_back(total_hits);
-	ROOT::RDF::RunGraphs(plots);
-	plots.pop_back();
+	// one pass over the tree for the plots and the counts
+	std::vector<ROOT::RDF::RResultHandle> results = plots;
+	for (auto& count : neutron_counts) {
+		results.push_back(count);
+	}
+	results.push_back(total_hits);
+	ROOT::RDF::RunGraphs(results);
+	for (size_t ii = 0; ii < selections.size(); ++ii) {
+		std::cout << "neutrons by " << selections[ii].first << " : " << *neutron_counts[ii] << std::endl;
+	}
 	if (*total_hits == 0) {
 		std::cerr << "No hits of detector " << detector << " in the DeutLS tree. Check detector in the config, files from older scans have no detector number and need a new scan" << std::endl;
 	}
