@@ -418,6 +418,32 @@ find_package(Eigen3 REQUIRED
 		share/eigen3/cmake
 )
 
+# Spectra : header only sparse eigen solver on Eigen, used by GenPSDCluster (SpectralCluster.hpp)
+option(USE_SYSTEM_SPECTRA "Use the system Spectra, if not then we will download it" OFF)
+if( USE_SYSTEM_SPECTRA )
+	find_package(Spectra REQUIRED
+		HINTS
+		/opt/spectra/
+		PATH_SUFFIXES
+			share/spectra/cmake
+	)
+	message(STATUS "Found Spectra at ${Spectra_DIR}")
+else()
+	set(SPECTRA_EXTERNAL_INSTALL_LOCATION ${CMAKE_INSTALL_PREFIX}/external)
+	set(SPECTRA_VERSION v1.0.1 CACHE STRING "Version of Spectra you want to get from git" )
+	mark_as_advanced(SPECTRA_VERSION)
+	ExternalProject_Add(spectraProject
+		GIT_REPOSITORY https://github.com/yixuan/spectra
+		GIT_TAG ${SPECTRA_VERSION}
+		CONFIGURE_COMMAND ""
+		BUILD_COMMAND ""
+		INSTALL_COMMAND ${CMAKE_COMMAND} -E copy_directory <SOURCE_DIR>/include ${SPECTRA_EXTERNAL_INSTALL_LOCATION}/include
+		${_LOG_OPTIONS}
+	)
+	include_directories(${SPECTRA_EXTERNAL_INSTALL_LOCATION}/include)
+	list(APPEND EXTERNAL_DEPS spectraProject)
+endif()
+
 find_package(Python3)
 find_package(Doxygen)
 

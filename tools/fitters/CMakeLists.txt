@@ -50,6 +50,14 @@ add_executable(GenPileupTester src/pileuptestermain.cpp)
 target_link_libraries(GenPileupTester PRIVATE RootDevStruct GenScanProcessors GenScanUtility ${ROOT_LIBRARIES})
 list(APPEND EXE_LIST GenPileupTester)
 
+add_executable(GenPSDCluster src/psdclustermain.cpp)
+target_link_libraries(GenPSDCluster PRIVATE Eigen3::Eigen DeuteratedLiquidScintStruct GenScanFitters GenScanUtility ${ROOT_LIBRARIES})
+target_include_directories(GenPSDCluster PRIVATE ${CMAKE_SOURCE_DIR}/processors/include)
+if( USE_SYSTEM_SPECTRA )
+	target_link_libraries(GenPSDCluster PRIVATE Spectra::Spectra)
+endif()
+list(APPEND EXE_LIST GenPSDCluster)
+
 # PeakLocator.hpp is header only and ROOT independent, so the test only needs its include path
 add_executable(GenPeakLocatorTest test/peaklocator_test.cpp)
 target_include_directories(GenPeakLocatorTest PRIVATE ${CMAKE_SOURCE_DIR}/fitters/include)
@@ -59,6 +67,17 @@ add_test(NAME PeakLocator COMMAND GenPeakLocatorTest)
 add_executable(GenPIDCutsTest test/pidcuts_test.cpp)
 target_include_directories(GenPIDCutsTest PRIVATE ${CMAKE_SOURCE_DIR}/fitters/include)
 add_test(NAME PIDCuts COMMAND GenPIDCutsTest)
+
+# SpectralCluster.hpp is header only and ROOT independent, it needs Eigen and Spectra
+add_executable(GenSpectralClusterTest test/spectralcluster_test.cpp)
+target_include_directories(GenSpectralClusterTest PRIVATE ${CMAKE_SOURCE_DIR}/fitters/include)
+target_link_libraries(GenSpectralClusterTest PRIVATE Eigen3::Eigen)
+if( USE_SYSTEM_SPECTRA )
+	target_link_libraries(GenSpectralClusterTest PRIVATE Spectra::Spectra)
+elseif( EXTERNAL_DEPS )
+	add_dependencies(GenSpectralClusterTest ${EXTERNAL_DEPS})
+endif()
+add_test(NAME SpectralCluster COMMAND GenSpectralClusterTest)
 
 if( EXTERNAL_DEPS )
 	foreach(CURREXE ${EXE_LIST})
