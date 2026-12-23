@@ -101,6 +101,10 @@ void DataParser::SetKeepFileOrder(bool keep) {
 	this->DataTranslator->SetKeepFileOrder(keep);
 }
 
+void DataParser::SetDecompress(const std::string& mode) {
+	this->DataTranslator->SetDecompress(Decompress::ParseMode(mode));
+}
+
 const std::vector<std::string>& DataParser::GetInputFiles() const {
 	return this->DataTranslator->GetInputFiles();
 }

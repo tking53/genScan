@@ -91,7 +91,7 @@ Translator::TRANSLATORSTATE PacmanLDFPixieTranslator::Parse(boost::container::de
 	}
 	std::vector<bool> entriesread(this->CustomLeftovers.size(), false);
 	while (not this->FinishedReadingFiles and (this->CountBuffersWithData() < this->NUMCONCURRENTSPILLS)) {
-		if (this->CurrentFile.eof()) {
+		if (this->CurrentFile->eof()) {
 			if (this->OpenNextFile()) {
 				if (this->ParseDirBuffer() == -1) {
 					throw std::runtime_error("Invalid Dir Buffer when opening file : " + this->InputFiles.at(this->CurrentFileIndex));
@@ -214,18 +214,18 @@ Translator::TRANSLATORSTATE PacmanLDFPixieTranslator::Parse(boost::container::de
 }
 
 int PacmanLDFPixieTranslator::ParseDirBuffer() {
-	this->CurrentFile.read(reinterpret_cast<char*>(&(this->check_bufftype)), sizeof(unsigned int));
-	this->CurrentFile.read(reinterpret_cast<char*>(&(this->check_buffsize)), sizeof(unsigned int));
+	this->CurrentFile->read(reinterpret_cast<char*>(&(this->check_bufftype)), sizeof(unsigned int));
+	this->CurrentFile->read(reinterpret_cast<char*>(&(this->check_buffsize)), sizeof(unsigned int));
 	if (this->check_bufftype != this->CurrDirBuff.bufftype or this->check_buffsize != this->CurrDirBuff.buffsize) {
 		this->console->warn("Invalid DIR buffer");
-		this->CurrentFile.seekg(-8, this->CurrentFile.cur);
+		this->CurrentFile->seekg(-8, this->CurrentFile->cur);
 		return -1;
 	}
-	this->CurrentFile.read(reinterpret_cast<char*>(&(this->CurrDirBuff.totalbuffsize)), sizeof(unsigned int));
-	this->CurrentFile.read(reinterpret_cast<char*>(&(this->CurrDirBuff.totalbuffsize)), sizeof(unsigned int));
-	this->CurrentFile.read(reinterpret_cast<char*>(&(this->CurrDirBuff.unknown)), 2 * (sizeof(unsigned int)));
-	this->CurrentFile.read(reinterpret_cast<char*>(&(this->CurrDirBuff.run_num)), sizeof(unsigned int));
-	this->CurrentFile.seekg(this->CurrDirBuff.buffsize * 4 - 20, this->CurrentFile.cur);
+	this->CurrentFile->read(reinterpret_cast<char*>(&(this->CurrDirBuff.totalbuffsize)), sizeof(unsigned int));
+	this->CurrentFile->read(reinterpret_cast<char*>(&(this->CurrDirBuff.totalbuffsize)), sizeof(unsigned int));
+	this->CurrentFile->read(reinterpret_cast<char*>(&(this->CurrDirBuff.unknown)), 2 * (sizeof(unsigned int)));
+	this->CurrentFile->read(reinterpret_cast<char*>(&(this->CurrDirBuff.run_num)), sizeof(unsigned int));
+	this->CurrentFile->seekg(this->CurrDirBuff.buffsize * 4 - 20, this->CurrentFile->cur);
 	this->console->info("Parsed Dir Buffer");
 	this->console->info("found total buff size : {}", this->CurrDirBuff.totalbuffsize);
 	this->console->info("unknown [0-2] : {} {} {}", this->CurrDirBuff.unknown[0], this->CurrDirBuff.unknown[1], this->CurrDirBuff.unknown[2]);
@@ -234,25 +234,25 @@ int PacmanLDFPixieTranslator::ParseDirBuffer() {
 }
 
 int PacmanLDFPixieTranslator::ParseHeadBuffer() {
-	this->CurrentFile.read(reinterpret_cast<char*>(&(this->check_bufftype)), sizeof(unsigned int));
-	this->CurrentFile.read(reinterpret_cast<char*>(&(this->check_buffsize)), sizeof(unsigned int));
+	this->CurrentFile->read(reinterpret_cast<char*>(&(this->check_bufftype)), sizeof(unsigned int));
+	this->CurrentFile->read(reinterpret_cast<char*>(&(this->check_buffsize)), sizeof(unsigned int));
 	if (this->check_bufftype != this->CurrHeadBuff.bufftype or this->check_buffsize != this->CurrHeadBuff.buffsize) {
 		this->console->warn("Invalid HEAD buffer");
-		this->CurrentFile.seekg(-8, this->CurrentFile.cur);
+		this->CurrentFile->seekg(-8, this->CurrentFile->cur);
 		return -1;
 	}
-	this->CurrentFile.read(reinterpret_cast<char*>(&(this->CurrHeadBuff.facility)), 8);
+	this->CurrentFile->read(reinterpret_cast<char*>(&(this->CurrHeadBuff.facility)), 8);
 	this->CurrHeadBuff.facility[8] = '\0';
-	this->CurrentFile.read(reinterpret_cast<char*>(&(this->CurrHeadBuff.format)), 8);
+	this->CurrentFile->read(reinterpret_cast<char*>(&(this->CurrHeadBuff.format)), 8);
 	this->CurrHeadBuff.format[8] = '\0';
-	this->CurrentFile.read(reinterpret_cast<char*>(&(this->CurrHeadBuff.type)), 16);
+	this->CurrentFile->read(reinterpret_cast<char*>(&(this->CurrHeadBuff.type)), 16);
 	this->CurrHeadBuff.type[16] = '\0';
-	this->CurrentFile.read(reinterpret_cast<char*>(&(this->CurrHeadBuff.date)), 16);
+	this->CurrentFile->read(reinterpret_cast<char*>(&(this->CurrHeadBuff.date)), 16);
 	this->CurrHeadBuff.date[16] = '\0';
-	this->CurrentFile.read(reinterpret_cast<char*>(&(this->CurrHeadBuff.run_title)), 80);
+	this->CurrentFile->read(reinterpret_cast<char*>(&(this->CurrHeadBuff.run_title)), 80);
 	this->CurrHeadBuff.run_title[80] = '\0';
-	this->CurrentFile.read(reinterpret_cast<char*>(&(this->CurrHeadBuff.run_num)), sizeof(unsigned int));
-	this->CurrentFile.seekg(8194 * 4 - 140, this->CurrentFile.cur);
+	this->CurrentFile->read(reinterpret_cast<char*>(&(this->CurrHeadBuff.run_num)), sizeof(unsigned int));
+	this->CurrentFile->seekg(8194 * 4 - 140, this->CurrentFile->cur);
 	this->console->info("Found Head Buffer");
 	this->console->info("facility : {}", this->CurrHeadBuff.facility);
 	this->console->info("format : {}", this->CurrHeadBuff.format);
@@ -304,7 +304,7 @@ int PacmanLDFPixieTranslator::ParseDataBuffer(unsigned int& nBytes, bool& full_s
 			}
 			if (this->CurrDataBuff.nextbuffhead == HRIBF_TYPES::ENDFILE) {
 				this->console->info("Read double EOF");
-				if (not this->CurrentFile.eof()) {
+				if (not this->CurrentFile->eof()) {
 					this->console->info("Read double EOF, but not at end of file yet, force reading until we get to the end");
 					this->ReadNextBuffer(true);
 				}
@@ -403,7 +403,7 @@ int PacmanLDFPixieTranslator::ParseDataBuffer(unsigned int& nBytes, bool& full_s
 
 int PacmanLDFPixieTranslator::ReadNextBuffer(bool force) {
 	if (this->CurrDataBuff.bcount == 0) {
-		this->CurrentFile.read(reinterpret_cast<char*>(&(this->CurrDataBuff.buffer1[0])), 8194 * 4);
+		this->CurrentFile->read(reinterpret_cast<char*>(&(this->CurrDataBuff.buffer1[0])), 8194 * 4);
 	} else if (this->CurrDataBuff.buffpos + 3 <= 8193 and not force) {
 		while (this->CurrDataBuff.currbuffer->at(this->CurrDataBuff.buffpos) == HRIBF_TYPES::ENDBUFF and this->CurrDataBuff.buffpos < 8193) {
 			++(this->CurrDataBuff.buffpos);
@@ -413,11 +413,11 @@ int PacmanLDFPixieTranslator::ReadNextBuffer(bool force) {
 		}
 	}
 	if (this->CurrDataBuff.bcount % 2 == 0) {
-		this->CurrentFile.read(reinterpret_cast<char*>(&(this->CurrDataBuff.buffer2[0])), 8194 * 4);
+		this->CurrentFile->read(reinterpret_cast<char*>(&(this->CurrDataBuff.buffer2[0])), 8194 * 4);
 		this->CurrDataBuff.currbuffer = &(this->CurrDataBuff.buffer1);
 		this->CurrDataBuff.nextbuffer = &(this->CurrDataBuff.buffer2);
 	} else {
-		this->CurrentFile.read(reinterpret_cast<char*>(&(this->CurrDataBuff.buffer1[0])), 8194 * 4);
+		this->CurrentFile->read(reinterpret_cast<char*>(&(this->CurrDataBuff.buffer1[0])), 8194 * 4);
 		this->CurrDataBuff.currbuffer = &(this->CurrDataBuff.buffer2);
 		this->CurrDataBuff.nextbuffer = &(this->CurrDataBuff.buffer1);
 	}
@@ -431,9 +431,9 @@ int PacmanLDFPixieTranslator::ReadNextBuffer(bool force) {
 
 	this->CurrDataBuff.nextbuffhead = this->CurrDataBuff.nextbuffer->at(0);
 	this->CurrDataBuff.nextbuffsize = this->CurrDataBuff.nextbuffer->at(1);
-	if (not this->CurrentFile.good()) {
+	if (not this->CurrentFile->good()) {
 		return -1;
-	} else if (this->CurrentFile.eof()) {
+	} else if (this->CurrentFile->eof()) {
 		return 2;
 	}
 

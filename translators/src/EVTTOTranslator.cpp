@@ -45,7 +45,7 @@ Translator::TRANSLATORSTATE EVTTOTranslator::Parse(boost::container::devector<Ph
 				this->correlator->Clear();
 			}
 		}
-		if (this->CurrentFile.eof()) {
+		if (this->CurrentFile->eof()) {
 			if (not this->OpenNextFile()) {
 				return Translator::TRANSLATORSTATE::COMPLETE;
 			}
@@ -62,7 +62,7 @@ int EVTTOTranslator::ReadFull(boost::container::devector<PhysicsData>& RawEvents
 	this->correlator->DumpSelf();
 #endif
 	if (this->CurrHeaderLength > 4) {
-		if (!this->CurrentFile.read(reinterpret_cast<char*>(&otherWords), (this->CurrHeaderLength - 4) * 4)) {
+		if (!this->CurrentFile->read(reinterpret_cast<char*>(&otherWords), (this->CurrHeaderLength - 4) * 4)) {
 			return -1;
 		}
 		this->CurrDecoder->DecodeOtherWords(otherWords, &(RawEvents.back()));
@@ -70,7 +70,7 @@ int EVTTOTranslator::ReadFull(boost::container::devector<PhysicsData>& RawEvents
 
 	if ((RawEvents.back().GetEventLength() - this->CurrHeaderLength) != 0) {
 		RawEvents.back().SetRawTraceLength(this->CurrTraceLength);
-		if (!(this->CurrentFile.read(reinterpret_cast<char*>(&(RawEvents.back().GetRawTraceData()[0])), (this->CurrTraceLength) * 2))) {
+		if (!(this->CurrentFile->read(reinterpret_cast<char*>(&(RawEvents.back().GetRawTraceData()[0])), (this->CurrTraceLength) * 2))) {
 			return -1;
 		}
 	}
@@ -79,7 +79,7 @@ int EVTTOTranslator::ReadFull(boost::container::devector<PhysicsData>& RawEvents
 }
 
 int EVTTOTranslator::ReadHeader(boost::container::devector<PhysicsData>& RawEvents) {
-	if (!this->CurrentFile.read(reinterpret_cast<char*>(&firstWords), sizeof(int) * 4)) {
+	if (!this->CurrentFile->read(reinterpret_cast<char*>(&firstWords), sizeof(int) * 4)) {
 		return -1;
 	}
 	// decode the header

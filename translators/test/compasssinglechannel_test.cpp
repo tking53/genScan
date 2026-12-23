@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -20,9 +21,12 @@
 #include "CompassBinSingleChannelTranslator.hpp"
 #include "RollingTriggerCorrelator.hpp"
 #include "RollingWindowCorrelator.hpp"
+#include "DecompressStream.hpp"
 
 namespace {
 	int failures = 0;
+	/// the second run of every test : the files compressed with pbzip2 (NAME.BIN.bz2)
+	bool compressed = false;
 	const std::filesystem::path folder = "compasssinglechannel_test_files";
 
 	void Check(bool ok, const std::string& what) {
@@ -100,8 +104,16 @@ namespace {
 		}
 		CompassBinSingleChannelTranslator translator("test", "translator");
 		for (const auto& f : files) {
-			if (not translator.AddFile(f)) {
-				throw std::runtime_error("no file " + f);
+			std::string path = f;
+			if (compressed) {
+				path = f + ".bz2";
+				const std::string command = "'" + Decompress::Program() + "' -kfc '" + f + "' > '" + path + "'";
+				if (std::system(command.c_str()) != 0) {
+					throw std::runtime_error("unable to run " + command);
+				}
+			}
+			if (not translator.AddFile(path)) {
+				throw std::runtime_error("no file " + path);
 			}
 		}
 		translator.FinalizeFiles();
@@ -260,11 +272,14 @@ namespace {
 int main() {
 	spdlog::register_logger(std::make_shared<spdlog::logger>("test", std::make_shared<spdlog::sinks::null_sink_st>()));
 	std::filesystem::create_directories(folder);
-	Example();
-	Random();
-	Formats();
-	CutFiles();
-	Errors();
+	for (bool bz2 : {false, true}) {
+		compressed = bz2;
+		Example();
+		Random();
+		Formats();
+		CutFiles();
+		Errors();
+	}
 	std::filesystem::remove_all(folder);
 	std::printf("%s (%d failures)\n", failures == 0 ? "PASS" : "FAIL", failures);
 	return failures == 0 ? 0 : 1;

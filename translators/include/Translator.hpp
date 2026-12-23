@@ -20,6 +20,7 @@
 
 #include "BitDecoder.hpp"
 #include "ChannelMap.hpp"
+#include "DecompressStream.hpp"
 
 #include "Correlator.hpp"
 #include "PhysicsData.hpp"
@@ -41,6 +42,8 @@ public:
 	virtual void FinalizeFiles();
 	/// keep the files in the order they were added, for translators that would sort split files
 	void SetKeepFileOrder(bool);
+	/// which files are read through pbzip2, call before FinalizeFiles
+	void SetDecompress(Decompress::Mode);
 	/// the files in the order they are read, once FinalizeFiles has been called
 	const std::vector<std::string>& GetInputFiles() const;
 	virtual bool OpenNextFile();
@@ -58,7 +61,9 @@ protected:
 	std::vector<std::string> InputStems;
 	std::vector<std::uintmax_t> FileSizes;
 	bool KeepFileOrder;
-	std::ifstream CurrentFile;
+	Decompress::Mode DecompressMode;
+	/// the open file : a plain file or the output of pbzip2 (see DecompressStream), not opened before the first file
+	std::unique_ptr<std::istream> CurrentFile;
 	size_t NumTotalFiles;
 	size_t NumFilesRemaining;
 	size_t CurrentFileIndex;

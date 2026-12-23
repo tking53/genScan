@@ -21,9 +21,10 @@ EVTTranslator::~EVTTranslator() {
 
 bool EVTTranslator::OpenNextFile() {
 	const bool opened = Translator::OpenNextFile();
-	if (opened) {
-		// has to be set again for every file, libc++ falls back to a tiny buffer once a file has been closed
-		this->CurrentFile.rdbuf()->pubsetbuf(this->ReadBuffer.data(), this->ReadBuffer.size());
+	if (opened and dynamic_cast<std::ifstream*>(this->CurrentFile.get()) != nullptr) {
+		// a plain file : has to be set again for every file, libc++ falls back to a tiny buffer once a file has been closed
+		// (a file read through pbzip2 has its own buffer)
+		this->CurrentFile->rdbuf()->pubsetbuf(this->ReadBuffer.data(), this->ReadBuffer.size());
 	}
 	return opened;
 }
@@ -57,7 +58,7 @@ Translator::TRANSLATORSTATE EVTTranslator::Parse(boost::container::devector<Phys
 				this->correlator->Clear();
 			}
 		}
-		if (this->CurrentFile.eof() or not this->CurrentFile.good()) {
+		if (this->CurrentFile->eof() or not this->CurrentFile->good()) {
 			if (not this->OpenNextFile()) {
 				return Translator::TRANSLATORSTATE::COMPLETE;
 			}
@@ -74,7 +75,7 @@ int EVTTranslator::ReadFull(boost::container::devector<PhysicsData>& RawEvents) 
 	this->correlator->DumpSelf();
 #endif
 	if (this->CurrHeaderLength > 4) {
-		if (!this->CurrentFile.read(reinterpret_cast<char*>(&otherWords), (this->CurrHeaderLength - 4) * 4)) {
+		if (!this->CurrentFile->read(reinterpret_cast<char*>(&otherWords), (this->CurrHeaderLength - 4) * 4)) {
 			return -1;
 		}
 		this->CurrDecoder->DecodeOtherWords(otherWords, &(RawEvents.back()));
@@ -82,7 +83,7 @@ int EVTTranslator::ReadFull(boost::container::devector<PhysicsData>& RawEvents) 
 
 	if ((RawEvents.back().GetEventLength() - this->CurrHeaderLength) != 0) {
 		RawEvents.back().SetRawTraceLength(this->CurrTraceLength);
-		if (!(this->CurrentFile.read(reinterpret_cast<char*>(&(RawEvents.back().GetRawTraceData()[0])), (this->CurrTraceLength) * 2))) {
+		if (!(this->CurrentFile->read(reinterpret_cast<char*>(&(RawEvents.back().GetRawTraceData()[0])), (this->CurrTraceLength) * 2))) {
 			return -1;
 		}
 	}
@@ -94,7 +95,7 @@ int EVTTranslator::ReadHeader(boost::container::devector<PhysicsData>& RawEvents
 	if (this->FindNextFragment() < 0) {
 		return -1;
 	}
-	if (!this->CurrentFile.read(reinterpret_cast<char*>(&firstWords), sizeof(int) * 4)) {
+	if (!this->CurrentFile->read(reinterpret_cast<char*>(&firstWords), sizeof(int) * 4)) {
 		return -1;
 	}
 	// decode the header
@@ -157,10 +158,10 @@ int EVTTranslator::ReadHeader(boost::container::devector<PhysicsData>& RawEvents
 }
 
 int EVTTranslator::ReadRingItemHeader() {
-	if (!this->CurrentFile.read(reinterpret_cast<char*>(&CurrEVTBuiltInfo.ri_size), sizeof(int))) {
+	if (!this->CurrentFile->read(reinterpret_cast<char*>(&CurrEVTBuiltInfo.ri_size), sizeof(int))) {
 		return -1;
 	}
-	if (!this->CurrentFile.read(reinterpret_cast<char*>(&CurrEVTBuiltInfo.ri_type), sizeof(int))) {
+	if (!this->CurrentFile->read(reinterpret_cast<char*>(&CurrEVTBuiltInfo.ri_type), sizeof(int))) {
 		return -1;
 	}
 #ifdef TRANSLATOR_DEBUG
@@ -216,23 +217,23 @@ int EVTTranslator::ReadRingItemBodyHeader() {
 	uint64_t ribh_ts;
 	uint32_t ribh_sid;
 	uint32_t ribh_bt;
-	if (!this->CurrentFile.read(reinterpret_cast<char*>(&ribh_size), sizeof(int))) {
+	if (!this->CurrentFile->read(reinterpret_cast<char*>(&ribh_size), sizeof(int))) {
 		return -1;
 	}
-	if (!this->CurrentFile.read(reinterpret_cast<char*>(&ribh_ts), sizeof(uint64_t))) {
+	if (!this->CurrentFile->read(reinterpret_cast<char*>(&ribh_ts), sizeof(uint64_t))) {
 		return -1;
 	}
-	if (!this->CurrentFile.read(reinterpret_cast<char*>(&ribh_sid), sizeof(int))) {
+	if (!this->CurrentFile->read(reinterpret_cast<char*>(&ribh_sid), sizeof(int))) {
 		return -1;
 	}
-	if (!this->CurrentFile.read(reinterpret_cast<char*>(&ribh_bt), sizeof(int))) {
+	if (!this->CurrentFile->read(reinterpret_cast<char*>(&ribh_bt), sizeof(int))) {
 		return -1;
 	}
 	return ribh_size;
 }
 
 int EVTTranslator::ReadRingItemBody() {
-	if (!this->CurrentFile.read(reinterpret_cast<char*>(&CurrEVTBuiltInfo.rib_size), sizeof(int))) {
+	if (!this->CurrentFile->read(reinterpret_cast<char*>(&CurrEVTBuiltInfo.rib_size), sizeof(int))) {
 		return -1;
 	}
 	CurrEVTBuiltInfo.rib_size -= 4;
@@ -249,8 +250,8 @@ int EVTTranslator::FindNextFragment() {
 			return -1;
 		}
 		if (type != 30) {
-			this->CurrentFile.seekg(CurrEVTBuiltInfo.ri_size - 8, this->CurrentFile.cur);
-			// this->CurrentFile.seekg(CurrEVTBuiltInfo.ri_size-8,std::ios::cur);
+			this->CurrentFile->seekg(CurrEVTBuiltInfo.ri_size - 8, this->CurrentFile->cur);
+			// this->CurrentFile->seekg(CurrEVTBuiltInfo.ri_size-8,std::ios::cur);
 			continue;
 		}
 		int ribh_size = this->ReadRingItemBodyHeader();
@@ -269,15 +270,15 @@ int EVTTranslator::ReadNextFragment() {
 	if (CurrEVTBuiltInfo.rib_size > 48) {
 		// read and ignore these bytes, a seekg here would throw away the read buffer for every hit
 		char skipped[48];
-		if (!this->CurrentFile.read(skipped, sizeof(skipped))) {
+		if (!this->CurrentFile->read(skipped, sizeof(skipped))) {
 			return -1;
 		}
 		uint32_t frag_size;
 		uint32_t dev_info;
-		if (!this->CurrentFile.read(reinterpret_cast<char*>(&frag_size), sizeof(int))) {
+		if (!this->CurrentFile->read(reinterpret_cast<char*>(&frag_size), sizeof(int))) {
 			return -1;
 		}
-		if (!this->CurrentFile.read(reinterpret_cast<char*>(&dev_info), sizeof(int))) {
+		if (!this->CurrentFile->read(reinterpret_cast<char*>(&dev_info), sizeof(int))) {
 			return -1;
 		}
 		CurrEVTBuiltInfo.rib_size -= (48 + frag_size * 2);
@@ -290,7 +291,7 @@ int EVTTranslator::ReadNextFragment() {
 		int rib_tmp = CurrEVTBuiltInfo.rib_size;
 		int data;
 		while (rib_tmp > 0) {
-			this->CurrentFile.read(reinterpret_cast<char*>(&data), sizeof(int));
+			this->CurrentFile->read(reinterpret_cast<char*>(&data), sizeof(int));
 			this->console->info("{}", data);
 			rib_tmp -= 4;
 		}

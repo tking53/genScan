@@ -40,7 +40,6 @@ namespace {
 CompassBinSingleChannelTranslator::ChannelReader::ChannelReader()
 	: nextfile(0)
 	, buffer(BUFFERSIZE)
-	, bytesleft(0)
 	, fixedsize(0)
 	, board(0)
 	, channel(0)
@@ -56,6 +55,7 @@ CompassBinSingleChannelTranslator::CompassBinSingleChannelTranslator(const std::
 	this->NextReport = 0;
 	this->Started = false;
 	this->Finished = false;
+	this->Compressed = false;
 }
 
 CompassBinSingleChannelTranslator::~CompassBinSingleChannelTranslator() {
@@ -67,7 +67,7 @@ CompassBinSingleChannelTranslator::~CompassBinSingleChannelTranslator() {
 	}
 	if (this->Finished) {
 		// the files are not read through CurrentFile, tell the base class that everything was read
-		this->CurrentFile.setstate(std::ios::eofbit);
+		this->CurrentFile->setstate(std::ios::eofbit);
 		this->CurrentFileIndex = this->NumTotalFiles;
 	}
 }
@@ -99,18 +99,20 @@ void CompassBinSingleChannelTranslator::FindChannels() {
 		FileInfo info;
 		info.path = this->InputFiles[ii];
 		info.size = this->FileSizes[ii];
-		const std::string stem = std::filesystem::path(info.path).stem().string();
+		const std::string stem = std::filesystem::path(Decompress::Uncompressed(info.path)).stem().string();
 		std::smatch match;
 		if (not std::regex_match(stem, match, pattern)) {
 			throw std::runtime_error(info.path + " is not a CoMPASS file of a single channel, the name should look like DataR_CH0@DT5730S_14693_run_1.BIN");
 		}
-		if (info.size < HEADERSIZE) {
+		this->Compressed = this->Compressed or Decompress::IsCompressed(info.path, this->DecompressMode);
+		auto input = Decompress::Open(info.path, this->DecompressMode);
+		if (not *input) {
+			throw std::runtime_error("Unable to open " + info.path + " : " + std::strerror(errno));
+		}
+		input->read(reinterpret_cast<char*>(&info.header), HEADERSIZE);
+		if (input->gcount() < static_cast<std::streamsize>(HEADERSIZE)) {
 			this->console->warn("{} is empty", info.path);
 			continue;
-		}
-		std::ifstream input(info.path, std::ifstream::binary);
-		if (not input.read(reinterpret_cast<char*>(&info.header), HEADERSIZE)) {
-			throw std::runtime_error("Unable to read " + info.path + " : " + std::strerror(errno));
 		}
 
 		info.run = match[4].str();
@@ -188,8 +190,9 @@ void CompassBinSingleChannelTranslator::FindChannels() {
 }
 
 bool CompassBinSingleChannelTranslator::OpenNextPiece(ChannelReader& c) {
-	if (c.input.is_open()) {
-		c.input.close();
+	if (c.input) {
+		Decompress::Close(*c.input);
+		c.input.reset();
 	}
 	if (c.nextfile == c.files.size()) {
 		return false;
@@ -198,42 +201,41 @@ bool CompassBinSingleChannelTranslator::OpenNextPiece(ChannelReader& c) {
 	if (c.nextfile > 0) {
 		this->console->info("{} : next file {}", c.name, std::filesystem::path(file).filename().string());
 	}
-	c.input.clear();
-	c.input.rdbuf()->pubsetbuf(c.buffer.data(), c.buffer.size()); // only has an effect before the file is opened
-	c.input.open(file, std::ifstream::binary);
-	if (not c.input.is_open()) {
+	c.input = Decompress::Open(file, this->DecompressMode, &c.buffer);
+	if (not *c.input) {
 		throw std::runtime_error("Unable to open " + file + " : " + std::strerror(errno));
 	}
-	c.bytesleft = c.sizes[c.nextfile];
 	if (c.nextfile == 0) {
-		c.input.ignore(HEADERSIZE);
-		c.bytesleft -= HEADERSIZE;
+		c.input->ignore(HEADERSIZE);
 		this->BytesRead += HEADERSIZE;
 	}
 	++(c.nextfile);
 	return true;
 }
 
-void CompassBinSingleChannelTranslator::SkipCutHit(ChannelReader& c) {
+void CompassBinSingleChannelTranslator::SkipCutHit(ChannelReader& c, std::streamsize bytes) {
 	this->console->warn("{} ends inside of a hit, that hit is left out", c.files[c.nextfile - 1]);
-	this->BytesRead += c.bytesleft;
-	c.bytesleft = 0;
+	this->BytesRead += bytes;
 }
 
 bool CompassBinSingleChannelTranslator::ReadNextStart(ChannelReader& c) {
-	while (c.bytesleft < STARTSIZE) {
-		if (c.bytesleft > 0) {
-			this->SkipCutHit(c);
+	// the end of a file is found by reading : the size of a compressed file says nothing about the data in it
+	char start[STARTSIZE];
+	while (true) {
+		if (c.input) {
+			c.input->read(start, STARTSIZE);
+			const auto got = c.input->gcount();
+			if (got == static_cast<std::streamsize>(STARTSIZE)) {
+				break;
+			}
+			if (got > 0) {
+				this->SkipCutHit(c, got);
+			}
 		}
 		if (not this->OpenNextPiece(c)) {
 			return false;
 		}
 	}
-	char start[STARTSIZE];
-	if (not c.input.read(start, STARTSIZE)) {
-		throw std::runtime_error("Unable to read " + c.files[c.nextfile - 1]);
-	}
-	c.bytesleft -= STARTSIZE;
 	this->BytesRead += STARTSIZE;
 
 	const char* pos = start;
@@ -251,15 +253,12 @@ bool CompassBinSingleChannelTranslator::ReadNextStart(ChannelReader& c) {
 }
 
 bool CompassBinSingleChannelTranslator::ReadHit(ChannelReader& c, boost::container::devector<PhysicsData>& RawEvents) {
-	if (c.bytesleft < c.fixedsize) {
-		this->SkipCutHit(c);
+	char fixed[2 * sizeof(uint16_t) + sizeof(double) + 2 * sizeof(uint32_t) + sizeof(uint8_t)];
+	c.input->read(fixed, c.fixedsize);
+	if (c.input->gcount() < static_cast<std::streamsize>(c.fixedsize)) {
+		this->SkipCutHit(c, c.input->gcount());
 		return false;
 	}
-	char fixed[2 * sizeof(uint16_t) + sizeof(double) + 2 * sizeof(uint32_t) + sizeof(uint8_t)];
-	if (not c.input.read(fixed, c.fixedsize)) {
-		throw std::runtime_error("Unable to read " + c.files[c.nextfile - 1]);
-	}
-	c.bytesleft -= c.fixedsize;
 	this->BytesRead += c.fixedsize;
 
 	const char* pos = fixed;
@@ -274,11 +273,7 @@ bool CompassBinSingleChannelTranslator::ReadHit(ChannelReader& c, boost::contain
 		pos += sizeof(uint8_t); // waveform code
 		numsamples = Take<uint32_t>(pos);
 	}
-	const std::uintmax_t tracesize = static_cast<std::uintmax_t>(numsamples) * sizeof(uint16_t);
-	if (c.bytesleft < tracesize) {
-		this->SkipCutHit(c);
-		return false;
-	}
+	const std::streamsize tracesize = static_cast<std::streamsize>(numsamples) * sizeof(uint16_t);
 
 	const double timestampns = c.timestamp * 1.0e-3;
 	// built directly in the list, a temporary PhysicsData would have to be moved in
@@ -299,10 +294,12 @@ bool CompassBinSingleChannelTranslator::ReadHit(ChannelReader& c, boost::contain
 	hit.SetSaturation((flags & 0x400) != 0 or (flags & 0x80) != 0);
 	if (c.decoder.HasBit3()) {
 		hit.SetRawTraceLength(numsamples);
-		if (not c.input.read(reinterpret_cast<char*>(hit.GetRawTraceData().data()), tracesize)) {
-			throw std::runtime_error("Unable to read " + c.files[c.nextfile - 1]);
+		c.input->read(reinterpret_cast<char*>(hit.GetRawTraceData().data()), tracesize);
+		if (c.input->gcount() < tracesize) {
+			this->SkipCutHit(c, c.input->gcount());
+			RawEvents.pop_back();
+			return false;
 		}
-		c.bytesleft -= tracesize;
 		this->BytesRead += tracesize;
 	}
 	++(c.numhits);
@@ -319,6 +316,12 @@ bool CompassBinSingleChannelTranslator::IsLater(const ChannelReader* a, const Ch
 
 void CompassBinSingleChannelTranslator::ReportProgress() {
 	const double elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - this->FirstFileStart).count();
+	if (this->Compressed) {
+		// the size of the data in a compressed file is not known
+		this->console->info("{:.2f} GB of data read in {:.1f} min", this->BytesRead * 1.0e-9, elapsed / 60.0);
+		this->NextReport = this->BytesRead + std::max<std::uintmax_t>(1, this->TotalBytes / 10);
+		return;
+	}
 	const double fraction = static_cast<double>(this->BytesRead) / this->TotalBytes;
 	this->console->info("{:.0f}% of {:.2f} GB read in {:.1f} min, estimated time remaining : {:.1f} min", 100.0 * fraction, this->TotalBytes * 1.0e-9, elapsed / 60.0, elapsed * (1.0 - fraction) / fraction / 60.0);
 	while (this->NextReport <= this->BytesRead) {
@@ -356,7 +359,7 @@ Translator::TRANSLATORSTATE CompassBinSingleChannelTranslator::Parse(boost::cont
 		} else {
 			this->Heap.pop_back();
 		}
-		if (this->BytesRead >= this->NextReport and this->BytesRead < this->TotalBytes) {
+		if (this->BytesRead >= this->NextReport and (this->Compressed or this->BytesRead < this->TotalBytes)) {
 			this->ReportProgress();
 		}
 	}

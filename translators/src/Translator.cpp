@@ -30,6 +30,8 @@ Translator::Translator(const std::string& log, const std::string& translatorname
 	this->console->info("Created Translator [{}]", this->TranslatorName);
 
 	this->KeepFileOrder = false;
+	this->DecompressMode = Decompress::Mode::Auto;
+	this->CurrentFile = std::make_unique<std::ifstream>();
 	this->LastReadEvtWithin = false;
 	this->CurrExtTS = std::numeric_limits<uint64_t>::max();
 
@@ -37,7 +39,7 @@ Translator::Translator(const std::string& log, const std::string& translatorname
 }
 
 Translator::~Translator() {
-	if (not this->CurrentFile.eof() or this->CurrentFileIndex < this->NumTotalFiles) {
+	if (not this->CurrentFile->eof() or this->CurrentFileIndex < this->NumTotalFiles) {
 		this->console->error("Translator didn't finish reading final file");
 	}
 }
@@ -47,7 +49,8 @@ bool Translator::AddFile(const std::string& filename) {
 	if (std::filesystem::exists(filepath)) {
 		this->FileSizes.push_back(std::filesystem::file_size(filepath));
 		this->InputFiles.push_back(filename);
-		this->console->info("Added File {} to list of files to translate, File Size : {}", this->InputFiles.back(), this->FileSizes.back());
+		this->console->info("Added File {} to list of files to translate, File Size : {}{}", this->InputFiles.back(), this->FileSizes.back(),
+		                    Decompress::IsCompressed(filename, this->DecompressMode) ? " (bzip2, read through pbzip2)" : "");
 		return true;
 	} else {
 		return false;
@@ -65,12 +68,16 @@ void Translator::FinalizeFiles() {
 	this->CurrentFileIndex = 0;
 	this->FinishedCurrentFile = true;
 	for (const auto& f : this->InputFiles) {
-		this->InputStems.push_back(std::filesystem::path(f).stem().string());
+		this->InputStems.push_back(std::filesystem::path(Decompress::Uncompressed(f)).stem().string());
 	}
 }
 
 void Translator::SetKeepFileOrder(bool keep) {
 	this->KeepFileOrder = keep;
+}
+
+void Translator::SetDecompress(Decompress::Mode mode) {
+	this->DecompressMode = mode;
 }
 
 const std::vector<std::string>& Translator::GetInputFiles() const {
@@ -87,7 +94,12 @@ void Translator::SortSplitFiles() {
 	}
 
 	std::string prefix;
-	const auto numbers = StringManip::GetSplitFileNumbers(this->InputFiles, prefix);
+	// run-1.ldf.bz2 is sorted as run-1.ldf
+	std::vector<std::string> names;
+	for (const auto& f : this->InputFiles) {
+		names.push_back(Decompress::Uncompressed(f));
+	}
+	const auto numbers = StringManip::GetSplitFileNumbers(names, prefix);
 	if (numbers.empty()) {
 		this->console->info("The files don't all share one prefix, reading them in the order they were given");
 		return;
@@ -137,7 +149,7 @@ bool Translator::OpenNextFile() {
 	if (this->CurrentFileIndex == 0) {
 		this->console->info("Opening First File : {}", this->InputStems.at(this->CurrentFileIndex));
 		this->FirstFileStart = std::chrono::steady_clock::now();
-		this->CurrentFile.open(this->InputFiles.at(this->CurrentFileIndex), std::ifstream::binary);
+		this->CurrentFile = Decompress::Open(this->InputFiles.at(this->CurrentFileIndex), this->DecompressMode);
 		++(this->CurrentFileIndex);
 		return true;
 	} else if (this->CurrentFileIndex == this->NumTotalFiles) {
@@ -146,7 +158,7 @@ bool Translator::OpenNextFile() {
 		if (elapsed > 0.0) {
 			this->console->info("Read {} Files in {}, {:.2f} files/min", this->NumTotalFiles, FormatDuration(elapsed), this->NumTotalFiles / (elapsed / 60.0));
 		}
-		this->CurrentFile.close();
+		Decompress::Close(*this->CurrentFile);
 		return false;
 	} else {
 		this->console->info("Swapping input File from : {} to : {}", this->InputStems.at(this->CurrentFileIndex - 1), this->InputStems.at(this->CurrentFileIndex));
@@ -160,8 +172,8 @@ bool Translator::OpenNextFile() {
 		} else {
 			this->console->info("{}/{} Files Processed", this->CurrentFileIndex, this->NumTotalFiles);
 		}
-		this->CurrentFile.close();
-		this->CurrentFile.open(this->InputFiles.at(this->CurrentFileIndex), std::ifstream::binary);
+		Decompress::Close(*this->CurrentFile);
+		this->CurrentFile = Decompress::Open(this->InputFiles.at(this->CurrentFileIndex), this->DecompressMode);
 		++(this->CurrentFileIndex);
 		return true;
 	}

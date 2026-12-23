@@ -46,7 +46,7 @@ CompassBinTimeSortedTranslator::~CompassBinTimeSortedTranslator() {
 }
 
 int CompassBinTimeSortedTranslator::ReadNext(boost::container::devector<PhysicsData>& RawEvents) {
-	if (!this->CurrentFile.read(reinterpret_cast<char*>(&firstWords), sizeof(uint16_t) * 6)) {
+	if (!this->CurrentFile->read(reinterpret_cast<char*>(&firstWords), sizeof(uint16_t) * 6)) {
 		return -1;
 	}
 	uint16_t board = firstWords[0];
@@ -62,7 +62,7 @@ int CompassBinTimeSortedTranslator::ReadNext(boost::container::devector<PhysicsD
 	uint16_t energy_short = 0;
 
 	if (this->single_file_decoder->HasBit0() and this->single_file_decoder->HasBit1() and this->single_file_decoder->HasBit2()) {
-		if (!this->CurrentFile.read(reinterpret_cast<char*>(&secondWords), sizeof(uint16_t) * 6)) {
+		if (!this->CurrentFile->read(reinterpret_cast<char*>(&secondWords), sizeof(uint16_t) * 6)) {
 			return -1;
 		}
 		raw_energy = secondWords[0];
@@ -73,7 +73,7 @@ int CompassBinTimeSortedTranslator::ReadNext(boost::container::devector<PhysicsD
 		std::memcpy(&cal_energy, &cal_energy_bits, sizeof(cal_energy));
 		energy_short = secondWords[5];
 	} else if (this->single_file_decoder->HasBit0() and this->single_file_decoder->HasBit1()) {
-		if (!this->CurrentFile.read(reinterpret_cast<char*>(&secondWords), sizeof(uint16_t) * 5)) {
+		if (!this->CurrentFile->read(reinterpret_cast<char*>(&secondWords), sizeof(uint16_t) * 5)) {
 			return -1;
 		}
 		raw_energy = secondWords[0];
@@ -83,13 +83,13 @@ int CompassBinTimeSortedTranslator::ReadNext(boost::container::devector<PhysicsD
 				  static_cast<uint64_t>(secondWords[1]);
 		std::memcpy(&cal_energy, &cal_energy_bits, sizeof(cal_energy));
 	} else if (this->single_file_decoder->HasBit0() and this->single_file_decoder->HasBit2()) {
-		if (!this->CurrentFile.read(reinterpret_cast<char*>(&secondWords), sizeof(uint16_t) * 2)) {
+		if (!this->CurrentFile->read(reinterpret_cast<char*>(&secondWords), sizeof(uint16_t) * 2)) {
 			return -1;
 		}
 		raw_energy = secondWords[0];
 		energy_short = secondWords[1];
 	} else if (this->single_file_decoder->HasBit1() and this->single_file_decoder->HasBit2()) {
-		if (!this->CurrentFile.read(reinterpret_cast<char*>(&secondWords), sizeof(uint16_t) * 5)) {
+		if (!this->CurrentFile->read(reinterpret_cast<char*>(&secondWords), sizeof(uint16_t) * 5)) {
 			return -1;
 		}
 		cal_energy_bits = static_cast<uint64_t>(secondWords[3]) << 48 |
@@ -99,12 +99,12 @@ int CompassBinTimeSortedTranslator::ReadNext(boost::container::devector<PhysicsD
 		std::memcpy(&cal_energy, &cal_energy_bits, sizeof(cal_energy));
 		energy_short = secondWords[4];
 	} else if (this->single_file_decoder->HasBit0()) {
-		if (!this->CurrentFile.read(reinterpret_cast<char*>(&secondWords), sizeof(uint16_t))) {
+		if (!this->CurrentFile->read(reinterpret_cast<char*>(&secondWords), sizeof(uint16_t))) {
 			return -1;
 		}
 		raw_energy = secondWords[0];
 	} else if (this->single_file_decoder->HasBit1()) {
-		if (!this->CurrentFile.read(reinterpret_cast<char*>(&secondWords), sizeof(uint16_t) * 4)) {
+		if (!this->CurrentFile->read(reinterpret_cast<char*>(&secondWords), sizeof(uint16_t) * 4)) {
 			return -1;
 		}
 		cal_energy_bits = static_cast<uint64_t>(secondWords[3]) << 48 |
@@ -113,7 +113,7 @@ int CompassBinTimeSortedTranslator::ReadNext(boost::container::devector<PhysicsD
 				  static_cast<uint64_t>(secondWords[0]);
 		std::memcpy(&cal_energy, &cal_energy_bits, sizeof(cal_energy));
 	} else if (this->single_file_decoder->HasBit2()) {
-		if (!this->CurrentFile.read(reinterpret_cast<char*>(&secondWords), sizeof(uint16_t))) {
+		if (!this->CurrentFile->read(reinterpret_cast<char*>(&secondWords), sizeof(uint16_t))) {
 			return -1;
 		}
 		energy_short = secondWords[0];
@@ -140,7 +140,7 @@ int CompassBinTimeSortedTranslator::ReadNext(boost::container::devector<PhysicsD
 	}
 
 	uint32_t event_flags = 0;
-	if (!this->CurrentFile.read(reinterpret_cast<char*>(&event_flags), sizeof(uint32_t))) {
+	if (!this->CurrentFile->read(reinterpret_cast<char*>(&event_flags), sizeof(uint32_t))) {
 		return -1;
 	}
 	RawEvents.back().SetPileup((event_flags & 0x8000) != 0);
@@ -152,7 +152,7 @@ int CompassBinTimeSortedTranslator::ReadNext(boost::container::devector<PhysicsD
 	[[maybe_unused]] uint8_t waveform_code = 0;
 	uint32_t num_samples = 0;
 	if (this->single_file_decoder->HasBit3()) {
-		if (!this->CurrentFile.read(reinterpret_cast<char*>(&thirdWords), sizeof(uint8_t) * 5)) {
+		if (!this->CurrentFile->read(reinterpret_cast<char*>(&thirdWords), sizeof(uint8_t) * 5)) {
 			return -1;
 		}
 		waveform_code = thirdWords[0];
@@ -164,7 +164,7 @@ int CompassBinTimeSortedTranslator::ReadNext(boost::container::devector<PhysicsD
 			      static_cast<uint32_t>(thirdWords[2]) <<  8 |
 			      static_cast<uint32_t>(thirdWords[1]);
 		RawEvents.back().SetRawTraceLength(num_samples);
-		if (!this->CurrentFile.read(reinterpret_cast<char*>(&(RawEvents.back().GetRawTraceData()[0])), sizeof(uint16_t) * num_samples)) {
+		if (!this->CurrentFile->read(reinterpret_cast<char*>(&(RawEvents.back().GetRawTraceData()[0])), sizeof(uint16_t) * num_samples)) {
 			return -1;
 		}
 	}
@@ -187,7 +187,7 @@ Translator::TRANSLATORSTATE CompassBinTimeSortedTranslator::Parse(boost::contain
 	}
 	if (this->single_file_decoder == nullptr) {
 		uint16_t header;
-		if (!this->CurrentFile.read(reinterpret_cast<char*>(&header), sizeof(uint16_t))) {
+		if (!this->CurrentFile->read(reinterpret_cast<char*>(&header), sizeof(uint16_t))) {
 			this->console->error("Unable to decode header");
 			throw std::runtime_error("Unable to read compass header");
 		}
@@ -217,7 +217,7 @@ Translator::TRANSLATORSTATE CompassBinTimeSortedTranslator::Parse(boost::contain
 				this->correlator->Clear();
 			}
 		}
-		if (this->CurrentFile.eof() or not this->CurrentFile.good()) {
+		if (this->CurrentFile->eof() or not this->CurrentFile->good()) {
 			if (not this->OpenNextFile()) {
 				return Translator::TRANSLATORSTATE::COMPLETE;
 			}

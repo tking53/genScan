@@ -40,6 +40,8 @@ public:
 	~DataParser() = default;
 	/// call before SetInputFiles
 	void SetKeepFileOrder(bool);
+	/// auto, bzip2 or none : which files are read through pbzip2, call before SetInputFiles
+	void SetDecompress(const std::string&);
 	void SetInputFiles(std::vector<std::string>&);
 	/// the files in the order the translator reads them
 	const std::vector<std::string>& GetInputFiles() const;

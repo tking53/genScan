@@ -66,6 +66,7 @@ int main(int argc, char* argv[]) {
 	std::string outputfile;
 	bool enabletree;
 	bool inorder;
+	std::string decompress;
 	std::vector<std::string> FileNames;
 	int port;
 	int limit;
@@ -93,6 +94,9 @@ int main(int argc, char* argv[]) {
 		("in-order", boost::program_options::bool_switch(&inorder),
 		 		"read the files in the order they are given. Without it the ldf and pacman_ldf formats sort the files of "
 				"one run by number (PREFIX.ldf, PREFIX-1.ldf, PREFIX-2.ldf, ...). Files with different prefixes are never sorted")
+		("decompress", boost::program_options::value<std::string>(&decompress)->default_value("auto"),
+				"[auto|bzip2|none] read bzip2 compressed data files through pbzip2, without writing them out. auto : "
+				"the files that end in .bz2 or start with the bzip2 signature, bzip2 : every file, none : no file")
 		("help,h", "produce this message")
 		("max_crates,i", boost::program_options::value<int>(&MAX_CRATES)->default_value(1),
 		 		"[MAX_CRATES] Number of crates to expect in data stream")
@@ -265,6 +269,7 @@ int main(int argc, char* argv[]) {
 	}
 	try {
 		dataparser->SetKeepFileOrder(inorder);
+		dataparser->SetDecompress(decompress);
 		dataparser->SetInputFiles(FileNames);
 	} catch (std::runtime_error const& e) {
 		console->error(e.what());

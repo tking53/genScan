@@ -19,6 +19,7 @@
 /// Every channel keeps its file open and knows the time of its next hit, the rest of that hit is only read when
 /// it belongs to the event.
 /// With a size limit CoMPASS splits a channel into NAME.BIN, NAME_1.BIN, NAME_2.BIN, ... Only the first one has the header.
+/// The files can be compressed with bzip2 (NAME.BIN.bz2), they are read through pbzip2.
 class CompassBinSingleChannelTranslator : public Translator {
 public:
 	CompassBinSingleChannelTranslator(const std::string&, const std::string&);
@@ -35,9 +36,8 @@ private:
 		std::vector<std::string> files; ///< in the order they are read
 		std::vector<std::uintmax_t> sizes;
 		size_t nextfile; ///< index of the file that is opened next
-		std::vector<char> buffer; ///< read buffer, has to exist as long as input
-		std::ifstream input;
-		std::uintmax_t bytesleft; ///< not read yet in the open file
+		std::vector<char> buffer; ///< read buffer of a plain file, has to exist as long as input
+		std::unique_ptr<std::istream> input; ///< the open file, plain or through pbzip2
 
 		CaenDecoder decoder;
 		size_t fixedsize; ///< bytes of a hit after the timestamp and before the samples
@@ -57,7 +57,8 @@ private:
 	bool ReadNextStart(ChannelReader&);
 	/// reads the rest of the hit, false when the file ends inside of it
 	bool ReadHit(ChannelReader&, boost::container::devector<PhysicsData>&);
-	void SkipCutHit(ChannelReader&);
+	/// the file ends inside of a hit, after the given bytes of it
+	void SkipCutHit(ChannelReader&, std::streamsize);
 	void ReportProgress();
 
 	/// true when a is read after b, for a heap with the earliest hit at the front
@@ -71,6 +72,7 @@ private:
 	std::uintmax_t NextReport;
 	bool Started;
 	bool Finished;
+	bool Compressed; ///< a file is read through pbzip2, its size says nothing about the data in it
 };
 
 #endif

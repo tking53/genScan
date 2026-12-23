@@ -44,7 +44,6 @@ CompassBinSingleFileTranslator::CompassBinSingleFileTranslator(const std::string
 	this->NumWaiting = 0;
 	this->Buffer.resize(BUFFERSIZE);
 	this->NextFile = 0;
-	this->BytesLeft = 0;
 	this->Header = 0;
 	this->FixedSize = 0;
 	this->LastUsed = 0.0;
@@ -55,6 +54,7 @@ CompassBinSingleFileTranslator::CompassBinSingleFileTranslator(const std::string
 	this->EndOfFiles = false;
 	this->Finished = false;
 	this->Warned = false;
+	this->Compressed = false;
 }
 
 CompassBinSingleFileTranslator::~CompassBinSingleFileTranslator() {
@@ -72,7 +72,7 @@ CompassBinSingleFileTranslator::~CompassBinSingleFileTranslator() {
 	}
 	if (this->Finished) {
 		// the files are not read through CurrentFile, tell the base class that everything was read
-		this->CurrentFile.setstate(std::ios::eofbit);
+		this->CurrentFile->setstate(std::ios::eofbit);
 		this->CurrentFileIndex = this->NumTotalFiles;
 	}
 }
@@ -93,8 +93,8 @@ void CompassBinSingleFileTranslator::FinalizeFiles() {
 			return (not end.empty() and std::all_of(end.begin(), end.end(), ::isdigit)) ? std::stoull(end) : 0ULL;
 		};
 		std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) {
-			const auto stem_a = std::filesystem::path(this->InputFiles[a]).stem().string();
-			const auto stem_b = std::filesystem::path(this->InputFiles[b]).stem().string();
+			const auto stem_a = std::filesystem::path(Decompress::Uncompressed(this->InputFiles[a])).stem().string();
+			const auto stem_b = std::filesystem::path(Decompress::Uncompressed(this->InputFiles[b])).stem().string();
 			if (stem_a.length() != stem_b.length()) {
 				return stem_a.length() < stem_b.length();
 			}
@@ -119,11 +119,12 @@ void CompassBinSingleFileTranslator::FinalizeFiles() {
 		this->EndOfFiles = true;
 		return;
 	}
-	for (auto size : this->FileSizes) {
-		this->TotalBytes += size;
+	for (size_t ii = 0; ii < this->InputFiles.size(); ++ii) {
+		this->TotalBytes += this->FileSizes[ii];
+		this->Compressed = this->Compressed or Decompress::IsCompressed(this->InputFiles[ii], this->DecompressMode);
 	}
-	std::ifstream first(this->InputFiles.front(), std::ifstream::binary);
-	if (not first.read(reinterpret_cast<char*>(&this->Header), HEADERSIZE) or not IsHeader(this->Header)) {
+	auto first = Decompress::Open(this->InputFiles.front(), this->DecompressMode);
+	if (not first->read(reinterpret_cast<char*>(&this->Header), HEADERSIZE) or not IsHeader(this->Header)) {
 		throw std::runtime_error(this->InputFiles.front() + " has no CoMPASS header, it has to be the first file of the run");
 	}
 	this->Decoder.SetBits(this->Header);
@@ -138,11 +139,11 @@ void CompassBinSingleFileTranslator::FinalizeFiles() {
 }
 
 void CompassBinSingleFileTranslator::Rewind() {
-	if (this->Input.is_open()) {
-		this->Input.close();
+	if (this->Input) {
+		Decompress::Close(*this->Input);
+		this->Input.reset();
 	}
 	this->NextFile = 0;
-	this->BytesLeft = 0;
 	this->BytesRead = 0;
 	this->EndOfFiles = false;
 }
@@ -166,25 +167,29 @@ void CompassBinSingleFileTranslator::CountHits() {
 }
 
 bool CompassBinSingleFileTranslator::OpenNextPiece() {
-	if (this->Input.is_open()) {
-		this->Input.close();
+	if (this->Input) {
+		Decompress::Close(*this->Input);
+		this->Input.reset();
 	}
 	while (this->NextFile < this->InputFiles.size()) {
 		const auto& file = this->InputFiles[this->NextFile];
 		if (this->NextFile > 0) {
 			this->console->info("next file {}", std::filesystem::path(file).filename().string());
 		}
-		this->Input.clear();
-		this->Input.rdbuf()->pubsetbuf(this->Buffer.data(), this->Buffer.size()); // only has an effect before the file is opened
-		this->Input.open(file, std::ifstream::binary);
-		if (not this->Input.is_open()) {
+		this->Input = Decompress::Open(file, this->DecompressMode, &this->Buffer);
+		if (not *this->Input) {
 			throw std::runtime_error("Unable to open " + file + " : " + std::strerror(errno));
 		}
-		this->BytesLeft = this->FileSizes[this->NextFile];
 		++(this->NextFile);
 		// the first piece starts with the header; a hit starts with the board number, which is never a header
 		uint16_t word = 0;
-		if (this->BytesLeft >= HEADERSIZE and this->Input.read(reinterpret_cast<char*>(&word), HEADERSIZE) and IsHeader(word)) {
+		this->Input->read(reinterpret_cast<char*>(&word), HEADERSIZE);
+		const auto got = this->Input->gcount();
+		if (got == 0) {
+			// an empty piece
+			continue;
+		}
+		if (got == static_cast<std::streamsize>(HEADERSIZE) and IsHeader(word)) {
 			if (word != this->Header) {
 				throw std::runtime_error(file + " has another CoMPASS header than the first file, the files are not from one run");
 			}
@@ -193,58 +198,56 @@ bool CompassBinSingleFileTranslator::OpenNextPiece() {
 				this->console->warn("{} starts with a CoMPASS header like the first file of a run, all files are read as one run : scan one run at a time", file);
 				this->Warned = true;
 			}
-			this->BytesLeft -= HEADERSIZE;
 			this->BytesRead += HEADERSIZE;
 		} else {
-			this->Input.clear();
-			this->Input.seekg(0);
+			// the start of a hit : back to the start of the file (a pipe keeps these bytes for it too)
+			this->Input->clear();
+			this->Input->seekg(-got, std::ios::cur);
 		}
-		if (this->BytesLeft > 0) {
-			return true;
-		}
-		this->Input.close();
+		return true;
 	}
+	this->Input.reset();
 	return false;
 }
 
-void CompassBinSingleFileTranslator::SkipCutHit(bool quiet) {
+void CompassBinSingleFileTranslator::SkipCutHit(bool quiet, std::streamsize bytes) {
 	if (not quiet) {
 		this->console->warn("{} ends inside of a hit, that hit is left out", this->InputFiles[this->NextFile - 1]);
 	}
-	this->BytesRead += this->BytesLeft;
-	this->BytesLeft = 0;
+	this->BytesRead += bytes;
 }
 
 bool CompassBinSingleFileTranslator::ReadHit(bool count) {
-	while (this->BytesLeft < STARTSIZE) {
-		if (this->BytesLeft > 0) {
-			this->SkipCutHit(count);
+	// the end of a file is found by reading : the size of a compressed file says nothing about the data in it
+	char start[STARTSIZE];
+	while (true) {
+		if (this->Input) {
+			this->Input->read(start, STARTSIZE);
+			const auto got = this->Input->gcount();
+			if (got == static_cast<std::streamsize>(STARTSIZE)) {
+				break;
+			}
+			if (got > 0) {
+				this->SkipCutHit(count, got);
+			}
 		}
 		if (not this->OpenNextPiece()) {
 			this->EndOfFiles = true;
 			return false;
 		}
 	}
-	char start[STARTSIZE];
-	if (not this->Input.read(start, STARTSIZE)) {
-		throw std::runtime_error("Unable to read " + this->InputFiles[this->NextFile - 1]);
-	}
-	this->BytesLeft -= STARTSIZE;
 	this->BytesRead += STARTSIZE;
 	const char* pos = start;
 	const uint16_t board = Take<uint16_t>(pos);
 	const uint16_t channel = Take<uint16_t>(pos);
 	const uint64_t timestamp = Take<uint64_t>(pos); // ps
 
-	if (this->BytesLeft < this->FixedSize) {
-		this->SkipCutHit(count);
+	char fixed[2 * sizeof(uint16_t) + sizeof(double) + 2 * sizeof(uint32_t) + sizeof(uint8_t)];
+	this->Input->read(fixed, this->FixedSize);
+	if (this->Input->gcount() < static_cast<std::streamsize>(this->FixedSize)) {
+		this->SkipCutHit(count, this->Input->gcount());
 		return true;
 	}
-	char fixed[2 * sizeof(uint16_t) + sizeof(double) + 2 * sizeof(uint32_t) + sizeof(uint8_t)];
-	if (not this->Input.read(fixed, this->FixedSize)) {
-		throw std::runtime_error("Unable to read " + this->InputFiles[this->NextFile - 1]);
-	}
-	this->BytesLeft -= this->FixedSize;
 	this->BytesRead += this->FixedSize;
 	pos = fixed;
 	const uint16_t energy = this->Decoder.HasBit0() ? Take<uint16_t>(pos) : 0;
@@ -258,22 +261,21 @@ bool CompassBinSingleFileTranslator::ReadHit(bool count) {
 		pos += sizeof(uint8_t); // waveform code
 		numsamples = Take<uint32_t>(pos);
 	}
-	const std::uintmax_t tracesize = static_cast<std::uintmax_t>(numsamples) * sizeof(uint16_t);
-	if (this->BytesLeft < tracesize) {
-		this->SkipCutHit(count);
-		return true;
-	}
+	const std::streamsize tracesize = static_cast<std::streamsize>(numsamples) * sizeof(uint16_t);
 
 	auto found = this->BoardIndex.find(board);
 	if (count) {
 		// the first pass : only the board and the number of its hits, the trace is skipped
+		this->Input->ignore(tracesize);
+		if (this->Input->gcount() < tracesize) {
+			this->SkipCutHit(count, this->Input->gcount());
+			return true;
+		}
 		if (found == this->BoardIndex.end()) {
 			this->Boards.push_back(std::make_unique<BoardQueue>(board));
 			found = this->BoardIndex.emplace(board, this->Boards.back().get()).first;
 		}
 		++(found->second->numhits);
-		this->Input.ignore(static_cast<std::streamsize>(tracesize));
-		this->BytesLeft -= tracesize;
 		this->BytesRead += tracesize;
 		return true;
 	}
@@ -281,24 +283,24 @@ bool CompassBinSingleFileTranslator::ReadHit(bool count) {
 		throw std::runtime_error("board " + std::to_string(board) + " was not in the files in the first pass, the files changed while they were read");
 	}
 	BoardQueue& b = *(found->second);
-	if (timestamp < b.lastread) {
-		if (b.numbackwards == 0) {
-			this->console->critical("board {} : timestamp out of order current : {}, previous : {}", board, timestamp, b.lastread);
-		}
-		++(b.numbackwards);
-	}
-	b.lastread = timestamp;
-
 	const double timestampns = timestamp * 1.0e-3;
-	if (timestampns < this->LastUsed) {
-		++(b.numlate);
-	}
 	// built directly in the queue, a temporary PhysicsData would have to be moved in
 	b.hits.emplace_back(0, 0, 0, board, channel,
 			    this->CMap->GetGlobalBoardID(0, board),
 			    this->CMap->GetGlobalChanID(0, board, channel),
 			    energy, timestamp / 1000);
 	auto& hit = b.hits.back();
+	if (this->Decoder.HasBit3()) {
+		hit.SetRawTraceLength(numsamples);
+		this->Input->read(reinterpret_cast<char*>(hit.GetRawTraceData().data()), tracesize);
+		if (this->Input->gcount() < tracesize) {
+			// cut at the end of the file, the first pass did not count it either
+			b.hits.pop_back();
+			this->SkipCutHit(count, this->Input->gcount());
+			return true;
+		}
+		this->BytesRead += tracesize;
+	}
 	hit.SetTimeStamp(timestampns);
 	hit.SetCFDTimeStamp(timestampns);
 	if (this->Decoder.HasBit2()) {
@@ -309,13 +311,16 @@ bool CompassBinSingleFileTranslator::ReadHit(bool count) {
 	hit.SetPileup((flags & 0x8000) != 0);
 	// the input is saturating (trace out of range), or the energy within the gate is
 	hit.SetSaturation((flags & 0x400) != 0 or (flags & 0x80) != 0);
-	if (this->Decoder.HasBit3()) {
-		hit.SetRawTraceLength(numsamples);
-		if (not this->Input.read(reinterpret_cast<char*>(hit.GetRawTraceData().data()), tracesize)) {
-			throw std::runtime_error("Unable to read " + this->InputFiles[this->NextFile - 1]);
+
+	if (timestamp < b.lastread) {
+		if (b.numbackwards == 0) {
+			this->console->critical("board {} : timestamp out of order current : {}, previous : {}", board, timestamp, b.lastread);
 		}
-		this->BytesLeft -= tracesize;
-		this->BytesRead += tracesize;
+		++(b.numbackwards);
+	}
+	b.lastread = timestamp;
+	if (timestampns < this->LastUsed) {
+		++(b.numlate);
 	}
 	++(b.numread);
 
@@ -339,6 +344,12 @@ bool CompassBinSingleFileTranslator::IsLater(const BoardQueue* a, const BoardQue
 
 void CompassBinSingleFileTranslator::ReportProgress() {
 	const double elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - this->FirstFileStart).count();
+	if (this->Compressed) {
+		// the size of the data in a compressed file is not known
+		this->console->info("{:.2f} GB of data read in {:.1f} min", this->BytesRead * 1.0e-9, elapsed / 60.0);
+		this->NextReport = this->BytesRead + std::max<std::uintmax_t>(1, this->TotalBytes / 10);
+		return;
+	}
 	const double fraction = static_cast<double>(this->BytesRead) / this->TotalBytes;
 	this->console->info("{:.0f}% of {:.2f} GB read in {:.1f} min, estimated time remaining : {:.1f} min", 100.0 * fraction, this->TotalBytes * 1.0e-9, elapsed / 60.0, elapsed * (1.0 - fraction) / fraction / 60.0);
 	while (this->NextReport <= this->BytesRead) {
@@ -384,7 +395,7 @@ Translator::TRANSLATORSTATE CompassBinSingleFileTranslator::Parse(boost::contain
 		} else {
 			std::push_heap(this->Heap.begin(), this->Heap.end(), IsLater);
 		}
-		if (this->BytesRead >= this->NextReport and this->BytesRead < this->TotalBytes) {
+		if (this->BytesRead >= this->NextReport and (this->Compressed or this->BytesRead < this->TotalBytes)) {
 			this->ReportProgress();
 		}
 	}
