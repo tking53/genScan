@@ -3,7 +3,9 @@
 // CoMPASS stores every board's parameters once at the board level (these are the defaults for all of the
 // channels of that board) and then lists, per channel, only the parameters that the channel overrides.
 // This tool prints, for each board, one line per parameter grouped by category with the board value, its
-// unit and any channel overrides, followed by the acquisition, time correlation and event group settings.
+// unit and any channel overrides, the other board fields and the probes of the traces, followed by every other
+// part of the file (acquisition, time correlation, event groups, virtual channels, ...). Only the parameter
+// descriptors (limits and allowed values of each parameter) are left out.
 
 #include <algorithm>
 #include <cctype>
@@ -35,6 +37,13 @@ struct ParamInfo {
 	bool software = false;///< SW_* parameters are CoMPASS software settings, not written to the digitizer
 };
 
+struct TraceInfo {
+	int code = -1;               ///< traceCode, the trace slot
+	bool analog = false;         ///< analogue : an analog probe, else a digital one
+	std::string probe;           ///< probeCode, the signal shown in the slot
+	std::vector<std::string> available; ///< availableProbeCodes
+};
+
 struct BoardInfo {
 	std::string id;
 	std::string label;
@@ -52,6 +61,8 @@ struct BoardInfo {
 	std::vector<ParamInfo> params;
 	std::map<std::string, std::vector<std::pair<int, std::string>>> overrides; ///< key -> (channel, value)
 	std::vector<int> enabled;
+	std::vector<TraceInfo> traces;
+	std::vector<std::pair<std::string, std::string>> other; ///< every other board field, in file order
 };
 
 struct Options {
@@ -116,6 +127,64 @@ std::string Join(const std::vector<int>& v) {
 	return out;
 }
 
+// the value of a node : its text ("-" when CoMPASS marks it unset), for a map of entries "key=value ...", else
+// "name=value ..." of its children
+std::string Flatten(const pugi::xml_node& node) {
+	if (node.attribute("xsi:nil").as_bool(false)) {
+		return "-";
+	}
+	if (not node.first_child() or node.first_child().type() != pugi::node_element) {
+		return CleanValue(node.child_value());
+	}
+	std::string value;
+	const bool map = static_cast<bool>(node.child("entry"));
+	for (auto child : node.children()) {
+		if (child.type() != pugi::node_element) {
+			continue;
+		}
+		if (map) {
+			value += fmt::format("{}{}={}", value.empty() ? "" : " ", child.child_value("key"), Flatten(child.child("value")));
+		} else {
+			value += fmt::format("{}{}={}", value.empty() ? "" : " ", child.name(), Flatten(child));
+		}
+	}
+	return value;
+}
+
+// the element children of a node as (name, value), a name that repeats (one per channel or group) on one line
+std::vector<std::pair<std::string, std::string>> Fields(const pugi::xml_node& node, const std::set<std::string>& skip = {}) {
+	std::vector<std::pair<std::string, std::string>> fields;
+	std::map<std::string, size_t> index;
+	for (auto child : node.children()) {
+		if (child.type() != pugi::node_element or skip.count(child.name())) {
+			continue;
+		}
+		auto it = index.find(child.name());
+		if (it == index.end()) {
+			index[child.name()] = fields.size();
+			fields.emplace_back(child.name(), Flatten(child));
+		} else {
+			fields[it->second].second += ", " + Flatten(child);
+		}
+	}
+	return fields;
+}
+
+// name value lines, the names in one column
+void PrintFields(const std::vector<std::pair<std::string, std::string>>& fields) {
+	size_t width = 0;
+	for (const auto& [name, value] : fields) {
+		width = std::max(width, name.size());
+	}
+	for (const auto& [name, value] : fields) {
+		auto line = fmt::format("    {:<{}}  {}", name, width, value);
+		while (not line.empty() and line.back() == ' ') {
+			line.pop_back();
+		}
+		fmt::print("{}\n", line);
+	}
+}
+
 ParamInfo MakeParam(const std::string& key, const std::string& value, const pugi::xml_node& descriptor) {
 	ParamInfo p;
 	p.key = key;
@@ -153,6 +222,26 @@ BoardInfo ParseBoard(const pugi::xml_node& board, const std::map<std::string, pu
 	b.bits = board.child("adcBitCount").text().as_int(0);
 	b.nchannels = board.child("channelCount").text().as_int(0);
 	b.sampleps = board.child("sampleTime").text().as_double(0.0);
+
+	// probes : one trace node per slot, the probe code it shows and the codes it could show
+	for (auto trace : board.children("trace")) {
+		TraceInfo t;
+		t.code = trace.child("traceCode").text().as_int(-1);
+		t.analog = trace.child("analogue").text().as_bool(false);
+		t.probe = trace.child_value("probeCode");
+		for (auto code : trace.children("availableProbeCodes")) {
+			t.available.push_back(code.child_value());
+		}
+		b.traces.push_back(t);
+	}
+	std::stable_sort(b.traces.begin(), b.traces.end(), [](const TraceInfo& l, const TraceInfo& r) { return l.code < r.code; });
+
+	// every board field the lines above and below don't print
+	static const std::set<std::string> used = {
+		"id", "label", "modelName", "serialNumber", "dppType", "connectionType", "linkNum", "conetNode", "rocFirmware",
+		"amcFirmware", "adcBitCount", "channelCount", "sampleTime", "parameters", "channel", "trace"
+	};
+	b.other = Fields(board, used);
 
 	std::map<std::string, size_t> index;
 	for (auto entry : board.child("parameters").children("entry")) {
@@ -228,6 +317,23 @@ void PrintBoard(const BoardInfo& b, const Options& opt) {
 	fmt::print("\n    id {}, connection {} link {} node {}, ROC fw {}, AMC fw {}\n", b.id, b.connection, b.link, b.node, b.rocfw, b.amcfw);
 	fmt::print("    enabled channels: {}\n", Join(b.enabled));
 
+	if (opt.categories.empty() or opt.categories.count("BOARD")) {
+		fmt::print("\n  BOARD\n");
+		PrintFields(b.other);
+	}
+	if (not b.traces.empty() and (opt.categories.empty() or opt.categories.count("PROBES"))) {
+		// the slots in traceCode order; CoMPASS stores only the codes, not the names of the signals
+		fmt::print("\n  PROBES\n");
+		fmt::print("    {:<5}  {:<7}  {:<10}  {}\n", "Trace", "Type", "Probe code", "Available codes");
+		for (const auto& t : b.traces) {
+			std::string available;
+			for (const auto& a : t.available) {
+				available += (available.empty() ? "" : " ") + a;
+			}
+			fmt::print("    {:<5}  {:<7}  {:<10}  {}\n", t.code, t.analog ? "analog" : "digital", t.probe, available);
+		}
+	}
+
 	std::vector<std::string> order = CategoryOrder;
 	for (const auto& p : b.params) {
 		if (std::find(order.begin(), order.end(), p.category) == order.end()) {
@@ -284,26 +390,15 @@ void PrintBoard(const BoardInfo& b, const Options& opt) {
 	}
 }
 
-// print the simple children of a memento as "name value", maps of entry/key/value as "key=value ..."
+// print a memento as name value lines, "none" when it is empty
 void PrintMemento(const std::string& title, const pugi::xml_node& node, const std::vector<BoardInfo>& boards) {
-	if (not node) {
+	fmt::print("\n=== {}\n", title);
+	auto fields = Fields(node);
+	if (fields.empty()) {
+		fmt::print("    none\n");
 		return;
 	}
-	fmt::print("\n=== {}\n", title);
-	size_t width = 0;
-	for (auto child : node.children()) {
-		width = std::max(width, std::string(child.name()).size());
-	}
-	for (auto child : node.children()) {
-		std::string value;
-		if (child.child("entry")) {
-			for (auto entry : child.children("entry")) {
-				value += fmt::format("{}{}={}", value.empty() ? "" : " ", entry.child_value("key"), entry.child_value("value"));
-			}
-		} else {
-			value = CleanValue(child.child_value());
-		}
-		std::string name = child.name();
+	for (auto& [name, value] : fields) {
 		if (name == "referenceChannel") {
 			// written as channel@boardid
 			auto at = value.find('@');
@@ -316,8 +411,8 @@ void PrintMemento(const std::string& title, const pugi::xml_node& node, const st
 				}
 			}
 		}
-		fmt::print("    {:<{}}  {}\n", name, width, value);
 	}
+	PrintFields(fields);
 }
 
 int PrintFile(const std::string& filename, const Options& opt) {
@@ -360,9 +455,31 @@ int PrintFile(const std::string& filename, const Options& opt) {
 		}
 	}
 
-	PrintMemento("Acquisition", config.child("acquisitionMemento"), boards);
-	PrintMemento("Time correlation", config.child("timeCorrelationsMemento"), boards);
-	PrintMemento("Event groups", config.child("eventGroupMemento"), boards);
+	// every other part of the file, in file order : the mementos under their own titles, single values together
+	static const std::map<std::string, std::string> titles = {
+		{"acquisitionMemento", "Acquisition"}, {"timeCorrelationsMemento", "Time correlation"},
+		{"eventGroupMemento", "Event groups"}, {"virtualChannelMemento", "Virtual channels"},
+		{"virtualChannelsMemento", "Virtual channels"}
+	};
+	std::vector<std::pair<std::string, std::string>> single;
+	for (auto child : config.children()) {
+		std::string name = child.name();
+		if (child.type() != pugi::node_element or name == "board" or name == "parameterDescriptor") {
+			continue;
+		}
+		auto title = titles.find(name);
+		if (title != titles.end() or (child.first_child() and child.first_child().type() == pugi::node_element)) {
+			PrintMemento(title != titles.end() ? title->second : name, child, boards);
+		} else if (name.find("Memento") != std::string::npos) {
+			PrintMemento(name, child, boards);
+		} else {
+			single.emplace_back(name, CleanValue(child.child_value()));
+		}
+	}
+	if (not single.empty()) {
+		fmt::print("\n=== Other\n");
+		PrintFields(single);
+	}
 	fmt::print("\n");
 	return EXIT_SUCCESS;
 }
@@ -379,7 +496,7 @@ int main(int argc, char* argv[]) {
 	cmdline_options.add_options()
 		("input,i", boost::program_options::value<std::vector<std::string>>(&files), "CoMPASS settings.xml file(s)")
 		("board,b", boost::program_options::value<std::vector<std::string>>(&opt.boards), "only print boards whose label, model or id contains this (repeatable)")
-		("category,c", boost::program_options::value<std::vector<std::string>>(&categories), "only print this parameter category, e.g. discriminator (repeatable)")
+		("category,c", boost::program_options::value<std::vector<std::string>>(&categories), "only print this parameter category, e.g. discriminator, or board / probes (repeatable)")
 		("changed", "only print parameters that differ from the CoMPASS default or are overridden by a channel")
 		("hardware", "hide the CoMPASS software parameters (SW_*)")
 		("help,h", "produce this message");
