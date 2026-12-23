@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 #include <limits>
 #include <iostream>
 #include <stdexcept>
@@ -341,6 +342,65 @@ void GenTof(const std::string& config,const std::string& inputfile,const std::st
 		if (bg_samples < 1) {
 			throw std::runtime_error("background samples in " + config + " must be at least 1");
 		}
+	}
+
+	// kinematic cut : a deuteron recoil has at most 8/9 of the neutron energy, so its light is at most the deuteron edge
+	// L_d(8/9 E), plus a margin in light resolution sigma. Light output and resolution come from a GenTofEdge yaml. Optional
+	const bool use_kinematic = static_cast<bool>(doc["kinematic"]);
+	std::string kin_function;
+	std::vector<double> kin_light; // parameters of the light output function
+	double kin_alpha = 0.0;
+	double kin_beta = 0.0;
+	double kin_gamma = 0.0;
+	double kin_sigma = 3.0;
+	double kin_emin = 0.0;
+	double kin_emax = 0.0;
+	if (use_kinematic) {
+		const auto kinematic = doc["kinematic"];
+		if (not kinematic["file"]) {
+			throw std::runtime_error("kinematic in " + config + " needs file, the yaml written by GenTofEdge");
+		}
+		std::filesystem::path edge_file(kinematic["file"].as<std::string>());
+		if (edge_file.is_relative()) {
+			edge_file = std::filesystem::path(config).parent_path() / edge_file;
+		}
+		YAML::Node edges;
+		try {
+			edges = YAML::LoadFile(edge_file.string());
+		} catch (const std::exception& e) {
+			throw std::runtime_error("can't read the kinematic file " + edge_file.string() + " : " + e.what());
+		}
+		kin_function = kinematic["function"].as<std::string>("cecil");
+		std::vector<std::string> names;
+		if (kin_function == "cecil") {
+			names = {"a", "b", "c", "d"};
+		} else if (kin_function == "kornilov") {
+			names = {"L0", "L1"};
+		} else {
+			throw std::runtime_error("unknown kinematic function " + kin_function + " in " + config + ", use cecil or kornilov");
+		}
+		if (not edges[kin_function]) {
+			throw std::runtime_error("no " + kin_function + " in " + edge_file.string());
+		}
+		for (const auto& name : names) {
+			if (not edges[kin_function][name]) {
+				throw std::runtime_error("no " + kin_function + " " + name + " in " + edge_file.string());
+			}
+			kin_light.push_back(edges[kin_function][name].as<double>());
+		}
+		if (not edges["resolution"] or not edges["neutron_energy"]) {
+			throw std::runtime_error("no resolution or neutron_energy in " + edge_file.string());
+		}
+		kin_alpha = edges["resolution"]["alpha"].as<double>();
+		kin_beta = edges["resolution"]["beta"].as<double>();
+		kin_gamma = edges["resolution"]["gamma"].as<double>();
+		kin_emin = edges["neutron_energy"]["min"].as<double>();
+		kin_emax = edges["neutron_energy"]["max"].as<double>();
+		kin_sigma = kinematic["sigma"].as<double>(3.0);
+		if (kin_sigma < 0.0) {
+			throw std::runtime_error("kinematic sigma in " + config + " can't be negative");
+		}
+		std::cout << "kinematic cut from " << edge_file.string() << " : light <= L_d(8/9 E) (" << kin_function << ") + " << kin_sigma << " sigma, for neutrons from " << kin_emin << " to " << kin_emax << " MeV" << std::endl;
 	}
 
 	// energy axis : uniform with bins, or with resolution bins as wide as the energy resolution of the time of flight
@@ -724,6 +784,35 @@ void GenTof(const std::string& config,const std::string& inputfile,const std::st
 		return std::max(0.0, last - first);
 	};
 
+	// light of the deuteron edge (keVee) for a deuteron energy (MeV), same functions as GenTofEdge
+	auto deuteron_light = [&](const double& energy) {
+		if (kin_function == "cecil") {
+			return kin_light[0] * energy - kin_light[1] * (1.0 - std::exp(-kin_light[2] * std::pow(energy, kin_light[3])));
+		}
+		return kin_light[0] * energy * energy / (energy + kin_light[1]);
+	};
+	// largest light a neutron of this energy (MeV) can give; outside the energy range of the edge fit there is no cut
+	auto light_max = [&](const double& energy) {
+		const double unlimited = std::numeric_limits<double>::infinity();
+		if (energy < kin_emin or energy > kin_emax) {
+			return unlimited;
+		}
+		const double edge = deuteron_light(8.0 / 9.0 * energy);
+		if (edge <= 0.0) {
+			return unlimited;
+		}
+		const double resolution = std::sqrt(kin_alpha * kin_alpha + kin_beta * kin_beta / edge + kin_gamma * kin_gamma / (edge * edge));
+		return edge * (1.0 + kin_sigma * resolution);
+	};
+	auto kinematic_cut = [&](const double& light, const double& energy) {
+		return light <= light_max(energy);
+	};
+	if (use_kinematic) {
+		for (const double energy : {1.0, 2.0, 5.0, 8.0}) {
+			std::cout << "    light max at " << energy << " MeV : " << light_max(energy) << " keVee" << std::endl;
+		}
+	}
+
 	auto df = ROOT::RDataFrame(*DeutLS); 
 	auto df_hits = df.Define("num_hits",num_hits,{"arr"}); // Number of hits in the chosen detector
 	auto total_hits = df_hits.Sum<int>("num_hits");
@@ -754,6 +843,17 @@ void GenTof(const std::string& config,const std::string& inputfile,const std::st
 	selections.push_back({"psd", add_neutron_columns(df_filter.Filter(psd_neutrons,{"light","psd","tdiff_folded"})), df_filter.Filter(psd_background,{"light","psd","tdiff_folded"})});
 	if (use_llr) {
 		selections.push_back({"llr", add_neutron_columns(df_filter.Filter(llr_neutrons,{"light","llr","tdiff_folded"})), df_filter.Filter(llr_background,{"light","llr","tdiff_folded"})});
+	}
+	// the same selections with the kinematic cut, <name>_kin; their background is the one of the base selection
+	if (use_kinematic) {
+		const size_t base_selections = selections.size();
+		for (size_t ii = 0; ii < base_selections; ++ii) {
+			Selection kinematic_selection{selections[ii].name + "_kin", selections[ii].neutrons.Filter(kinematic_cut,{"light","nerg_relativistic"}), selections[ii].background};
+			selections.push_back(kinematic_selection);
+		}
+		if (use_background) {
+			std::cerr << "warning : the background is computed without the kinematic cut, the *_kin_sub_* plots subtract too much where the cut removes hits" << std::endl;
+		}
 	}
 
 	ROOT::RDF::Experimental::AddProgressBar(df);
@@ -864,7 +964,17 @@ void GenTof(const std::string& config,const std::string& inputfile,const std::st
 	results.push_back(total_hits);
 	ROOT::RDF::RunGraphs(results);
 	for (size_t ii = 0; ii < selections.size(); ++ii) {
-		std::cout << "neutrons by " << selections[ii].name << " : " << *neutron_counts[ii] << std::endl;
+		std::cout << "neutrons by " << selections[ii].name << " : " << *neutron_counts[ii];
+		const std::string kin_suffix = "_kin";
+		const std::string& selection_name = selections[ii].name;
+		if (selection_name.size() > kin_suffix.size() and selection_name.compare(selection_name.size() - kin_suffix.size(), kin_suffix.size(), kin_suffix) == 0) {
+			for (size_t jj = 0; jj < selections.size(); ++jj) {
+				if (selections[jj].name + kin_suffix == selection_name and *neutron_counts[jj] > 0) {
+					std::cout << " (" << 100.0 * (1.0 - static_cast<double>(*neutron_counts[ii]) / *neutron_counts[jj]) << " % of " << selections[jj].name << " removed)";
+				}
+			}
+		}
+		std::cout << std::endl;
 		if (use_background) {
 			const double hits = bg_light[ii]->Integral(0, bg_light[ii]->GetNbinsX() + 1);
 			const double rate = hits / (bg_high - bg_low);
