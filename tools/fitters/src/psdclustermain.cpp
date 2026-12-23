@@ -4,7 +4,7 @@
 //             writes run2cluster.root (label map, sample, plots), run2cluster.pdf and run2cluster.yaml
 //   tag     : GenPSDCluster -i scan.root --tag run2cluster.root -o run2tags.root
 //             writes the tree cluster, one entry per DeutLS entry, label : one per arr element
-//             (-1 other detector or outside the cuts, 0 noise or outside the map, 1 .. k the clusters)
+//             (-1 other detector or outside the cuts, 0 noise, 1 .. k the clusters; outside the map : the nearest edge bin)
 //             DeutLS->AddFriend("cluster", "run2tags.root"); DeutLS->Draw("arr.psd:arr.llr", "cluster.label == 3")
 //
 // Variables : psd, llr, ratio (energy / tmax) and light (log10 of the energy in keVee).
@@ -83,6 +83,17 @@ namespace {
 			return hit.energy / hit.tmax;
 		}
 		return std::log10(hit.energy);
+	}
+
+	/// label of the map bin of a point; outside the map the nearest edge bin, so the tails of a variable (bright hits
+	/// above the range of light) keep the label of the cluster they run out of instead of becoming noise
+	int LabelAt(THnI& map, const std::vector<double>& point) {
+		std::vector<int> index(point.size());
+		for (size_t dd = 0; dd < point.size(); ++dd) {
+			const auto axis = map.GetAxis(static_cast<int>(dd));
+			index[dd] = std::max(1, std::min(axis->GetNbins(), axis->FindFixBin(point[dd])));
+		}
+		return static_cast<int>(map.GetBinContent(index.data()));
 	}
 
 	double Quantile(std::vector<double> values, double fraction) {
@@ -251,7 +262,7 @@ namespace {
 			bins = dims <= 3 ? 100 : 40;
 		}
 		std::vector<int> nbins(dims, bins);
-		auto map = std::make_unique<THnI>("labels", "cluster of each bin (0 noise or outside)", dims, nbins.data(), low.data(), high.data());
+		auto map = std::make_unique<THnI>("labels", "cluster of each bin (0 noise)", dims, nbins.data(), low.data(), high.data());
 		for (int dd = 0; dd < dims; ++dd) {
 			map->GetAxis(dd)->SetName(names[dd].c_str());
 			map->GetAxis(dd)->SetTitle(names[dd].c_str());
@@ -309,7 +320,7 @@ namespace {
 		// share of every cluster among the hits kept for sampling, through the map
 		std::vector<double> share(result.clusters + 1, 0.0);
 		for (const auto& point : pool) {
-			share[static_cast<int>(map->GetBinContent(map->GetBin(point.data())))] += 1.0 / pool.size();
+			share[LabelAt(*map, point)] += 1.0 / pool.size();
 		}
 
 		// root file
@@ -411,7 +422,7 @@ namespace {
 		yaml << "]\n";
 		yaml << "clusters: # share : of the usable hits through the label map; mean and rms of the clustered points\n";
 		for (int label = 0; label <= result.clusters; ++label) {
-			yaml << "  - label: " << label << (label == 0 ? " # noise or outside the map" : "") << "\n";
+			yaml << "  - label: " << label << (label == 0 ? " # noise" : "") << "\n";
 			yaml << "    share: " << share[label] << "\n";
 			for (int dd = 0; dd < dims; ++dd) {
 				double sum = 0.0;
@@ -480,7 +491,7 @@ namespace {
 					for (size_t dd = 0; dd < names.size(); ++dd) {
 						point[dd] = Variable(names[dd], hit);
 					}
-					label[ii] = static_cast<int>(map->GetBinContent(map->GetBin(point.data())));
+					label[ii] = LabelAt(*map, point);
 				}
 				++counts[label[ii] + 1];
 			}
