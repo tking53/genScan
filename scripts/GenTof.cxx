@@ -511,6 +511,28 @@ void GenTof(const std::string& config,const std::string& inputfile,const std::st
 	}
 	const double folded_high = period > 0.0 ? offset + period + 100.0 : 1500.0;
 
+	// pulses / keep : the rf marks only one of every pulses beam pulses (period is then the time between two pulses, not
+	// between two rf hits). The pulse a hit came from is counted from the rf hit, floor((tdiff - offset) / period), and
+	// only the hits of pulse keep (mod pulses) are used. Without them (pulses 1) every pulse is folded into one period.
+	// The slow neutrons of the pulses that are left out still arrive during the kept one, so the frame stays one period
+	const int pulses = doc["pulses"] ? doc["pulses"].as<int>() : 1;
+	const int keep = doc["keep"] ? doc["keep"].as<int>() : 0;
+	if (pulses < 1) {
+		throw std::runtime_error("pulses in " + config + " has to be at least 1");
+	}
+	if (keep < 0 or keep >= pulses) {
+		throw std::runtime_error("keep in " + config + " has to be from 0 to pulses - 1 = " + std::to_string(pulses - 1));
+	}
+	if (pulses > 1 and period <= 0.0) {
+		throw std::runtime_error("pulses in " + config + " needs the period, the time between two beam pulses");
+	}
+	if (pulses > 1) {
+		std::cout << "beam pulses : the rf marks one of every " << pulses << ", only the hits of pulse " << keep << " (from the rf hit, mod " << pulses << ") are used" << std::endl;
+	}
+	if (period > 0.0 and (tdiff_high > offset + period or (use_background and bg_high > offset + period))) {
+		std::cerr << "warning : the tdiff window (or the background window) ends after " << offset + period << " ns, the end of the folded period, hits there would come from the next pulse" << std::endl;
+	}
+
 	std::cout << "neutrons by psd : " << psd_low << " < psd < " << psd_high << ", light >= " << psd_light << " keVee" << std::endl;
 	if (use_llr) {
 		std::cout << "neutrons by llr : " << llr_low << " < llr < " << llr_high << ", light >= " << llr_light << " keVee" << std::endl;
@@ -635,6 +657,18 @@ void GenTof(const std::string& config,const std::string& inputfile,const std::st
 		}
 		const double since_zero = tdiff - offset;
 		return offset + since_zero - period * std::floor(since_zero / period);
+	};
+
+	// the beam pulse of the hit, counted from the rf hit (pulse 0 : the period after time zero of the rf hit) mod pulses
+	auto pulse = [&](const double& tdiff) {
+		if (period <= 0.0) {
+			return 0;
+		}
+		const long long n = static_cast<long long>(std::floor((tdiff - offset) / period));
+		return static_cast<int>(((n % pulses) + pulses) % pulses);
+	};
+	auto kept_pulse = [&](const int& p) {
+		return p == keep;
 	};
 
 	// time between consecutive beam hits of the whole run (all events, in time order), for the period. Keeps the time of
@@ -816,12 +850,15 @@ void GenTof(const std::string& config,const std::string& inputfile,const std::st
 	auto df = ROOT::RDataFrame(*DeutLS); 
 	auto df_hits = df.Define("num_hits",num_hits,{"arr"}); // Number of hits in the chosen detector
 	auto total_hits = df_hits.Sum<int>("num_hits");
-	auto df_filter = df_hits.Filter(single_event,{"num_hits","data_vec.time"}) // Filter down to single events in each detector
+	auto df_pulses = df_hits.Filter(single_event,{"num_hits","data_vec.time"}) // Filter down to single events in each detector
 			   .Define("light",light,{"arr"}) // Define light as an alias to help
 			   .Define("psd",psd,{"arr"}) // Define psd as an alias to help
 			   .Define("llr",llr,{"arr"}) // neutron likelihood, -999 without
 			   .Define("tdiff",tdiff,{"arr","data_vec.time"}) // Define the tdiff between the det and beam
-			   .Define("tdiff_folded",tdiff_folded,{"tdiff"}); // tdiff of the beam pulse the hit came from
+			   .Define("tdiff_folded",tdiff_folded,{"tdiff"}) // tdiff of the beam pulse the hit came from
+			   .Define("pulse",pulse,{"tdiff"}); // which of the pulses of one rf hit
+	// only the kept pulse from here on (every hit with pulses 1)
+	ROOT::RDF::RNode df_filter = pulses > 1 ? ROOT::RDF::RNode(df_pulses.Filter(kept_pulse,{"pulse"})) : ROOT::RDF::RNode(df_pulses);
 
 	// the same neutron columns for every selection
 	auto add_neutron_columns = [&](ROOT::RDF::RNode node) -> ROOT::RDF::RNode {
@@ -952,6 +989,11 @@ void GenTof(const std::string& config,const std::string& inputfile,const std::st
 		}
 	}
 
+	// hits of every pulse, before only the kept one is selected
+	if (pulses > 1) {
+		plots.push_back(df_pulses.Histo1D({"pulse","Hits of each beam pulse of an rf hit (all are counted, only keep is used); Pulse",pulses,-0.5,pulses - 0.5},"pulse"));
+		axis.push_back(1);
+	}
 	// beam period from all events, not only the single ones
 	plots.push_back(df.Define("rf_spacing",rf_spacing,{"data_vec.time"}).Histo1D({"rf_spacing","Time between consecutive beam hits, peaks at multiples of the period; Time (ns)",100000,0,10000},"rf_spacing"));
 	axis.push_back(1);
