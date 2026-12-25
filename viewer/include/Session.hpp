@@ -68,6 +68,8 @@ namespace Viewer {
 		std::map<int, std::string> leglabels;
 		/// LEGM : the legend moved right / up by these fractions of the window, kept for the next plots
 		double legdx = 0.0, legdy = 0.0;
+		/// KRUD N : a 1D window shows its plots with N bins summed into one (RebinX), 1 the bins as they are
+		int krud = 1;
 		/// the cursor y when , and . set the expand limits, their lines reach up to it
 		std::optional<double> explotop, exphitop;
 		/// the cursor y when the sum region limits were set (A key), and when the fit region limits were set

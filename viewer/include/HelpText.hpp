@@ -41,6 +41,8 @@ FIG  N              screen configuration 1-20 (damm's layouts, H FIG draws them)
 D    IDLST          display, IDLST is [KF] [C] ID [C] ID ... or IDA TO IDB [INC] (the IDs in the range), names and globs (Raw_*, MTAS_33[0-4]0) work, without case (mtas_3300)
 DX   IDLST          display the expand region
 LIN / LOG           y scale            ST / OV   several plots stacked or overlaid
+KRUD N              the active 1D window with N bins summed into one (RebinX, the title says so), KRUD alone the
+                    plots' own bins ; fits and sums keep the plot's bins, the fit curves are drawn to the wider bins
 LEG  [TL TR BL BR]  a legend with the names of the plots in each 1D window, in that corner (TR first), LEG OFF none
 LEGL N TEXT         entry N of the active window's legend reads TEXT (#latex works), LEGL N the plot name, LEGL all
 LEGM DX,DY          move the active window's legend from its corner (fractions of the window, LEGM -0.2,0 a fifth left),

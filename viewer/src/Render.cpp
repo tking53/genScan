@@ -14,6 +14,7 @@
 #include "TList.h"
 #include "TMarker.h"
 #include "TROOT.h"
+#include "TError.h"
 #include "TPDF.h"
 #include "TStyle.h"
 #include "TStyle.h"
@@ -681,6 +682,14 @@ namespace Viewer {
 			his->SetBit(kCanDelete);
 			his->SetStats(false);
 			this->Theme(his);
+			if (w.krud > 1) {
+				// KRUD : the bins summed in groups for the display only, fits and sums use the plot's own bins ;
+				// KRUD says itself when bins are left over, ROOT's warning would say it again on every redraw
+				const Int_t level = gErrorIgnoreLevel;
+				gErrorIgnoreLevel = std::max(level, static_cast<Int_t>(kError));
+				his->Rebin(w.krud);
+				gErrorIgnoreLevel = level;
+			}
 			if (layers[k]->coef != 1.0) {
 				his->Scale(layers[k]->coef);
 			}
@@ -709,6 +718,9 @@ namespace Viewer {
 			his->SetMarkerColor(this->Ink(color));
 			if (k == 0 or stack) {
 				std::string title = stack ? std::string(1, layers[k]->code) + " " + layers[k]->name : w.title;
+				if (w.krud > 1 and (k == 0 or stack)) {
+					title += " (KRUD " + std::to_string(w.krud) + ")";
+				}
 				if (w.tlab and k == 0) {
 					title = *w.tlab;
 				}
@@ -734,7 +746,7 @@ namespace Viewer {
 					ymax = std::pow(10.0, ymax);
 				}
 				if (k == 0) {
-					this->DrawMarkers1D(target, w, s, fit, ymin, ymax);
+					this->DrawMarkers1D(target, w, s, fit, ymin, ymax, his);
 					if (w.showfit) {
 						this->DrawFit(target, w, fit, ymin);
 					}
@@ -757,7 +769,7 @@ namespace Viewer {
 		}
 	}
 
-	void Render::DrawMarkers1D(TPad* pad, const Window& w, const DisplaySettings& s, const FitSetup& fit, double ymin, double ymax) {
+	void Render::DrawMarkers1D(TPad* pad, const Window& w, const DisplaySettings& s, const FitSetup& fit, double ymin, double ymax, const TH1* shown) {
 		pad->cd();
 		// the lines the cursor placed : purple, from the bottom of the window up to where the cursor was
 		const int purple = kViolet + 1;
@@ -789,12 +801,12 @@ namespace Viewer {
 			m->SetBit(kCanDelete);
 			m->Draw();
 		};
-		const TH1* his = w.layers.front().hist.get();
 		const double vlo = pad->GetUxmin(), vhi = pad->GetUxmax();
 		auto inside = [&](double x) { return x >= vlo and x <= vhi; };
+		// the height of the bin as drawn (KRUD and the factor in it)
 		auto top = [&](double x) {
-			int bin = his->GetXaxis()->FindFixBin(x);
-			double y = his->GetBinContent(bin) * w.layers.front().coef;
+			int bin = shown->GetXaxis()->FindFixBin(x);
+			double y = shown->GetBinContent(bin);
 			return std::clamp(y, ymin, ymax);
 		};
 		auto energy = [&](double x) {
@@ -859,7 +871,7 @@ namespace Viewer {
 				}
 				const int color = p.on ? purple : this->Ink(kGray);
 				// after a fit the height of the fitted function at the centroid, before it the bin
-				const double y = fitted ? std::clamp(r.Total(px) * w.layers.front().coef, ymin, ymax) : top(px);
+				const double y = fitted ? std::clamp(r.Total(px) * w.layers.front().coef * w.krud, ymin, ymax) : top(px);
 				const double above = s.log ? std::min(y * 2.0, ymax) : std::min(y + 0.05 * (ymax - ymin), ymax);
 				auto* line = new TLine(px, ymin, px, above);
 				line->SetLineColor(color);
@@ -894,11 +906,13 @@ namespace Viewer {
 		}
 		pad->cd();
 		const int nsteps = std::max(50, static_cast<int>(4.0 * (r.hi - r.lo) / r.binwidth));
+		// the fit counts per bin of the plot, a KRUD display has bins KRUD times as wide
+		const double binscale = static_cast<double>(std::max(1, w.krud));
 		auto curve = [&](auto value, int color, int style, int width) {
 			auto* g = new TGraph(nsteps + 1);
 			for (int ii = 0; ii <= nsteps; ++ii) {
 				const double x = r.lo + (r.hi - r.lo) * ii / nsteps;
-				g->SetPoint(ii, x, std::max(value(x), ymin));
+				g->SetPoint(ii, x, std::max(value(x) * binscale, ymin));
 			}
 			g->SetLineColor(this->Ink(color));
 			g->SetLineStyle(style);

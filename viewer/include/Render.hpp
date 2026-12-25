@@ -84,7 +84,7 @@ namespace Viewer {
 		int Palette;
 		void Draw1D(TPad* pad, size_t ii, const Window& w, const DisplaySettings& s, const FitSetup& fit);
 		void Draw2D(TPad* pad, size_t ii, const Window& w, const DisplaySettings& s, const std::map<int, Banana>& bananas);
-		void DrawMarkers1D(TPad* pad, const Window& w, const DisplaySettings& s, const FitSetup& fit, double ymin, double ymax);
+		void DrawMarkers1D(TPad* pad, const Window& w, const DisplaySettings& s, const FitSetup& fit, double ymin, double ymax, const TH1* shown);
 		void DrawFit(TPad* pad, const Window& w, const FitSetup& fit, double ymin);
 		bool Batch;
 		GenViewerCanvas::Handler Handler;

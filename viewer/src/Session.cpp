@@ -382,7 +382,7 @@ namespace Viewer {
 				"PJSO", "PK", "PKBASE", "PLOF", "PLON", "PR", "PR1", "PR2", "PRB", "PRINT", "PRP", "PZOT", "QF", "QUIT", "RELI", "RF", "RFIT",
 				"S1", "S2", "SAH", "SAL", "SAV", "SAW", "SAX", "SET-", "SET1", "SET2", "SETH", "SETL", "SETW", "SF", "SIDA", "SKIP",
 				"SSI", "ST", "SUM", "SUM1", "SUM2", "SUML", "SWAP", "U", "USDA", "VAHI", "VALO", "VB", "VW", "VX", "WAIT", "WIN",
-				"WLIM", "WO", "WOOD", "XC", "XLAB", "YLAB", "ZLAB", "TLAB", "TOFS", "ZC", "LEG", "LEGL", "LEGM", "YC", "Z1", "Z2", "ZBL", "ZINT", "ZLEV", "ZLIN", "ZLOG", "ZMM", "ZSOF", "ZSON", "ZSYM",
+				"WLIM", "WO", "WOOD", "XC", "XLAB", "YLAB", "ZLAB", "TLAB", "TOFS", "ZC", "LEG", "LEGL", "LEGM", "KRUD", "YC", "Z1", "Z2", "ZBL", "ZINT", "ZLEV", "ZLIN", "ZLOG", "ZMM", "ZSOF", "ZSON", "ZSYM",
 			};
 			return names;
 		}

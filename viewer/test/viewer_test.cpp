@@ -641,6 +641,37 @@ namespace {
 		Check(all.find("Matrix") != std::string::npos and all.find(" x ") != std::string::npos and all.find("] [") != std::string::npos, "DDIR shows a 2D plot with both axes from its header");
 	}
 
+	/// KRUD
+	void TestKrud(const std::string& dir) {
+		std::vector<std::string> out;
+		Viewer::Session s([&out](const std::string& l) { out.push_back(l); }, true);
+		Viewer::Render& r = *s.GetRender();
+		auto drawn = [&]() -> TH1* {
+			TIter next(r.GetPad(0)->GetListOfPrimitives());
+			while (TObject* o = next()) {
+				if (o->InheritsFrom(TH1::Class())) {
+					return static_cast<TH1*>(o);
+				}
+			}
+			return nullptr;
+		};
+		Run(s, {"IN " + dir + "/scan.root ROLL", "FIG 1", "D Energy"}, out);
+		TH1* h0 = drawn();
+		const int bins = h0 ? h0->GetNbinsX() : 0;
+		const double total = h0 ? h0->Integral() : 0.0;
+		Run(s, {"KRUD 5"}, out);
+		TH1* h5 = drawn();
+		Check(h5 and h5->GetNbinsX() == bins / 5 and Near(h5->Integral(), total, 1e-6 * total + 1e-9) and std::string(h5->GetTitle()).find("(KRUD 5)") != std::string::npos, "KRUD 5 sums 5 bins into one, the counts stay");
+		Check(s.GetWindows()[0].layers.front().hist->GetNbinsX() == bins, "the plot kept by the window keeps its bins");
+		Run(s, {"D Late"}, out);
+		Check(drawn() and drawn()->GetNbinsX() == s.GetWindows()[0].layers.front().hist->GetNbinsX() / 5, "KRUD stays for the next plot of the window");
+		Run(s, {"KRUD"}, out);
+		Check(drawn() and drawn()->GetNbinsX() == s.GetWindows()[0].layers.front().hist->GetNbinsX() and std::string(drawn()->GetTitle()).find("KRUD") == std::string::npos, "KRUD alone : the plot's own bins");
+		const int errors = s.ErrorCount();
+		Run(s, {"KRUD 0", "KRUD 2.5", "KRUD 100000000", "DD Matrix", "KRUD 2"}, out);
+		Check(s.ErrorCount() == errors + 4, "KRUD needs a whole number up to the bins, and a 1D window");
+	}
+
 	/// PRINT WIN
 	void TestPrintWindow(const std::string& dir) {
 		std::vector<std::string> out;
@@ -1150,6 +1181,7 @@ int main() {
 	TestHeaders(dir);
 	TestLegend(dir);
 	TestPrintWindow(dir);
+	TestKrud(dir);
 	TestScanEnd(dir);
 	// GENVIEWER_TEST_KEEP keeps the files, to look at the PNGs
 	if (std::getenv("GENVIEWER_TEST_KEEP") == nullptr) {

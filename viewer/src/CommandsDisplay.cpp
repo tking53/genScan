@@ -120,6 +120,38 @@ namespace Viewer {
 					this->ShowWindow(ii, true);
 				}
 			}
+		} else if (v == "KRUD") {
+			// KRUD N : the active 1D window with N bins summed into one, KRUD : the plots' own bins again
+			if (this->Windows.empty() or this->Windows[this->ActiveWindow].layers.empty()) {
+				throw std::runtime_error("KRUD needs a 1D plot in the active window");
+			}
+			Window& w = this->Windows[this->ActiveWindow];
+			if (w.is2d) {
+				throw std::runtime_error("KRUD rebins 1D windows, a 2D plot is shown with bins summed by itself (DD)");
+			}
+			int n = 1;
+			if (not cmd.args.empty()) {
+				double value = 0.0;
+				if (not this->Syms.Number(cmd.args[0], value) or value < 1.0 or value != std::floor(value)) {
+					throw std::runtime_error("KRUD N : N bins into one, a whole number from 1, KRUD alone the bins as they are");
+				}
+				n = static_cast<int>(value);
+			}
+			const int nbins = w.layers.front().hist->GetNbinsX();
+			if (n > nbins) {
+				throw std::runtime_error("KRUD " + std::to_string(n) + " : the plot has " + std::to_string(nbins) + " bins");
+			}
+			w.krud = n;
+			if (n == 1) {
+				this->Out("window " + std::to_string(this->ActiveWindow + 1) + " : the plots' own bins");
+			} else {
+				std::string note = "window " + std::to_string(this->ActiveWindow + 1) + " : " + std::to_string(n) + " bins into one";
+				if (nbins % n != 0) {
+					note += " (" + std::to_string(nbins % n) + " bins left over at the top go to the overflow)";
+				}
+				this->Out(note + ", fits and sums use the plot's own bins");
+			}
+			this->ShowWindow(this->ActiveWindow, true);
 		} else if (v == "LEGL" or v == "LEGM") {
 			if (this->Windows.empty()) {
 				throw std::runtime_error("there is no window, display a plot first");

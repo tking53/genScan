@@ -52,7 +52,19 @@ namespace Viewer {
 				this->Cursor.window = win;
 				this->Cursor.x = x;
 				this->Cursor.y = y;
-				this->Cursor.counts = (w.is2d ? h->GetBinContent(h->FindFixBin(x, y)) : h->GetBinContent(h->FindFixBin(x))) * w.layers.front().coef;
+				if (w.is2d) {
+					this->Cursor.counts = h->GetBinContent(h->FindFixBin(x, y)) * w.layers.front().coef;
+				} else {
+					// the bin as drawn : with KRUD the group of bins it is in
+					const int bin = h->FindFixBin(x);
+					const int k = std::max(1, w.krud);
+					const int first = bin >= 1 and bin <= h->GetNbinsX() ? ((bin - 1) / k) * k + 1 : bin;
+					double sum = 0.0;
+					for (int b = first; b < first + k and b <= h->GetNbinsX() + 1; ++b) {
+						sum += h->GetBinContent(b);
+					}
+					this->Cursor.counts = (bin >= 1 and bin <= h->GetNbinsX() ? sum : h->GetBinContent(bin)) * w.layers.front().coef;
+				}
 			}
 			return false;
 		}
