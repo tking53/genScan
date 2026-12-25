@@ -25,6 +25,7 @@ DDIR KF NAMES       with class, bins and axis ranges, DSUM KF NAMES with the cou
 LON / LOF           log everything to genviewer.log (damm.log), some commands always log
 CMD  file           run the commands of file (or file.cmd)
 PRINT file.pdf      the canvas to a pdf, png, svg ... file
+PRINT WIN [N] file  only the active window (or window N), alone at the size of the canvas
 END / QUIT / EXIT   quit
 H / HELP [ITEM]     H alone the sections, H SECTION its commands, H COMMAND that command
 file codes : N IN, O OU file, P projections, Q R S, M memory buffers (M 1 = B1, M 2 = B2))"},

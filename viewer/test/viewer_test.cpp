@@ -639,6 +639,27 @@ namespace {
 		Check(all.find("Matrix") != std::string::npos and all.find(" x ") != std::string::npos and all.find("] [") != std::string::npos, "DDIR shows a 2D plot with both axes from its header");
 	}
 
+	/// PRINT WIN
+	void TestPrintWindow(const std::string& dir) {
+		std::vector<std::string> out;
+		Viewer::Session s([&out](const std::string& l) { out.push_back(l); }, true);
+		const std::string one = dir + "/win_active.png", three = dir + "/win3.png";
+		std::filesystem::remove(one);
+		std::filesystem::remove(three);
+		Run(s, {"IN " + dir + "/scan.root ROLL", "FIG 4", "WIN 1", "D Energy", "WIN 3", "DD Matrix", "WIN 1", "PRINT WIN " + one, "PRINT WIN 3 " + three}, out);
+		Check(std::filesystem::exists(one) and std::filesystem::file_size(one) > 1000 and std::filesystem::exists(three), "PRINT WIN writes the active window and window N");
+		Viewer::Render& r = *s.GetRender();
+		bool drawn = false;
+		TIter next(r.GetPad(2)->GetListOfPrimitives());
+		while (TObject* o = next()) {
+			drawn = drawn or o->InheritsFrom(TH2::Class());
+		}
+		Check(drawn and s.GetWindows()[2].is2d, "the window on the screen is drawn again after it");
+		const int errors = s.ErrorCount();
+		Run(s, {"PRINT WIN 7 " + dir + "/x.png", "PRINT WIN", "PRINT WIN 2 " + dir + "/empty.png"}, out);
+		Check(s.ErrorCount() == errors + 3 and not std::filesystem::exists(dir + "/empty.png"), "no window 7, no file, an empty window");
+	}
+
 	/// LEG
 	void TestLegend(const std::string& dir) {
 		std::vector<std::string> out;
@@ -1117,6 +1138,7 @@ int main() {
 	TestFitMarkersPlain(dir);
 	TestHeaders(dir);
 	TestLegend(dir);
+	TestPrintWindow(dir);
 	TestScanEnd(dir);
 	// GENVIEWER_TEST_KEEP keeps the files, to look at the PNGs
 	if (std::getenv("GENVIEWER_TEST_KEEP") == nullptr) {

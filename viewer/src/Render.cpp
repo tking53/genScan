@@ -326,6 +326,36 @@ namespace Viewer {
 		return true;
 	}
 
+	bool Render::PrintWindow(size_t ii, const Window& w, const DisplaySettings& s, const std::map<int, Banana>& bananas, const FitSetup& fit, const std::string& file) {
+		// ROOT saves a pad of a divided canvas badly (no fills in png, two pdf pages), so the window is drawn again
+		// alone on a canvas of the size of the whole one, off the screen ; the caller draws the window on the screen again
+		TCanvas* c = this->GetCanvas();
+		const bool batch = gROOT->IsBatch();
+		gROOT->SetBatch(true);
+		{
+			TCanvas print("GenViewerPrint", "GenViewer print", static_cast<Int_t>(c->GetWw()), static_cast<Int_t>(c->GetWh()));
+			print.SetWindowSize(c->GetWw(), c->GetWh());
+			print.cd();
+			this->Theme(&print);
+			if (w.layers.empty() or not w.layers.front().hist) {
+				gROOT->SetBatch(batch);
+				return false;
+			}
+			if (w.is2d) {
+				this->Draw2D(&print, ii, w, s, bananas);
+			} else {
+				this->Draw1D(&print, ii, w, s, fit);
+			}
+			print.Modified();
+			print.Update();
+			print.SaveAs(file.c_str());
+			print.Clear();
+		}
+		gROOT->SetBatch(batch);
+		c->cd();
+		return true;
+	}
+
 	void Render::Crosshair(bool on) {
 		this->CrossOn = on;
 		if (not on) {

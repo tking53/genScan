@@ -135,6 +135,33 @@ namespace Viewer {
 				throw std::runtime_error("PRINT needs a file name, file.pdf or file.png");
 			}
 			std::string path = this->Syms.Substitute(cmd.rest);
+			// PRINT WIN [N] file : only the active window, or window N
+			if (cmd.Upper(0) == "WIN") {
+				std::string rest = path.substr(path.find_first_of(" ,") == std::string::npos ? path.size() : path.find_first_of(" ,"));
+				rest = rest.substr(std::min(rest.size(), rest.find_first_not_of(" ,")));
+				size_t ii = this->ActiveWindow;
+				double n = 0.0;
+				const size_t gap = rest.find_first_of(" ,");
+				if (gap != std::string::npos and this->Syms.Number(rest.substr(0, gap), n)) {
+					if (n < 1.0 or n > static_cast<double>(this->Windows.size()) or n != std::floor(n)) {
+						throw std::runtime_error("there is no window " + rest.substr(0, gap) + ", FIG " + std::to_string(this->Fig) + " has " + std::to_string(this->Windows.size()));
+					}
+					ii = static_cast<size_t>(n) - 1;
+					rest = rest.substr(gap);
+					rest = rest.substr(std::min(rest.size(), rest.find_first_not_of(" ,")));
+				}
+				if (rest.empty()) {
+					throw std::runtime_error("PRINT WIN [N] file.png : only the active window (or window N) to the file");
+				}
+				this->Flush();
+				if (not this->Draw->PrintWindow(ii, this->Windows[ii], this->Settings, this->Bananas, this->Fit, rest)) {
+					throw std::runtime_error("window " + std::to_string(ii + 1) + " shows nothing to print");
+				}
+				// the drawing for the file used the window's place in the renderer, the screen gets it back
+				this->ShowWindow(ii, true);
+				this->Out("wrote window " + std::to_string(ii + 1) + " to " + rest);
+				return true;
+			}
 			this->Flush();
 			this->Draw->Print(path);
 			this->Out("wrote " + path);
