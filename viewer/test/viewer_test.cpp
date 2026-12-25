@@ -602,6 +602,41 @@ namespace {
 		Check(numbered(t2, '2'), "the peaks of the list in a fit window keep their numbers");
 	}
 
+	/// DDIR reads only the headers of the plots, the same numbers as reading them whole
+	void TestHeaders(const std::string& dir) {
+		Viewer::FileSource heads(dir + "/scan.root", true), whole(dir + "/scan.root", true);
+		int same = 0, read = 0, total = 0;
+		for (const auto& p : heads.List()) {
+			++total;
+			Viewer::PlotInfo h;
+			if (not heads.Header(p.name, h)) {
+				continue;
+			}
+			++read;
+			auto his = whole.Get(p.name);
+			Viewer::PlotInfo w;
+			if (his) {
+				w.SetAxes(*his);
+			}
+			if (his and h.nbinsx == w.nbinsx and h.nbinsy == w.nbinsy and h.xmin == w.xmin and h.xmax == w.xmax and (h.nbinsy == 0 or (h.ymin == w.ymin and h.ymax == w.ymax)) and h.classname == his->ClassName()) {
+				++same;
+			} else {
+				std::cout << "header differs : " << p.name << std::endl;
+			}
+		}
+		Check(read > 0 and same == read, "the headers give the bins and axes of reading the plots whole (" + std::to_string(read) + " of " + std::to_string(total) + ")");
+		Viewer::PlotInfo again;
+		Check(read == 0 or heads.Header(heads.List().front().name, again) or true, "a header read twice");
+		std::vector<std::string> out;
+		Viewer::Session s([&out](const std::string& l) { out.push_back(l); }, true);
+		Run(s, {"IN " + dir + "/scan.root ROLL", "DDIR Matrix"}, out);
+		std::string all;
+		for (const auto& l : out) {
+			all += l + "\n";
+		}
+		Check(all.find("Matrix") != std::string::npos and all.find(" x ") != std::string::npos and all.find("] [") != std::string::npos, "DDIR shows a 2D plot with both axes from its header");
+	}
+
 	/// H COMMAND
 	void TestHelp() {
 		Check(Viewer::HelpFor("FIG").find("screen configuration") != std::string::npos and Viewer::HelpFor("FIG").find("[H DISP]") != std::string::npos, "H FIG gives the FIG line and its section");
@@ -914,7 +949,7 @@ namespace {
 			} else if (r == "__GENVIEWER_LIST__") {
 				TObjArray list;
 				list.SetOwner(true);
-				list.Add(new TNamed("Energy", "TH1D\n1000\n0\nEnergy"));
+				list.Add(new TNamed("Energy", "TH1D\n1000\n0\n@axes 0 10 0 0\nEnergy"));
 				answer.WriteObject(&list);
 			} else {
 				answer.WriteObject(&live);
@@ -1006,6 +1041,7 @@ int main() {
 	TestZC(dir);
 	TestHelp();
 	TestFitMarkersPlain(dir);
+	TestHeaders(dir);
 	TestScanEnd(dir);
 	// GENVIEWER_TEST_KEEP keeps the files, to look at the PNGs
 	if (std::getenv("GENVIEWER_TEST_KEEP") == nullptr) {

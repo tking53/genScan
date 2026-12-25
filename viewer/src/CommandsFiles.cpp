@@ -331,7 +331,18 @@ namespace Viewer {
 				}
 				++shown;
 				out << idtext(ids.at(p.name)) << "  " << std::left << std::setw(36) << p.name << std::right;
-				if (detail or sums) {
+				PlotInfo head;
+				if (detail and not sums and src->Header(p.name, head)) {
+					// the bins and axes without reading the contents
+					out << "  " << head.classname << " " << head.nbinsx;
+					if (head.nbinsy > 0) {
+						out << " x " << head.nbinsy;
+					}
+					out << "  [" << head.xmin << ", " << head.xmax << "]";
+					if (head.nbinsy > 0) {
+						out << " [" << head.ymin << ", " << head.ymax << "]";
+					}
+				} else if (detail or sums) {
 					auto his = src->Get(p.name);
 					if (his) {
 						if (detail) {

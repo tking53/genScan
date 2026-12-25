@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cmath>
 #include <memory>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -235,22 +236,25 @@ class PlotRegistry {
 			}
 		}
 
-		/// every plot for GenViewer : the name, and the title "class\nnbinsx\nnbinsy\ntitle"
+		/// every plot for GenViewer : the name, and the title "class\nnbinsx\nnbinsy\n@axes xmin xmax ymin ymax\ntitle"
+		/// (the axis ranges for DDIR without sending every plot ; an older GenViewer shows that line in the title)
 		TObjArray ListForViewer() {
 			TObjArray list;
 			list.SetOwner(true);
-			auto add = [&list](const std::string& name, const char* classname, int nx, int ny, const std::string& title) {
-				std::string desc = std::string(classname) + "\n" + std::to_string(nx) + "\n" + std::to_string(ny) + "\n" + title;
-				list.Add(new TNamed(name.c_str(), desc.c_str()));
+			auto add = [&list](const std::string& name, const char* classname, int nx, int ny, double x1, double x2, double y1, double y2, const std::string& title) {
+				std::ostringstream desc;
+				desc.precision(17);
+				desc << classname << "\n" << nx << "\n" << ny << "\n@axes " << x1 << " " << x2 << " " << y1 << " " << y2 << "\n" << title;
+				list.Add(new TNamed(name.c_str(), desc.str().c_str()));
 			};
 			for (const auto& [name, his] : this->Plots_1D) {
-				add(name, his->ClassName(), his->GetNbinsX(), 0, his->GetTitle());
+				add(name, his->ClassName(), his->GetNbinsX(), 0, his->GetXaxis()->GetXmin(), his->GetXaxis()->GetXmax(), 0.0, 0.0, his->GetTitle());
 			}
 			for (const auto& [name, plot] : this->Plots_2D) {
-				add(name, plot.ClassName(), plot.GetNbinsX(), plot.GetNbinsY(), plot.GetTitle());
+				add(name, plot.ClassName(), plot.GetNbinsX(), plot.GetNbinsY(), plot.GetXmin(), plot.GetXmax(), plot.GetYmin(), plot.GetYmax(), plot.GetTitle());
 			}
 			for (const auto& [name, his] : this->Plots_2DPoly) {
-				add(name, his->ClassName(), his->GetNumberOfBins(), 0, his->GetTitle());
+				add(name, his->ClassName(), his->GetNumberOfBins(), 0, his->GetXaxis()->GetXmin(), his->GetXaxis()->GetXmax(), his->GetYaxis()->GetXmin(), his->GetYaxis()->GetXmax(), his->GetTitle());
 			}
 			return list;
 		}

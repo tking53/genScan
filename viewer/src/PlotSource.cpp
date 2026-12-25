@@ -2,6 +2,7 @@
 #include <filesystem>
 #include <map>
 #include <regex>
+#include <sstream>
 #include <stdexcept>
 #include <unistd.h>
 
@@ -19,6 +20,12 @@
 #include "THStack.h"
 #include "THnBase.h"
 #include "TPad.h"
+#include "TBufferFile.h"
+#include "TAttFill.h"
+#include "TAttLine.h"
+#include "TAttMarker.h"
+#include "TAxis.h"
+#include "RZip.h"
 
 #include "PlotSource.hpp"
 
@@ -26,6 +33,116 @@ namespace Viewer {
 	bool PlotInfo::Is2D() const {
 		return this->nbinsy > 0 or this->classname.rfind("TH2", 0) == 0;
 	}
+
+	void PlotInfo::SetAxes(const TH1& his) {
+		this->nbinsx = his.GetNbinsX();
+		this->xmin = his.GetXaxis()->GetXmin();
+		this->xmax = his.GetXaxis()->GetXmax();
+		if (his.GetDimension() > 1) {
+			this->nbinsy = his.GetNbinsY();
+			this->ymin = his.GetYaxis()->GetXmin();
+			this->ymax = his.GetYaxis()->GetXmax();
+		} else {
+			this->nbinsy = 0;
+		}
+		this->hasaxes = true;
+	}
+
+	bool PlotSource::Header(const std::string& name, PlotInfo& info) {
+		for (const auto& p : this->List()) {
+			if (p.name == name and p.hasaxes) {
+				info = p;
+				return true;
+			}
+		}
+		return false;
+	}
+
+	namespace {
+		/// the bins and axes of the histogram in key, from the first compressed block alone : TH1 streams its
+		/// TNamed, TAtt*, fNcells and the axes before any bin content, and ROOT compresses big objects in blocks
+		/// of up to 16 MB. The plain TH1x and TH2x classes only, false for anything else (Get reads those)
+		bool ReadHeader(TFile& file, TKey& key, PlotInfo& info) {
+			const std::string cls = key.GetClassName();
+			const bool known = cls.size() == 4 and (cls.compare(0, 3, "TH1") == 0 or cls.compare(0, 3, "TH2") == 0) and std::string("CSIFDL").find(cls[3]) != std::string::npos;
+			if (not known) {
+				return false;
+			}
+			const int keylen = key.GetKeylen();
+			const int nbytes = key.GetNbytes() - keylen;
+			const int objlen = key.GetObjlen();
+			if (nbytes <= 0 or objlen <= 0) {
+				return false;
+			}
+			std::vector<char> raw(static_cast<size_t>(nbytes));
+			file.Seek(key.GetSeekKey() + keylen);
+			if (file.ReadBuffer(raw.data(), nbytes)) {
+				return false;
+			}
+			// the buffer starts with room for the key, as TKey::ReadObj has it, the references count from there
+			std::vector<char> buffer(static_cast<size_t>(keylen), 0);
+			if (objlen <= nbytes) {
+				buffer.insert(buffer.end(), raw.begin(), raw.end());
+			} else {
+				int srcsize = 0, tgtsize = 0;
+				if (R__unzip_header(&srcsize, reinterpret_cast<unsigned char*>(raw.data()), &tgtsize) != 0 or srcsize > nbytes or tgtsize <= 0) {
+					return false;
+				}
+				buffer.resize(static_cast<size_t>(keylen + tgtsize));
+				int out = 0;
+				R__unzip(&srcsize, reinterpret_cast<unsigned char*>(raw.data()), &tgtsize, reinterpret_cast<unsigned char*>(buffer.data() + keylen), &out);
+				if (out <= 0) {
+					return false;
+				}
+				buffer.resize(static_cast<size_t>(keylen + out));
+			}
+			TBufferFile b(TBuffer::kRead, static_cast<Int_t>(buffer.size()), buffer.data(), kFALSE);
+			b.SetParent(&file);
+			b.SetBufferOffset(keylen);
+			const bool is2d = cls[2] == '2';
+			UInt_t start = 0, count = 0;
+			// TH1F or TH2F ..., then TH2, then TH1
+			b.ReadVersion(&start, &count);
+			if (is2d) {
+				b.ReadVersion(&start, &count);
+			}
+			if (b.ReadVersion(&start, &count) < 3) {
+				return false;
+			}
+			TNamed named;
+			named.Streamer(b);
+			TAttLine line;
+			line.Streamer(b);
+			TAttFill fill;
+			fill.Streamer(b);
+			TAttMarker marker;
+			marker.Streamer(b);
+			Int_t ncells = 0;
+			b >> ncells;
+			TAxis xaxis, yaxis;
+			xaxis.Streamer(b);
+			if (is2d) {
+				yaxis.Streamer(b);
+			}
+			// read past what the block holds, or numbers that do not fit together : not trusted
+			if (b.Length() > static_cast<Int_t>(buffer.size()) or xaxis.GetNbins() <= 0 or (is2d and yaxis.GetNbins() <= 0)) {
+				return false;
+			}
+			const long cells = (xaxis.GetNbins() + 2L) * (is2d ? yaxis.GetNbins() + 2L : 1L);
+			if (cells != ncells) {
+				return false;
+			}
+			info.classname = cls;
+			info.nbinsx = xaxis.GetNbins();
+			info.xmin = xaxis.GetXmin();
+			info.xmax = xaxis.GetXmax();
+			info.nbinsy = is2d ? yaxis.GetNbins() : 0;
+			info.ymin = yaxis.GetXmin();
+			info.ymax = yaxis.GetXmax();
+			info.hasaxes = true;
+			return true;
+		}
+	} // namespace
 
 	int PlotSource::FindID(const std::string& name) {
 		const auto& plots = this->List();
@@ -273,6 +390,7 @@ namespace Viewer {
 				Recipe r;
 				r.file = fileidx;
 				r.key = full;
+				r.tkey = key;
 				this->Plots.push_back(info);
 				this->Recipes.push_back(r);
 			} else if (cls->InheritsFrom(TH3::Class()) or cls->InheritsFrom(THnBase::Class()) or cls->InheritsFrom(TPad::Class()) or cls->InheritsFrom(TCollection::Class()) or cls->InheritsFrom(TFolder::Class()) or cls->InheritsFrom(THStack::Class())) {
@@ -332,12 +450,33 @@ namespace Viewer {
 			if (not his) {
 				return nullptr;
 			}
-			// the number of bins is only known once read
-			this->Plots[ii].nbinsx = his->GetNbinsX();
-			this->Plots[ii].nbinsy = his->GetDimension() > 1 ? his->GetNbinsY() : 0;
+			// the number of bins is only known once read (or its header)
+			this->Plots[ii].SetAxes(*his);
 			return his;
 		}
 		return nullptr;
+	}
+
+	bool FileSource::Header(const std::string& name, PlotInfo& info) {
+		for (size_t ii = 0; ii < this->Plots.size(); ++ii) {
+			if (this->Plots[ii].name != name) {
+				continue;
+			}
+			PlotInfo& p = this->Plots[ii];
+			const Recipe& r = this->Recipes[ii];
+			if (not p.hasaxes and r.tkey != nullptr) {
+				PlotInfo read = p;
+				if (ReadHeader(*this->Files[r.file], *r.tkey, read)) {
+					p = read;
+				}
+			}
+			if (p.hasaxes) {
+				info = p;
+				return true;
+			}
+			return false;
+		}
+		return false;
 	}
 
 	std::string FileSource::Describe() const {
@@ -450,6 +589,16 @@ namespace Viewer {
 				info.nbinsx = std::stoi(parts[1]);
 				info.nbinsy = std::stoi(parts[2]);
 				info.title = desc.substr(start);
+				// newer scans send the axis ranges on a line of their own before the title
+				const std::string tag = "@axes ";
+				if (info.title.compare(0, tag.size(), tag) == 0) {
+					const auto end = info.title.find('\n');
+					std::istringstream axes(info.title.substr(tag.size(), end == std::string::npos ? std::string::npos : end - tag.size()));
+					if (axes >> info.xmin >> info.xmax >> info.ymin >> info.ymax) {
+						info.hasaxes = true;
+					}
+					info.title = end == std::string::npos ? std::string() : info.title.substr(end + 1);
+				}
 			}
 			plots.push_back(info);
 		}

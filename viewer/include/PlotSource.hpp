@@ -11,6 +11,8 @@
 #include "TH1.h"
 #include "TSocket.h"
 
+class TKey;
+
 namespace Viewer {
 	/// what GenViewer knows about a plot before reading it
 	struct PlotInfo {
@@ -19,7 +21,12 @@ namespace Viewer {
 		std::string title;
 		int nbinsx = 0;
 		int nbinsy = 0;
+		/// the axis ranges, once known (from the live list, a header or a read)
+		bool hasaxes = false;
+		double xmin = 0.0, xmax = 0.0, ymin = 0.0, ymax = 0.0;
 		bool Is2D() const;
+		/// the bins and axis ranges of his
+		void SetAxes(const TH1& his);
 	};
 
 	/// a place plots come from, a live GenScanor or a ROOT file
@@ -35,6 +42,9 @@ namespace Viewer {
 		virtual bool IsLive() const = 0;
 		/// the index + 1 of name in List(), 0 if there is none
 		int FindID(const std::string& name);
+		/// the class, bins and axis ranges of a plot without reading its contents when the source can (DDIR),
+		/// false when only Get can tell
+		virtual bool Header(const std::string& name, PlotInfo& info);
 	};
 
 	/// the histograms of one genScan output, prefix.root and the files the trees rolled over into (prefix_N.root)
@@ -45,6 +55,8 @@ namespace Viewer {
 		explicit FileSource(const std::string& path, bool rollover = false);
 		const std::vector<PlotInfo>& List() override;
 		std::unique_ptr<TH1> Get(const std::string& name) override;
+		/// reads only the start of the object, the axes come before the bin contents
+		bool Header(const std::string& name, PlotInfo& info) override;
 		std::string Describe() const override;
 		bool IsLive() const override { return false; }
 		/// the files read, the first is path
@@ -64,6 +76,9 @@ namespace Viewer {
 			std::vector<std::string> inner;
 			int ax = -1;
 			int ay = -1;
+			/// the key of a plot stored as itself, for Header
+			TKey* tkey;
+			Recipe() : tkey(nullptr) {}
 		};
 		void Walk(TDirectory* dir, const std::string& path, size_t fileidx);
 		/// the plots an object read from the file holds
