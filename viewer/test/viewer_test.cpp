@@ -562,6 +562,7 @@ namespace {
 	/// H COMMAND
 	void TestHelp() {
 		Check(Viewer::HelpFor("FIG").find("screen configuration") != std::string::npos and Viewer::HelpFor("FIG").find("[H DISP]") != std::string::npos, "H FIG gives the FIG line and its section");
+		Check(Viewer::HelpFor("FIG").find("20-[][][][]") != std::string::npos and Viewer::HelpFor("DISP").find("20-[][][][]") == std::string::npos, "H FIG draws the configurations");
 		const std::string zc = Viewer::HelpFor("ZC");
 		Check(zc.find("ZC LO,HI") != std::string::npos and zc.find("X keeps a side automatic") != std::string::npos, "H ZC with the line that goes on from it");
 		Check(Viewer::HelpFor("D").find("(D)") == std::string::npos and Viewer::HelpFor("D").find("IDLST") != std::string::npos, "H D is the command, not the cursor keys");

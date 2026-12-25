@@ -36,7 +36,7 @@ U                   read every plot on the screen again now
 When the scan ends GenViewer waits for GenScanor to write its output (the pid of the scan on this
 computer, a file that stops growing on another) and then shows the same plots from the .root file.)"},
 			{"DISP", R"(DISP - 1D display
-FIG  N              screen configuration 1-20 (damm's layouts), WIN N the window for the next display
+FIG  N              screen configuration 1-20 (damm's layouts, H FIG draws them), WIN N the window for the next display
 D    IDLST          display, IDLST is [KF] [C] ID [C] ID ... or IDA TO IDB [INC] (the IDs in the range), names and globs (Raw_*, MTAS_33[0-4]0) work, without case (mtas_3300)
 DX   IDLST          display the expand region
 LIN / LOG           y scale            ST / OV   several plots stacked or overlaid
@@ -204,6 +204,31 @@ WAIT MS             wait (at most 60000 ms)    WO  wait for RETURN)"},
 					also += "  " + line + "   [H " + key + "]\n";
 				}
 			}
+		}
+		// the commands that have more to say than a line
+		static const std::map<std::string, std::string> more = {
+			{"FIG", R"(
+Default screen FIG ID's & associated configurations ........................
+
+ 1-[]     2-[][]   3-[][]   4-[][]   5-[][]   6-[][]   7-[][]   8-[][]
+                     []       [][]     []       [][]     []       [][]
+                                       []       [][]     []       [][]
+                                                         []       [][]
+
+ 9-[][]  10-[][]  11-[--]  12-[--]  13-[--]  14-[--]  15-[][][]
+   []       [][]              [--]     [--]     [--]     [][][]
+   []       [][]                       [--]     [--]     [][][]
+   []       [][]                                [--]     [][][]
+   []       [][]                                         [][][]
+
+16-[2D]  17-[2D]  18-[2D]  19-[2D]  20-[][][][]
+                                       [][][][]
+                                       [][][][]
+                                       [][][][]
+                                       [][][][]
+)"}};
+		if (auto extra = more.find(item); extra != more.end()) {
+			own += extra->second;
 		}
 		if (not own.empty() or not also.empty()) {
 			std::string out = own;
