@@ -557,23 +557,28 @@ namespace {
 		Check(GlobMatch("a[b", "a[b") and not Viewer::HasGlob("a[b") and Viewer::HasGlob("x[12]") and GlobMatch("[]x]", "]"), "an unclosed [ is a plain character, ] first is a member");
 	}
 
-	/// PB : the x spectrum of single y bins
+	/// PBY / PBX : the x spectrum of single y bins, the y spectrum of single x bins
 	void TestSingleBins(const std::string& dir) {
 		std::vector<std::string> out;
 		Viewer::Session s([&out](const std::string& l) { out.push_back(l); }, true);
 		Run(s, {"IN " + dir + "/scan.root ROLL", "GY Matrix,30,30"}, out);
 		const double gated = s.GetBuffers().Get(1) ? s.GetBuffers().Get(1)->Integral() : -1.0;
-		Run(s, {"PB Matrix,30"}, out);
+		Run(s, {"PBY Matrix,30"}, out);
 		auto p = s.GetSource('P');
 		auto one = p ? p->Get("Matrix_y30") : nullptr;
-		Check(one and gated > 0 and Near(one->Integral(), gated, 1e-9), "PB Matrix,30 is the x spectrum of y bin 30, as GY Matrix,30,30");
-		Check(s.GetWindows()[0].layers.size() == 1 and s.GetWindows()[0].layers.front().code == 'P' and s.GetWindows()[0].layers.front().name == "Matrix_y30", "PB draws what it made");
+		Check(one and gated > 0 and Near(one->Integral(), gated, 1e-9), "PBY Matrix,30 is the x spectrum of y bin 30, as GY Matrix,30,30");
+		Check(s.GetWindows()[0].layers.size() == 1 and s.GetWindows()[0].layers.front().code == 'P' and s.GetWindows()[0].layers.front().name == "Matrix_y30", "PBY draws what it made");
 		Check(s.GetWindows()[0].title.find("P " + Viewer::FormatId(s.IdOf('P', "Matrix_y30")) + " Matrix_y30") != std::string::npos, "the window title has the ID");
-		Run(s, {"PB matrix,10,20", "PB Matrix 40 TO 46 3"}, out);
+		Run(s, {"PBY matrix,10,20", "PBY Matrix 40 TO 46 3"}, out);
 		Check(p->Get("Matrix_y10") and p->Get("Matrix_y20") and p->Get("Matrix_y40") and p->Get("Matrix_y43") and p->Get("Matrix_y46") and not p->Get("Matrix_y41"), "several bins and BIN TO BIN INC");
-		Check(s.GetWindows()[0].layers.size() == 3, "the projections of one PB are drawn together");
-		Run(s, {"PB Matrix", "PB Energy,3"}, out);
-		Check(s.ErrorCount() == 2, "PB needs bins and a 2D plot");
+		Check(s.GetWindows()[0].layers.size() == 3, "the projections of one PBY are drawn together");
+		Run(s, {"PBY Matrix", "PBY Energy,3", "PB Matrix,3"}, out);
+		Check(s.ErrorCount() == 3, "PBY needs bins and a 2D plot, PB is gone");
+		Run(s, {"GX Matrix,25,25"}, out);
+		const double xgated = s.GetBuffers().Get(1) ? s.GetBuffers().Get(1)->Integral() : -1.0;
+		Run(s, {"PBX Matrix,25,26"}, out);
+		auto xone = p->Get("Matrix_x25");
+		Check(xone and xgated > 0 and Near(xone->Integral(), xgated, 1e-9) and p->Get("Matrix_x26") and s.GetWindows()[0].layers.size() == 2, "PBX Matrix,25 is the y spectrum of x bin 25, as GX Matrix,25,25");
 	}
 
 	/// plot names in commands are case blind, the exact name first

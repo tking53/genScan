@@ -319,19 +319,21 @@ namespace Viewer {
 				b->SetBinContent(ch + 1, static_cast<double>(static_cast<long long>(b->GetBinContent(ch + 1)) & mask));
 			}
 			changed();
-		} else if (v == "PB") {
-			// PB [KF] ID,BIN[,BIN ...] or PB [KF] ID BIN TO BIN [INC] : the x spectrum of each y bin on its own,
-			// into P as <name>_y<bin> (and the OU file when one is open), then drawn
+		} else if (v == "PBY" or v == "PBX") {
+			// PBY [KF] ID,BIN[,BIN ...] or PBY [KF] ID BIN TO BIN [INC] : the x spectrum of each y bin on its own,
+			// into P as <name>_y<bin> (and the OU file when one is open), then drawn ; PBX the y spectrum of each x bin
+			const bool onx = v == "PBX";
+			const std::string axis = onx ? "x" : "y";
 			std::vector<std::string> args = cmd.args;
 			CommandLine which;
-			which.verb = "PB";
+			which.verb = v;
 			size_t at = 0;
 			if (not args.empty() and args[0].size() == 1 and std::string("MNOPQRS").find(static_cast<char>(std::toupper(static_cast<unsigned char>(args[0][0])))) != std::string::npos) {
 				which.args.push_back(args[0]);
 				at = 1;
 			}
 			if (at >= args.size()) {
-				throw std::runtime_error("PB needs a 2D plot and its y bins : PB Raw,7 or PB Raw,7,12 or PB Raw 7 TO 12");
+				throw std::runtime_error(v + " needs a 2D plot and its " + axis + " bins : " + v + " Raw,7 or " + v + " Raw,7,12 or " + v + " Raw 7 TO 12");
 			}
 			which.args.push_back(args[at++]);
 			std::vector<double> bins;
@@ -355,21 +357,21 @@ namespace Viewer {
 					continue;
 				}
 				if (not this->Syms.Number(args[at], value)) {
-					throw std::runtime_error("PB : " + args[at] + " is not a bin");
+					throw std::runtime_error(v + " : " + args[at] + " is not a bin");
 				}
 				bins.push_back(value);
 			}
 			if (bins.empty()) {
-				throw std::runtime_error("PB needs the y bins : PB Raw,7 or PB Raw,7,12 or PB Raw 7 TO 12");
+				throw std::runtime_error(v + " needs the " + axis + " bins : " + v + " Raw,7 or " + v + " Raw,7,12 or " + v + " Raw 7 TO 12");
 			}
 			std::vector<Ref> shown;
 			for (const auto& ref : this->ResolveIDs(which, 0, 'N', false)) {
 				for (double b : bins) {
-					// the bin that holds b, as GY B,B
-					auto h = this->Gate(ref, false, b, b);
-					const std::string name = ref.name + "_y" + FormatValue(b);
+					// the bin that holds b, as GY B,B (PBY) or GX B,B (PBX)
+					auto h = this->Gate(ref, onx, b, b);
+					const std::string name = ref.name + "_" + axis + FormatValue(b);
 					h->SetName(name.c_str());
-					h->SetTitle((ref.name + " y bin " + FormatValue(b)).c_str());
+					h->SetTitle((ref.name + " " + axis + " bin " + FormatValue(b)).c_str());
 					this->Projections->Put(name, *h);
 					if (this->OutputFile) {
 						this->WriteOutput(*h, name);
