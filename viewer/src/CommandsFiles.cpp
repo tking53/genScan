@@ -153,6 +153,18 @@ namespace Viewer {
 			auto f = std::make_shared<FileSource>(what);
 			src = f;
 			std::string text = std::string(1, code) + " : " + f->Describe() + ", " + std::to_string(f->List().size()) + " plots";
+			// a file with no histograms : say what it does hold
+			const auto& others = f->GetOthers();
+			if (f->List().empty() and not others.empty()) {
+				text += "\nthere are no histograms in it, it holds";
+				for (size_t ii = 0; ii < others.size() and ii < 12; ++ii) {
+					text += (ii == 0 ? " " : ", ") + others[ii].first + " " + others[ii].second;
+				}
+				if (others.size() > 12) {
+					text += " and " + std::to_string(others.size() - 12) + " more";
+				}
+				text += "\n(trees and ntuples are not plots, ROOT draws them)";
+			}
 			this->Out(text);
 		}
 		this->Sources[code] = src;

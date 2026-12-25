@@ -51,13 +51,29 @@ namespace Viewer {
 		/// prefix.root and prefix_N.root that exist, sorted by N
 		static std::vector<std::string> FindFiles(const std::string& path);
 
+		/// what the file holds besides plots (trees, graphs, ...), class and name, for a file with no plots
+		const std::vector<std::pair<std::string, std::string>>& GetOthers() const { return this->Others; }
+
 	private:
+		/// where a plot comes from : a key of a file, maybe an object inside it (a canvas, pad, list, folder or stack),
+		/// maybe a projection of a 3D or N dimensional histogram on axis ax (1D) or ay against ax (2D)
+		struct Recipe {
+			size_t file = 0;
+			std::string key;
+			std::vector<std::string> inner;
+			int ax = -1;
+			int ay = -1;
+		};
 		void Walk(TDirectory* dir, const std::string& path, size_t fileidx);
+		/// the plots an object read from the file holds
+		void AddObject(TObject* obj, const std::string& name, const Recipe& recipe, int depth);
+		void AddPlot(const std::string& name, const std::string& classname, const std::string& title, int nx, int ny, const Recipe& recipe);
 		std::vector<std::string> FileNames;
 		std::vector<std::unique_ptr<TFile>> Files;
 		std::vector<PlotInfo> Plots;
-		/// the file each plot is read from, the last one that has it
-		std::vector<size_t> PlotFile;
+		/// how each plot is read, from the last file that has it
+		std::vector<Recipe> Recipes;
+		std::vector<std::pair<std::string, std::string>> Others;
 	};
 
 	/// a running GenScanor, through the port of its plot server

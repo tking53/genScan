@@ -12,7 +12,13 @@
 #include "TMessage.h"
 #include "TNamed.h"
 #include "TObjArray.h"
+#include "TCollection.h"
+#include "TFolder.h"
 #include "TH2.h"
+#include "TH3.h"
+#include "THStack.h"
+#include "THnBase.h"
+#include "TPad.h"
 
 #include "PlotSource.hpp"
 
@@ -88,15 +94,141 @@ namespace Viewer {
 			this->Walk(this->Files[ii].get(), "", ii);
 		}
 		// one entry per name, read from the last file that has it (the plots go into the last rollover file)
-		std::map<std::string, std::pair<PlotInfo, size_t>> unique;
+		std::map<std::string, std::pair<PlotInfo, Recipe>> unique;
 		for (size_t ii = 0; ii < this->Plots.size(); ++ii) {
-			unique[this->Plots[ii].name] = {this->Plots[ii], this->PlotFile[ii]};
+			unique[this->Plots[ii].name] = {this->Plots[ii], this->Recipes[ii]};
 		}
 		this->Plots.clear();
-		this->PlotFile.clear();
+		this->Recipes.clear();
 		for (auto& [name, entry] : unique) {
 			this->Plots.push_back(entry.first);
-			this->PlotFile.push_back(entry.second);
+			this->Recipes.push_back(entry.second);
+		}
+	}
+
+	namespace {
+		/// the axes of an N dimensional histogram by name when they have usable names, else ax0, ax1 ...
+		std::vector<std::string> AxisNames(const THnBase& hn) {
+			std::vector<std::string> names;
+			for (int ii = 0; ii < hn.GetNdimensions(); ++ii) {
+				std::string n = hn.GetAxis(ii)->GetName();
+				const bool usable = not n.empty() and n.find_first_of(" ,():/*?") == std::string::npos and std::find(names.begin(), names.end(), n) == names.end();
+				names.push_back(usable ? n : "ax" + std::to_string(ii));
+			}
+			return names;
+		}
+
+		/// the objects inside a container, nullptr when obj holds none
+		TCollection* Contents(TObject* obj) {
+			if (obj->InheritsFrom(TPad::Class())) {
+				return static_cast<TPad*>(obj)->GetListOfPrimitives();
+			}
+			if (obj->InheritsFrom(THStack::Class())) {
+				return static_cast<THStack*>(obj)->GetHists();
+			}
+			if (obj->InheritsFrom(TFolder::Class())) {
+				return static_cast<TFolder*>(obj)->GetListOfFolders();
+			}
+			if (obj->InheritsFrom(TCollection::Class())) {
+				return static_cast<TCollection*>(obj);
+			}
+			return nullptr;
+		}
+
+		/// a projection of a 3D or N dimensional histogram, x is the horizontal axis
+		TH1* Project(TObject* obj, int ax, int ay, const std::string& name) {
+			TH1* out = nullptr;
+			if (obj->InheritsFrom(TH3::Class())) {
+				const char letters[] = "xyz";
+				std::string option = ay < 0 ? std::string(1, letters[ax]) : std::string(1, letters[ay]) + letters[ax];
+				auto* h3 = static_cast<TH3*>(obj);
+				// Project3D reads every letter of its option, the result is renamed below
+				out = h3->Project3D(option.c_str());
+			} else if (obj->InheritsFrom(THnBase::Class())) {
+				auto* hn = static_cast<THnBase*>(obj);
+				out = ay < 0 ? static_cast<TH1*>(hn->Projection(ax)) : static_cast<TH1*>(hn->Projection(ay, ax));
+			}
+			if (out != nullptr) {
+				out->SetDirectory(nullptr);
+				out->SetName(name.c_str());
+			}
+			return out;
+		}
+	} // namespace
+
+	void FileSource::AddPlot(const std::string& name, const std::string& classname, const std::string& title, int nx, int ny, const Recipe& recipe) {
+		PlotInfo info;
+		info.name = name;
+		info.classname = classname;
+		info.title = title;
+		info.nbinsx = nx;
+		info.nbinsy = ny;
+		this->Plots.push_back(info);
+		this->Recipes.push_back(recipe);
+	}
+
+	void FileSource::AddObject(TObject* obj, const std::string& name, const Recipe& recipe, int depth) {
+		if (obj == nullptr or depth > 8) {
+			return;
+		}
+		if (obj->InheritsFrom(TH3::Class())) {
+			// a 3D histogram is shown by its three 1D and three 2D projections
+			auto* h3 = static_cast<TH3*>(obj);
+			const TAxis* axes[3] = {h3->GetXaxis(), h3->GetYaxis(), h3->GetZaxis()};
+			const char letters[] = "xyz";
+			for (int a = 0; a < 3; ++a) {
+				Recipe r = recipe;
+				r.ax = a;
+				AddPlot(name + ":" + letters[a], "TH1D", std::string(h3->GetTitle()) + " (" + letters[a] + " projection)", axes[a]->GetNbins(), 0, r);
+			}
+			for (int a = 0; a < 3; ++a) {
+				for (int b = a + 1; b < 3; ++b) {
+					Recipe r = recipe;
+					r.ax = a;
+					r.ay = b;
+					AddPlot(name + ":" + letters[b] + "_vs_" + letters[a], "TH2D", std::string(h3->GetTitle()) + " (" + letters[b] + " vs " + letters[a] + ")", axes[a]->GetNbins(), axes[b]->GetNbins(), r);
+				}
+			}
+			return;
+		}
+		if (obj->InheritsFrom(THnBase::Class())) {
+			auto* hn = static_cast<THnBase*>(obj);
+			const auto names = AxisNames(*hn);
+			const int n = hn->GetNdimensions();
+			for (int a = 0; a < n; ++a) {
+				Recipe r = recipe;
+				r.ax = a;
+				AddPlot(name + ":" + names[a], "TH1D", std::string(hn->GetTitle()) + " (" + names[a] + ")", hn->GetAxis(a)->GetNbins(), 0, r);
+			}
+			for (int a = 0; a < n; ++a) {
+				for (int b = a + 1; b < n; ++b) {
+					Recipe r = recipe;
+					r.ax = a;
+					r.ay = b;
+					AddPlot(name + ":" + names[b] + "_vs_" + names[a], "TH2D", std::string(hn->GetTitle()) + " (" + names[b] + " vs " + names[a] + ")", hn->GetAxis(a)->GetNbins(), hn->GetAxis(b)->GetNbins(), r);
+				}
+			}
+			return;
+		}
+		if (obj->InheritsFrom(TH1::Class())) {
+			auto* his = static_cast<TH1*>(obj);
+			AddPlot(name, his->ClassName(), his->GetTitle(), his->GetNbinsX(), his->GetDimension() > 1 ? his->GetNbinsY() : 0, recipe);
+			return;
+		}
+		if (TCollection* items = Contents(obj)) {
+			std::vector<std::string> seen;
+			TIter next(items);
+			while (TObject* item = next()) {
+				const std::string inner = item->GetName();
+				// a plot drawn twice in a canvas is listed once
+				if (inner.empty() or std::find(seen.begin(), seen.end(), inner) != seen.end()) {
+					continue;
+				}
+				seen.push_back(inner);
+				Recipe r = recipe;
+				r.inner.push_back(inner);
+				this->AddObject(item, name + "/" + inner, r, depth + 1);
+			}
 		}
 	}
 
@@ -120,15 +252,35 @@ namespace Viewer {
 				if (sub != nullptr) {
 					this->Walk(sub, full, fileidx);
 				}
-			} else if (cls->InheritsFrom(TH1::Class()) and not cls->InheritsFrom("TH3")) {
+			} else if (cls->InheritsFrom(TH1::Class()) and not cls->InheritsFrom(TH3::Class())) {
+				// 1D and 2D plots are read when shown, the number of bins is known then
 				PlotInfo info;
 				info.name = full;
 				info.classname = key->GetClassName();
 				info.title = key->GetTitle();
 				info.nbinsx = 0;
 				info.nbinsy = cls->InheritsFrom(TH2::Class()) ? -1 : 0;
+				Recipe r;
+				r.file = fileidx;
+				r.key = full;
 				this->Plots.push_back(info);
-				this->PlotFile.push_back(fileidx);
+				this->Recipes.push_back(r);
+			} else if (cls->InheritsFrom(TH3::Class()) or cls->InheritsFrom(THnBase::Class()) or cls->InheritsFrom(TPad::Class()) or cls->InheritsFrom(TCollection::Class()) or cls->InheritsFrom(TFolder::Class()) or cls->InheritsFrom(THStack::Class())) {
+				// the plots inside are found by reading the object
+				std::unique_ptr<TObject> obj(key->ReadObj());
+				if (obj and obj->InheritsFrom(TH1::Class())) {
+					static_cast<TH1*>(obj.get())->SetDirectory(nullptr);
+				}
+				Recipe r;
+				r.file = fileidx;
+				r.key = full;
+				const size_t before = this->Plots.size();
+				this->AddObject(obj.get(), full, r, 0);
+				if (this->Plots.size() == before) {
+					this->Others.push_back({key->GetClassName(), full});
+				}
+			} else {
+				this->Others.push_back({key->GetClassName(), full});
 			}
 		}
 	}
@@ -142,15 +294,38 @@ namespace Viewer {
 			if (this->Plots[ii].name != name) {
 				continue;
 			}
-			auto* his = this->Files[this->PlotFile[ii]]->Get<TH1>(name.c_str());
-			if (his == nullptr) {
+			const Recipe& r = this->Recipes[ii];
+			std::unique_ptr<TObject> top(this->Files[r.file]->Get<TObject>(r.key.c_str()));
+			if (not top) {
 				return nullptr;
 			}
-			his->SetDirectory(nullptr);
+			if (top->InheritsFrom(TH1::Class())) {
+				static_cast<TH1*>(top.get())->SetDirectory(nullptr);
+			}
+			// down to the object inside a canvas, list, folder or stack, owned by top
+			TObject* obj = top.get();
+			for (const auto& inner : r.inner) {
+				TCollection* items = Contents(obj);
+				obj = items ? items->FindObject(inner.c_str()) : nullptr;
+				if (obj == nullptr) {
+					return nullptr;
+				}
+			}
+			std::unique_ptr<TH1> his;
+			if (r.ax >= 0) {
+				his.reset(Project(obj, r.ax, r.ay, name));
+			} else if (obj == top.get()) {
+				his.reset(static_cast<TH1*>(top.release()));
+			} else if (obj->InheritsFrom(TH1::Class())) {
+				his = DetachedClone(*static_cast<TH1*>(obj), name);
+			}
+			if (not his) {
+				return nullptr;
+			}
 			// the number of bins is only known once read
 			this->Plots[ii].nbinsx = his->GetNbinsX();
 			this->Plots[ii].nbinsy = his->GetDimension() > 1 ? his->GetNbinsY() : 0;
-			return std::unique_ptr<TH1>(his);
+			return his;
 		}
 		return nullptr;
 	}

@@ -15,7 +15,12 @@
 #include <spdlog/sinks/null_sink.h>
 #include <spdlog/spdlog.h>
 
+#include "TCanvas.h"
 #include "TCutG.h"
+#include "TH3D.h"
+#include "THn.h"
+#include "TList.h"
+#include "TNtuple.h"
 #include "TFile.h"
 #include "TH1D.h"
 #include "TH2D.h"
@@ -291,6 +296,72 @@ namespace {
 		Check(s.ErrorCount() == 0, "no errors in the session");
 	}
 
+	/// a ROOT file that is not genScan output : a TH3, a THn, plots in a canvas and in a list, and a file of only an ntuple
+	void TestOtherFiles(const std::string& dir) {
+		const std::string path = dir + "/other.root";
+		{
+			TFile f(path.c_str(), "RECREATE");
+			TH3D h3("cube", "cube", 10, 0, 10, 20, 0, 20, 30, 0, 30);
+			h3.SetBinContent(2, 3, 4, 100);
+			h3.SetBinContent(5, 6, 7, 50);
+			h3.Write();
+			int bins[2] = {8, 9};
+			double lo[2] = {0, 0}, hi[2] = {8, 9};
+			THnD hn("grid", "grid", 2, bins, lo, hi);
+			hn.GetAxis(0)->SetName("psd");
+			hn.GetAxis(1)->SetName("llr");
+			double point[2] = {1.5, 2.5};
+			hn.Fill(point, 7);
+			hn.Write();
+			TCanvas c("can", "can", 400, 300);
+			c.Divide(2, 1);
+			c.cd(1);
+			auto* drawn = new TH1D("inpad", "inpad", 50, 0, 50);
+			drawn->SetBinContent(10, 33);
+			drawn->SetDirectory(nullptr);
+			drawn->Draw();
+			c.Write();
+			TList list;
+			list.SetOwner(true);
+			auto* listed = new TH2D("inlist", "inlist", 5, 0, 5, 5, 0, 5);
+			listed->SetDirectory(nullptr);
+			listed->SetBinContent(2, 2, 9);
+			list.Add(listed);
+			list.Write("hists", TObject::kSingleKey);
+		}
+		{
+			TFile f((dir + "/tuple.root").c_str(), "RECREATE");
+			TNtuple t("events", "events", "e:t");
+			t.Fill(1, 2);
+			t.Write();
+		}
+		std::vector<std::string> out;
+		Viewer::Session s([&out](const std::string& l) { out.push_back(l); }, true);
+		Run(s, {"IN " + path}, out);
+		auto src = s.GetSource('N');
+		std::vector<std::string> names;
+		for (const auto& p : src->List()) {
+			names.push_back(p.name);
+		}
+		auto listed = [&](const std::string& n) { return std::find(names.begin(), names.end(), n) != names.end(); };
+		Check(listed("cube:x") and listed("cube:y") and listed("cube:z") and listed("cube:y_vs_x") and listed("cube:z_vs_x") and listed("cube:z_vs_y"), "a TH3 is listed by its projections");
+		Check(listed("grid:psd") and listed("grid:llr") and listed("grid:llr_vs_psd"), "a THn is listed by its projections, named by its axes");
+		Check(listed("can/can_1/inpad") and listed("hists/inlist"), "plots in a canvas pad and in a list are found");
+		auto zx = src->Get("cube:z_vs_x");
+		Check(zx and zx->GetNbinsX() == 10 and zx->GetNbinsY() == 30 and Near(zx->GetBinContent(2, 4), 100, 0) and Near(zx->Integral(), 150, 0), "the z vs x projection has x across and z up");
+		auto y = src->Get("cube:y");
+		Check(y and y->GetNbinsX() == 20 and Near(y->GetBinContent(6), 50, 0), "a 1D projection of the TH3");
+		auto g = src->Get("grid:llr_vs_psd");
+		Check(g and g->GetNbinsX() == 8 and g->GetNbinsY() == 9 and Near(g->GetBinContent(2, 3), 7, 0), "the THn projection has its first axis across");
+		auto p = src->Get("can/can_1/inpad");
+		Check(p and Near(p->GetBinContent(10), 33, 0), "the plot is read out of the canvas");
+		auto l = src->Get("hists/inlist");
+		Check(l and Near(l->GetBinContent(2, 2), 9, 0), "the plot is read out of the list");
+		Run(s, {"DD 6", "D can/*", "IN " + dir + "/tuple.root"}, out);
+		Check(Contains(out, "0 plots") and Contains(out, "TNtuple events"), "a file of only an ntuple says what it holds");
+		Check(s.ErrorCount() == 0, "no errors with the other files");
+	}
+
 	/// a GenScanor stand in : answers INFO with the pid of a child that ends soon, LIST and one plot, then closes
 	void FakeScan(int port, int pid, const std::string& prefix, std::atomic<bool>& ready) {
 		TServerSocket server(port, true);
@@ -384,6 +455,7 @@ int main() {
 	TestBuffers();
 	TestFit();
 	TestSession(dir);
+	TestOtherFiles(dir);
 	TestScanEnd(dir);
 	std::filesystem::remove_all(dir);
 	std::cout << (failures == 0 ? "all GenViewer tests passed" : std::to_string(failures) + " GenViewer tests failed") << std::endl;

@@ -16,6 +16,14 @@ GenViewer -i run.root -b -e "DD Cal" -e "PRINT cal.png"
 
 Like damm with X11, interactive use needs a display (X forwarding over ssh on Linux).
 
+Any ROOT file can be opened, not only genScan output:
+- 1D and 2D histograms are found in the file and its directories.
+- Histograms drawn in canvases (and their pads), held in TLists, TObjArrays, folders and THStacks are listed as `canvas/pad/name` or `list/name`.
+- A TH3 is listed by its projections `name:x`, `name:y`, `name:z`, `name:y_vs_x`, `name:z_vs_x`, `name:z_vs_y` (the first axis across).
+- A THn or THnSparse is listed the same way, by its axis names when it has them (`labels:llr_vs_psd`), else `ax0`, `ax1` ...
+- A projection holds the counts of every bin of the other axes, under- and overflow too, as ROOT's projections do.
+- A file with no histograms says what it holds instead (trees and ntuples are not plots).
+
 In the console:
 - Tab completes the command name, a file path after `IN QF RF SF OU BAN CMD PRINT`, or a plot name of the file code given in the line (N without one).
 - Up and Down step through the history, and Escape or Ctrl-U clears the line. PgUp and PgDn scroll the output.
