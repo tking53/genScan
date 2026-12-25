@@ -558,6 +558,35 @@ namespace {
 		Check(GlobMatch("a[b", "a[b") and not Viewer::HasGlob("a[b") and Viewer::HasGlob("x[12]") and GlobMatch("[]x]", "]"), "an unclosed [ is a plain character, ] first is a member");
 	}
 
+	/// ZC on a 1D and a 2D window
+	void TestZC(const std::string& dir) {
+		std::vector<std::string> out;
+		Viewer::Session s([&out](const std::string& l) { out.push_back(l); }, true);
+		Viewer::Render& r = *s.GetRender();
+		auto first = [&](TPad* pad) -> TH1* {
+			TIter next(pad->GetListOfPrimitives());
+			while (TObject* o = next()) {
+				if (o->InheritsFrom(TH1::Class())) {
+					return static_cast<TH1*>(o);
+				}
+			}
+			return nullptr;
+		};
+		Run(s, {"IN " + dir + "/scan.root ROLL", "FIG 2", "WIN 1", "D Energy", "ZC 2,40"}, out);
+		TH1* h = first(r.GetPad(0));
+		Check(h and Near(h->GetMinimum(), 2.0, 1e-9) and Near(h->GetMaximum(), 40.0, 1e-9) and s.GetSettings().dmmlo and not s.GetSettings().zclo, "ZC on a 1D window sets its y range at once");
+		Run(s, {"WIN 2", "DD Matrix", "ZC X,3"}, out);
+		TH1* m = first(r.GetPad(1));
+		Check(m and Near(m->GetMaximum(), 3.0, 1e-9) and not s.GetSettings().zclo and s.GetSettings().zchi, "ZC X,HI on a 2D window, the minimum automatic");
+		h = first(r.GetPad(0));
+		Check(h and Near(h->GetMaximum(), 40.0, 1e-9), "the 1D window keeps its range");
+		Run(s, {"ZC"}, out);
+		Check(not s.GetSettings().zclo and not s.GetSettings().zchi and s.GetSettings().dmmhi, "ZC alone : the 2D counts automatic again");
+		const int errors = s.ErrorCount();
+		Run(s, {"ZC 5,1", "ZC A,B"}, out);
+		Check(s.ErrorCount() == errors + 2 and not s.GetSettings().zchi, "ZC needs LO below HI and numbers");
+	}
+
 	/// ZINT names and numbers
 	void TestPalettes(const std::string& dir) {
 		Check(Viewer::PaletteNumber("viridis") == 112 and Viewer::PaletteNumber("COLR") == 57 and Viewer::PaletteNumber("gray") == 52 and Viewer::PaletteNumber("GREY") == 52 and Viewer::PaletteNumber("GREYSCALE") == 52 and Viewer::PaletteNumber("55") == 55, "palette names and numbers");
@@ -911,6 +940,7 @@ int main() {
 	TestBananaPrefixPrompt(dir);
 	TestLabels(dir);
 	TestPalettes(dir);
+	TestZC(dir);
 	TestScanEnd(dir);
 	// GENVIEWER_TEST_KEEP keeps the files, to look at the PNGs
 	if (std::getenv("GENVIEWER_TEST_KEEP") == nullptr) {

@@ -108,6 +108,9 @@ namespace Viewer {
 		bool zscale = true;
 		std::optional<std::pair<double, double>> xc, yc;
 		std::optional<double> zmmlo, zmmhi;
+		/// ZC on a 2D window : the colour axis limits as drawn (SetMinimum / SetMaximum), summed bins and all ;
+		/// ZMM and ZC each clear the other
+		std::optional<double> zclo, zchi;
 	};
 
 	/// a banana : a TCutG on a 2D plot, with the plot and the projection angle it was made for

@@ -263,9 +263,48 @@ namespace Viewer {
 			s.xc = range();
 		} else if (v == "YC") {
 			s.yc = range();
+		} else if (v == "ZC") {
+			// SetMinimum / SetMaximum of the active window : the y range of a 1D one (as DMM), the counts of a 2D one (as ZMM),
+			// redrawn at once ; X keeps that side automatic, ZC alone both
+			if (this->Windows.empty() or this->Windows[this->ActiveWindow].layers.empty()) {
+				throw std::runtime_error("ZC needs a plot in the active window, ZC LO,HI (X for automatic, ZC alone both)");
+			}
+			const bool is2d = this->Windows[this->ActiveWindow].is2d;
+			std::optional<double>& lo = is2d ? s.zclo : s.dmmlo;
+			std::optional<double>& hi = is2d ? s.zchi : s.dmmhi;
+			if (is2d) {
+				s.zmmlo.reset();
+				s.zmmhi.reset();
+			}
+			std::optional<double> newlo, newhi;
+			auto side = [&](size_t k, std::optional<double>& out) {
+				if (k < cmd.args.size() and cmd.Upper(k) != "X") {
+					double value = 0.0;
+					if (not this->Syms.Number(cmd.args[k], value)) {
+						throw std::runtime_error("ZC LO,HI takes numbers or X (automatic), not " + cmd.args[k]);
+					}
+					out = value;
+				}
+			};
+			side(0, newlo);
+			side(1, newhi);
+			if (newlo and newhi and *newlo >= *newhi) {
+				throw std::runtime_error("ZC : the minimum must be below the maximum");
+			}
+			lo = newlo;
+			hi = newhi;
+			auto shown = [](const std::optional<double>& o) { return o ? FormatValue(*o, 6) : std::string("auto"); };
+			this->Out(std::string(is2d ? "2D counts" : "1D y range") + " : minimum " + shown(lo) + ", maximum " + shown(hi) + (is2d ? " (on the colour axis as drawn)" : ""));
+			for (size_t ii = 0; ii < this->Windows.size(); ++ii) {
+				if (this->Windows[ii].is2d == is2d and not this->Windows[ii].layers.empty()) {
+					this->ShowWindow(ii, true);
+				}
+			}
 		} else if (v == "ZMM") {
 			s.zmmlo.reset();
 			s.zmmhi.reset();
+			s.zclo.reset();
+			s.zchi.reset();
 			if (cmd.args.size() > 0) {
 				s.zmmlo = number(0);
 			}

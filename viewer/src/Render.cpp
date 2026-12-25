@@ -851,6 +851,13 @@ namespace Viewer {
 		if (s.zmmhi) {
 			show->SetMaximum(*s.zmmhi * gx * gy);
 		}
+		// ZC : the colour axis as typed, whatever the summing
+		if (s.zclo) {
+			show->SetMinimum(*s.zclo);
+		}
+		if (s.zchi) {
+			show->SetMaximum(*s.zchi);
+		}
 		show->GetXaxis()->SetRangeUser(xlo, xhi);
 		show->GetYaxis()->SetRangeUser(ylo, yhi);
 		show->Draw(s.zscale ? "colz" : "col");

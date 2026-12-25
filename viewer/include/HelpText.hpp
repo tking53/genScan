@@ -52,7 +52,9 @@ SSI                 erase the windows
 DARK / LIGHT        black background, white axes (the default) / ROOT's white background, black axes)"},
 			{"2D", R"(2D - 2D display
 DD   [KF] ID        display a 2D plot, DDX the expand region
-XC LO,HI / YC LO,HI ranges          ZMM LO,HI   counts range (ZMM alone automatic)
+XC LO,HI / YC LO,HI ranges          ZMM LO,HI   counts in one bin (ZMM alone automatic)
+ZC LO,HI            minimum and maximum of the active window now (the colour axis of a 2D plot as drawn, the y of a 1D one),
+                    X keeps a side automatic, ZC alone both ; every window of that kind is redrawn
 ZLEV N              number of colour levels          ZINT COLR / GREY / VIRIDIS / 112 ... (ZINT lists them, ZINT INV reverses)
 ZLIN / ZLOG         counts scale (default log)        ZSON / ZSOF   colour scale on/off
 DDID                what the window shows
