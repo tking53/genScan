@@ -229,6 +229,11 @@ namespace Viewer {
 		case 'P':
 			w.marks.push_back({x, y, key == 'P'});
 			this->Out((key == 'P' ? "energy " + FormatValue(this->Energy(x), 7) : "x " + FormatValue(x, 7)));
+			if (key == 'P') {
+				// as PK x : the peak goes into the fit library for the next FIT or GFIT
+				this->Fit.AddPeak(x);
+				this->Out("peak " + FormatValue(x, 7) + " added to the fit library (" + std::to_string(this->Fit.peaks.size()) + " peaks, PRP lists them)");
+			}
 			if (this->Settings.peaklog) {
 				std::ostringstream entry;
 				entry << "MARK " << std::setw(10) << w.layers.front().name << " " << std::setw(10) << FormatValue(x, 7) << " " << std::setw(10) << FormatValue(this->Energy(x), 7);

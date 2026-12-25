@@ -476,6 +476,9 @@ namespace {
 			}
 		}
 		Check(mark, "C marks the cursor with a purple line up to it");
+		Run(s, {"PZOT"}, out);
+		s.CursorKey(0, 'P', 4.25, 5.0);
+		Check(s.GetFit().peaks.size() == 1 and Near(s.GetFit().peaks.front().x, 4.25, 1e-12) and Near(s.GetFit().peaks.front().w, s.GetFit().StdWidth(4.25), 1e-12), "P adds the peak to the fit library as PK x");
 	}
 
 	/// a GenScanor stand in : answers INFO with the pid of a child that ends soon, LIST and one plot, then closes

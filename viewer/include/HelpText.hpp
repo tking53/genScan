@@ -57,7 +57,7 @@ Large plots are shown with bins summed (the title says so), the cursor reads the
          L H        sum region      G  sum region of GWID     S sum, centroid, fwhm (data bgd)
          A          same with the cursor height at L and H as background
          V          markers on/off  M markers on    J delete markers
-         C / P      mark the x / the energy      / ?  readout     '  readout to the log
+         C / P      mark the x / the energy (P also adds the peak, as PK x)      / ?  readout     '  readout to the log
 2D (DD): , .        expand corners  E expand    1 2 3 4  move the corner lo-left hi-left hi-right lo-right to the cursor
          Z A D M I  zero, add, delete, move, insert points of the active list      L list it
          S          store the active list as a banana (asks the ID)     R store it again with its ID
