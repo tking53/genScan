@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstdint>
 #include <cstdlib>
 #include <sstream>
 #include <stdexcept>
@@ -369,6 +370,15 @@ namespace Viewer {
 			pos = close + 1;
 		}
 		return out;
+	}
+
+	int NameHash(const std::string& name) {
+		std::uint32_t h = 2166136261u;
+		for (unsigned char c : name) {
+			h ^= c;
+			h *= 16777619u;
+		}
+		return static_cast<int>(h % 100000u);
 	}
 
 	int SearchHistory(const std::vector<std::string>& history, const std::string& text, int before, const std::string& skip) {

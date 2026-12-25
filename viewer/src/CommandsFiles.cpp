@@ -3,7 +3,9 @@
 #include <csignal>
 #include <filesystem>
 #include <iomanip>
+#include <map>
 #include <sstream>
+#include <unordered_set>
 #include <stdexcept>
 
 #include "TKey.h"
@@ -239,6 +241,28 @@ namespace Viewer {
 		return names;
 	}
 
+	std::vector<Session::PlotId> Session::IdsOf(char code) {
+		std::vector<std::string> names = this->NamesOf(code);
+		std::sort(names.begin(), names.end());
+		names.erase(std::unique(names.begin(), names.end()), names.end());
+		// the names in order take their hash, a name whose hash is taken takes the next free number ;
+		// so a number only moves when a new plot shares its hash and sorts before it
+		std::vector<PlotId> ids;
+		ids.reserve(names.size());
+		std::unordered_set<int> taken;
+		for (const auto& n : names) {
+			int id = NameHash(n);
+			bool moved = false;
+			while (taken.count(id) > 0) {
+				id = (id + 1) % 100000;
+				moved = true;
+			}
+			taken.insert(id);
+			ids.push_back({id, n, moved});
+		}
+		return ids;
+	}
+
 	void Session::Directory(char code, bool detail, bool sums, bool log, const std::vector<std::string>& patterns) {
 		std::ostringstream out;
 		// the plots listed : all, or those matching one of the patterns ; their ID numbers stay those of the whole list
@@ -258,11 +282,16 @@ namespace Viewer {
 			joined += (joined.empty() ? "" : " ") + p;
 		}
 		size_t shown = 0;
+		// the 5 digit ID, a * when its hash was taken by another name
+		auto idtext = [](const PlotId& p) {
+			std::ostringstream t;
+			t << " " << std::setw(5) << std::setfill('0') << p.id << (p.moved ? "*" : " ");
+			return t.str();
+		};
 		if (code == 'O') {
-			auto names = this->NamesOf('O');
-			for (size_t ii = 0; ii < names.size(); ++ii) {
-				if (wanted(names[ii])) {
-					out << std::setw(6) << ii + 1 << "  " << names[ii] << "\n";
+			for (const auto& p : this->IdsOf('O')) {
+				if (wanted(p.name)) {
+					out << idtext(p) << "  " << p.name << "\n";
 					++shown;
 				}
 			}
@@ -281,13 +310,17 @@ namespace Viewer {
 				out << ", " << matching << " match " << joined;
 			}
 			out << "\n";
+			std::map<std::string, PlotId> ids;
+			for (const auto& p : this->IdsOf(code)) {
+				ids.emplace(p.name, p);
+			}
 			for (size_t ii = 0; ii < plots.size(); ++ii) {
 				const auto& p = plots[ii];
 				if (not wanted(p.name)) {
 					continue;
 				}
 				++shown;
-				out << std::setw(6) << ii + 1 << "  " << std::left << std::setw(36) << p.name << std::right;
+				out << idtext(ids.at(p.name)) << "  " << std::left << std::setw(36) << p.name << std::right;
 				if (detail or sums) {
 					auto his = src->Get(p.name);
 					if (his) {
@@ -340,11 +373,12 @@ namespace Viewer {
 			if (kf == 'M' and (id == 1 or id == 2)) {
 				return std::string(id == 1 ? "B1" : "B2");
 			}
-			auto names = this->NamesOf(kf);
-			if (id < 1 or id > static_cast<int>(names.size())) {
-				throw std::runtime_error("there is no ID " + std::to_string(id) + " in " + std::string(1, kf) + " (" + std::to_string(names.size()) + " plots, DIR lists them)");
+			for (const auto& p : this->IdsOf(kf)) {
+				if (p.id == id) {
+					return p.name;
+				}
 			}
-			return names[static_cast<size_t>(id - 1)];
+			throw std::runtime_error("there is no ID " + std::to_string(id) + " in " + std::string(1, kf) + " (DIR lists the IDs)");
 		};
 		for (size_t ii = start; ii < cmd.args.size(); ++ii) {
 			const std::string& a = cmd.args[ii];
@@ -364,9 +398,17 @@ namespace Viewer {
 				} else {
 					ii += 1;
 				}
+				// the plots whose IDs are in the range, every INC-th number from IDA
 				const int step = std::max(1, static_cast<int>(inc));
-				for (int id = lastid + step; id <= static_cast<int>(hi); id += step) {
-					refs.push_back({kf, byid(id), coef});
+				std::vector<PlotId> inrange;
+				for (const auto& p : this->IdsOf(kf)) {
+					if (p.id > lastid and p.id <= static_cast<int>(hi) and (p.id - lastid) % step == 0) {
+						inrange.push_back(p);
+					}
+				}
+				std::sort(inrange.begin(), inrange.end(), [](const PlotId& a, const PlotId& b) { return a.id < b.id; });
+				for (const auto& p : inrange) {
+					refs.push_back({kf, p.name, coef});
 				}
 				lastid = static_cast<int>(hi);
 				continue;
@@ -471,14 +513,16 @@ namespace Viewer {
 
 	std::string Session::Describe(const Ref& ref) {
 		std::string text = std::string(1, ref.code) + " ";
-		int id = 0;
-		auto names = this->NamesOf(ref.code);
-		for (size_t ii = 0; ii < names.size(); ++ii) {
-			if (names[ii] == ref.name) {
-				id = static_cast<int>(ii) + 1;
+		int id = -1;
+		try {
+			for (const auto& p : this->IdsOf(ref.code)) {
+				if (p.name == ref.name) {
+					id = p.id;
+				}
 			}
+		} catch (const std::exception&) {
 		}
-		if (id > 0) {
+		if (id >= 0) {
 			text += std::to_string(id) + " ";
 		}
 		text += ref.name;

@@ -4,6 +4,9 @@
 #include <csignal>
 #include <cstdio>
 #include <filesystem>
+#include <sstream>
+#include <map>
+#include <iomanip>
 #include <iostream>
 #include <string>
 #include <thread>
@@ -221,12 +224,12 @@ namespace {
 		Check(Contains(out, "N = 6"), "nested loops");
 
 		// displays, IDs and sums
-		Run(s, {"D 1", "SUML 10,19.9", "SUM 1"}, out);
+		Run(s, {"D " + std::to_string(Viewer::NameHash("Energy")), "SUML 10,19.9", "SUM " + std::to_string(Viewer::NameHash("Energy"))}, out);
 		double expect = 0;
 		for (int ii = 11; ii <= 20; ++ii) {
 			expect += (ii) % 7;
 		}
-		Check(s.GetWindows()[0].layers.size() == 1 and s.GetWindows()[0].layers[0].name == "Energy", "D 1 is the first plot of DIR");
+		Check(s.GetWindows()[0].layers.size() == 1 and s.GetWindows()[0].layers[0].name == "Energy", "D with the hash of a name draws it");
 		(void)expect;
 		Run(s, {"FIG 4", "WIN 2", "DD Matrix", "WIN 3", "D Ener*"}, out);
 		Check(s.GetWindows()[1].is2d and s.GetWindows()[2].layers.size() == 1, "FIG, WIN, DD and globs");
@@ -383,7 +386,7 @@ namespace {
 		Check(p and Near(p->GetBinContent(10), 33, 0), "the plot is read out of the canvas");
 		auto l = src->Get("hists/inlist");
 		Check(l and Near(l->GetBinContent(2, 2), 9, 0), "the plot is read out of the list");
-		Run(s, {"DD 6", "D can/*", "IN " + dir + "/tuple.root"}, out);
+		Run(s, {"DD " + std::to_string(Viewer::NameHash("grid:llr_vs_psd")), "D can/*", "IN " + dir + "/tuple.root"}, out);
 		Check(Contains(out, "0 plots") and Contains(out, "TNtuple events"), "a file of only an ntuple says what it holds");
 		Check(s.ErrorCount() == 0, "no errors with the other files");
 	}
@@ -456,7 +459,9 @@ namespace {
 		};
 		Run(s, {"DIR Ener*"}, out);
 		const std::string dirtext = all();
-		Check(dirtext.find("1 match Ener*") != std::string::npos and dirtext.find("1  Energy") != std::string::npos and dirtext.find("Matrix") == std::string::npos, "DIR with a glob lists only the plots that match, with their numbers");
+		std::ostringstream energyid;
+		energyid << std::setw(5) << std::setfill('0') << Viewer::NameHash("Energy") << "   Energy";
+		Check(dirtext.find("1 match Ener*") != std::string::npos and dirtext.find(energyid.str()) != std::string::npos and dirtext.find("Matrix") == std::string::npos, "DIR with a glob lists only the plots that match, with their IDs");
 		out.clear();
 		Run(s, {"DSUM N Mat[r]ix"}, out);
 		const std::string sumtext = all();
@@ -583,6 +588,65 @@ namespace {
 		Check(Contains(out, "2 match pea?"), "DIR globs are case blind");
 	}
 
+	/// the stable IDs : the hash of the name, the next free number when it is taken
+	void TestPlotIds(const std::string& dir) {
+		Check(Viewer::NameHash("MTAS_3300") == Viewer::NameHash("MTAS_3300") and Viewer::NameHash("MTAS_3300") < 100000 and Viewer::NameHash("MTAS_3300") != Viewer::NameHash("MTAS_3310"), "the ID is a 5 digit hash of the name");
+		// two names with the same hash
+		std::map<int, std::string> seen;
+		std::string first, second;
+		for (int k = 0; second.empty(); ++k) {
+			const std::string name = "h" + std::to_string(k);
+			const int h = Viewer::NameHash(name);
+			if (seen.count(h) > 0) {
+				first = std::min(seen[h], name);
+				second = std::max(seen[h], name);
+			} else {
+				seen[h] = name;
+			}
+		}
+		const std::string path = dir + "/ids.root";
+		{
+			TFile f(path.c_str(), "RECREATE");
+			TH1D a(first.c_str(), "a", 10, 0, 10);
+			TH1D b(second.c_str(), "b", 10, 0, 10);
+			TH1D c("Other", "c", 10, 0, 10);
+			b.Fill(5);
+			a.Write();
+			b.Write();
+			c.Write();
+		}
+		std::vector<std::string> out;
+		Viewer::Session s([&out](const std::string& l) { out.push_back(l); }, true);
+		Run(s, {"IN " + path}, out);
+		const auto ids = s.IdsOf('N');
+		const int h = Viewer::NameHash(first);
+		int idfirst = -1, idsecond = -1;
+		bool movedsecond = false;
+		for (const auto& p : ids) {
+			if (p.name == first) {
+				idfirst = p.id;
+			}
+			if (p.name == second) {
+				idsecond = p.id;
+				movedsecond = p.moved;
+			}
+		}
+		Check(idfirst == h and idsecond == (h + 1) % 100000 and movedsecond, "a shared hash : the first name keeps it, the next takes the next free number");
+		out.clear();
+		Run(s, {"DIR"}, out);
+		std::ostringstream star;
+		star << std::setw(5) << std::setfill('0') << idsecond << "*";
+		Check(Contains(out, star.str()), "DIR marks the moved ID with a *");
+		Run(s, {"D " + std::to_string(idsecond)}, out);
+		Check(s.ErrorCount() == 0 and s.GetWindows()[0].layers.front().name == second, "D with the moved ID");
+		const int lo = std::min(h, Viewer::NameHash("Other"));
+		const int hi = std::max(idsecond, Viewer::NameHash("Other"));
+		Run(s, {"ST", "D " + std::to_string(lo) + " TO " + std::to_string(hi)}, out);
+		Check(s.ErrorCount() == 0, "IDA TO IDB takes the IDs in the range");
+		Run(s, {"D 100000"}, out);
+		Check(s.ErrorCount() == 1, "an ID no plot has is an error");
+	}
+
 	/// ctrl-r
 	void TestHistorySearch() {
 		const std::vector<std::string> h = {"d 1", "IN scan.root", "dd Matrix", "D 2", "dd matrix", "gfit 3,10,20"};
@@ -703,6 +767,7 @@ int main() {
 	TestOtherFiles(dir);
 	TestCrosshair(dir);
 	TestCaseBlind(dir);
+	TestPlotIds(dir);
 	TestScanEnd(dir);
 	// GENVIEWER_TEST_KEEP keeps the files, to look at the PNGs
 	if (std::getenv("GENVIEWER_TEST_KEEP") == nullptr) {

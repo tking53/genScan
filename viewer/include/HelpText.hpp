@@ -17,7 +17,8 @@ OU   file.root      output file (code O) for O1, O2, IO ... and the projections
 BAN  prefix         banana file, the bananas are prefix_B<ID>.Cut.cxx (the format CutRegistry reads)
 CLO  F              close F = N, O, P, Q, R, S or BAN
 DFIL                the open sources
-DIR  KF NAMES       the plots of KF (default N) and their ID numbers, LDIR logs them ; NAMES : only these, globs work (MTAS_33[0-4]0)
+DIR  KF NAMES       the plots of KF (default N) and their IDs, LDIR logs them ; NAMES : only these, globs work (MTAS_33[0-4]0)
+                    an ID is a 5 digit hash of the name, the same in every file and scan ; * : the hash was taken, the next free number
 DDIR KF NAMES       with class, bins and axis ranges, DSUM KF NAMES with the count sums
 LON / LOF           log everything to genviewer.log (damm.log), some commands always log
 CMD  file           run the commands of file (or file.cmd)
@@ -33,7 +34,7 @@ When the scan ends GenViewer waits for GenScanor to write its output (the pid of
 computer, a file that stops growing on another) and then shows the same plots from the .root file.)"},
 			{"DISP", R"(DISP - 1D display
 FIG  N              screen configuration 1-20 (damm's layouts), WIN N the window for the next display
-D    IDLST          display, IDLST is [KF] [C] ID [C] ID ... or IDA TO IDB [INC], names and globs (Raw_*, MTAS_33[0-4]0) work, without case (mtas_3300)
+D    IDLST          display, IDLST is [KF] [C] ID [C] ID ... or IDA TO IDB [INC] (the IDs in the range), names and globs (Raw_*, MTAS_33[0-4]0) work, without case (mtas_3300)
 DX   IDLST          display the expand region
 LIN / LOG           y scale            ST / OV   several plots stacked or overlaid
 DL   LO,HI          x limits (DL alone resets)      DMM LO,HI   y limits (X is automatic)

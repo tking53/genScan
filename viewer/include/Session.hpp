@@ -185,6 +185,15 @@ namespace Viewer {
 		/// the window of a 2D cursor event in tests, the event goes to window ii at x,y
 		bool CursorKey(size_t ii, char key, double x, double y);
 
+		/// a plot and its stable ID ; moved : its hash was taken by a name sorting before it, it has the next free number
+		struct PlotId {
+			int id;
+			std::string name;
+			bool moved;
+		};
+		/// the plots of file code in name order with their IDs
+		std::vector<PlotId> IdsOf(char code);
+
 	private:
 		struct Ref {
 			char code;
