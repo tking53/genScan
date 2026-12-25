@@ -53,7 +53,22 @@ namespace Viewer {
 				this->Cursor.x = x;
 				this->Cursor.y = y;
 				if (w.is2d) {
-					this->Cursor.counts = h->GetBinContent(h->FindFixBin(x, y)) * w.layers.front().coef;
+					// with KRUD the group of bins drawn as one
+					const int kx = std::max(1, w.krud), ky = std::max(1, w.krudy);
+					const int bx = h->GetXaxis()->FindFixBin(x), by = h->GetYaxis()->FindFixBin(y);
+					const bool in = bx >= 1 and bx <= h->GetNbinsX() and by >= 1 and by <= h->GetNbinsY() and not h->InheritsFrom("TH2Poly");
+					if (in and (kx > 1 or ky > 1)) {
+						const int fx = ((bx - 1) / kx) * kx + 1, fy = ((by - 1) / ky) * ky + 1;
+						double sum = 0.0;
+						for (int j = fy; j < fy + ky and j <= h->GetNbinsY(); ++j) {
+							for (int i = fx; i < fx + kx and i <= h->GetNbinsX(); ++i) {
+								sum += h->GetBinContent(i, j);
+							}
+						}
+						this->Cursor.counts = sum * w.layers.front().coef;
+					} else {
+						this->Cursor.counts = h->GetBinContent(h->FindFixBin(x, y)) * w.layers.front().coef;
+					}
 				} else {
 					// the bin as drawn : with KRUD the group of bins it is in
 					const int bin = h->FindFixBin(x);

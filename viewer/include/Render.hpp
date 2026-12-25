@@ -21,7 +21,7 @@ namespace Viewer {
 	/// the ROOT colour of damm colour 1-7 (white is drawn black on the white canvas)
 	int DammColor(int c);
 	/// a copy of the shown part of a 2D plot with at most maxbins bins on each axis, the counts summed
-	std::unique_ptr<TH2> DisplayCopy(const TH2& his, double xlo, double xhi, double ylo, double yhi, int maxbins, int& groupx, int& groupy);
+	std::unique_ptr<TH2> DisplayCopy(const TH2& his, double xlo, double xhi, double ylo, double yhi, int maxbins, int& groupx, int& groupy, int krudx = 1, int krudy = 1);
 
 	/// draws the windows on the GenViewer canvas
 	class Render {

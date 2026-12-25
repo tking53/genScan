@@ -68,6 +68,8 @@ ZC LO,HI            minimum and maximum of the active window now (the colour axi
 ZLEV N              number of colour levels          ZINT COLR / GREY / VIRIDIS / 112 ... (ZINT lists them, ZINT INV reverses)
 ZLIN / ZLOG         counts scale (default log)        ZSON / ZSOF   colour scale on/off
 DDID                what the window shows
+KRUD2 N [M]         the active 2D window with N x M bins summed into one (KRUD2 N : N x N), XKRUD N only x,
+                    YKRUD N only y ; alone : the plot's own bins (in x, in y) ; sums, gates and bananas use the plot's bins
 Large plots are shown with bins summed (the title says so), the cursor reads the real bins.)"},
 			{"CURS", R"(CURS - cursor mode (C), type the keys in the canvas window, the mouse is the cursor, Q leaves
 1D (D) : , or LEFT  expand lo       . or RIGHT  expand hi     E expand    UP/DOWN (PgUp/PgDn) pan

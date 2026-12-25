@@ -672,6 +672,46 @@ namespace {
 		Check(s.ErrorCount() == errors + 4, "KRUD needs a whole number up to the bins, and a 1D window");
 	}
 
+	/// KRUD2 XKRUD YKRUD
+	void TestKrud2D(const std::string& dir) {
+		std::vector<std::string> out;
+		Viewer::Session s([&out](const std::string& l) { out.push_back(l); }, true);
+		Viewer::Render& r = *s.GetRender();
+		auto drawn = [&]() -> TH2* {
+			TIter next(r.GetPad(0)->GetListOfPrimitives());
+			while (TObject* o = next()) {
+				if (o->InheritsFrom(TH2::Class())) {
+					return static_cast<TH2*>(o);
+				}
+			}
+			return nullptr;
+		};
+		Run(s, {"IN " + dir + "/scan.root ROLL", "FIG 1", "DD Matrix"}, out);
+		const TH1* own = s.GetWindows()[0].layers.front().hist.get();
+		const int nx = own->GetNbinsX(), ny = own->GetNbinsY();
+		const double total = drawn() ? drawn()->Integral() : -1.0;
+		Run(s, {"KRUD2 2"}, out);
+		TH2* a = drawn();
+		Check(a and a->GetNbinsX() == (nx + 1) / 2 and a->GetNbinsY() == (ny + 1) / 2 and Near(a->Integral(), total, 1e-6 * total + 1e-9) and std::string(a->GetTitle()).find("(KRUD 2x2)") != std::string::npos, "KRUD2 N : N x N into one, the counts stay");
+		Run(s, {"KRUD2 1,5"}, out);
+		TH2* b = drawn();
+		Check(b and b->GetNbinsX() == nx and b->GetNbinsY() == (ny + 4) / 5, "KRUD2 N,M : x by N, y by M");
+		Run(s, {"XKRUD 4"}, out);
+		TH2* c = drawn();
+		Check(c and c->GetNbinsX() == (nx + 3) / 4 and c->GetNbinsY() == (ny + 4) / 5, "XKRUD changes x only");
+		Run(s, {"YKRUD"}, out);
+		TH2* d = drawn();
+		Check(d and d->GetNbinsX() == (nx + 3) / 4 and d->GetNbinsY() == ny, "YKRUD alone : the y bins back");
+		Run(s, {"KRUD2"}, out);
+		TH2* e = drawn();
+		Check(e and e->GetNbinsX() == nx and e->GetNbinsY() == ny and std::string(e->GetTitle()).find("KRUD") == std::string::npos, "KRUD2 alone : the plot's own bins");
+		Run(s, {"XKRUD 3", "D Energy"}, out);
+		Check(s.GetWindows()[0].krud == 1 and s.GetWindows()[0].krudy == 1, "a 1D plot in the window starts without the 2D factors");
+		const int errors = s.ErrorCount();
+		Run(s, {"XKRUD 2", "DD Matrix", "KRUD2 0", "KRUD2 1,2,3", "YKRUD 100000", "KRUD 2"}, out);
+		Check(s.ErrorCount() == errors + 5, "the 2D commands need a 2D window and whole factors up to the bins, KRUD a 1D one");
+	}
+
 	/// PRINT WIN
 	void TestPrintWindow(const std::string& dir) {
 		std::vector<std::string> out;
@@ -1182,6 +1222,7 @@ int main() {
 	TestLegend(dir);
 	TestPrintWindow(dir);
 	TestKrud(dir);
+	TestKrud2D(dir);
 	TestScanEnd(dir);
 	// GENVIEWER_TEST_KEEP keeps the files, to look at the PNGs
 	if (std::getenv("GENVIEWER_TEST_KEEP") == nullptr) {

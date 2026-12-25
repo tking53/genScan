@@ -127,7 +127,7 @@ namespace Viewer {
 			}
 			Window& w = this->Windows[this->ActiveWindow];
 			if (w.is2d) {
-				throw std::runtime_error("KRUD rebins 1D windows, a 2D plot is shown with bins summed by itself (DD)");
+				throw std::runtime_error("KRUD rebins 1D windows, for a 2D one KRUD2 N [M], XKRUD N or YKRUD N");
 			}
 			int n = 1;
 			if (not cmd.args.empty()) {
@@ -151,6 +151,63 @@ namespace Viewer {
 				}
 				this->Out(note + ", fits and sums use the plot's own bins");
 			}
+			this->ShowWindow(this->ActiveWindow, true);
+		} else if (v == "KRUD2" or v == "XKRUD" or v == "YKRUD") {
+			// 2D : KRUD2 N (x and y), KRUD2 N,M (x by N, y by M), XKRUD N, YKRUD N ; alone : those back to the plot's bins
+			if (this->Windows.empty() or this->Windows[this->ActiveWindow].layers.empty()) {
+				throw std::runtime_error(v + " needs a 2D plot in the active window");
+			}
+			Window& w = this->Windows[this->ActiveWindow];
+			if (not w.is2d) {
+				throw std::runtime_error(v + " rebins 2D windows, KRUD N a 1D one");
+			}
+			const TH1* his = w.layers.front().hist.get();
+			if (his->InheritsFrom("TH2Poly")) {
+				throw std::runtime_error("a TH2Poly has no bins to group");
+			}
+			auto factor = [&](size_t k, int nbins, const char* axis) {
+				double value = 0.0;
+				if (not this->Syms.Number(cmd.args[k], value) or value < 1.0 or value != std::floor(value)) {
+					throw std::runtime_error(v + " : the factors are whole numbers from 1, " + v + " alone the plot's bins");
+				}
+				if (value > nbins) {
+					throw std::runtime_error(v + " " + cmd.args[k] + " : the plot has " + std::to_string(nbins) + " bins in " + axis);
+				}
+				return static_cast<int>(value);
+			};
+			const int nx = his->GetNbinsX(), ny = his->GetNbinsY();
+			int kx = w.krud, ky = w.krudy;
+			if (v == "KRUD2") {
+				if (cmd.args.size() > 2) {
+					throw std::runtime_error("KRUD2 N (x and y) or KRUD2 N,M (x by N, y by M)");
+				}
+				kx = cmd.args.empty() ? 1 : factor(0, nx, "x");
+				ky = cmd.args.empty() ? 1 : cmd.args.size() > 1 ? factor(1, ny, "y") : factor(0, ny, "y");
+			} else if (v == "XKRUD") {
+				kx = cmd.args.empty() ? 1 : factor(0, nx, "x");
+			} else {
+				ky = cmd.args.empty() ? 1 : factor(0, ny, "y");
+			}
+			w.krud = kx;
+			w.krudy = ky;
+			std::string note = "window " + std::to_string(this->ActiveWindow + 1) + " : ";
+			if (kx == 1 and ky == 1) {
+				note += "the plot's own bins";
+			} else {
+				note += std::to_string(kx) + " x bins by " + std::to_string(ky) + " y bins into one";
+				std::string left;
+				if (nx % kx != 0) {
+					left += std::to_string(nx % kx) + " x";
+				}
+				if (ny % ky != 0) {
+					left += (left.empty() ? "" : " and ") + std::to_string(ny % ky) + " y";
+				}
+				if (not left.empty()) {
+					note += " (" + left + " bins left over at the top are in a last, smaller group)";
+				}
+				note += ", sums, gates and projections use the plot's own bins";
+			}
+			this->Out(note);
 			this->ShowWindow(this->ActiveWindow, true);
 		} else if (v == "LEGL" or v == "LEGM") {
 			if (this->Windows.empty()) {
@@ -524,6 +581,11 @@ namespace Viewer {
 			w.zlab.reset();
 			w.tlab.reset();
 			w.leglabels.clear();
+		}
+		// KRUD factors are for 1D or for 2D windows, not carried from one kind to the other
+		if (w.is2d != is2d) {
+			w.krud = 1;
+			w.krudy = 1;
 		}
 		w.layers.clear();
 		w.is2d = is2d;

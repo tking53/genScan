@@ -113,24 +113,46 @@ namespace Viewer {
 		}
 	}
 
-	std::unique_ptr<TH2> DisplayCopy(const TH2& his, double xlo, double xhi, double ylo, double yhi, int maxbins, int& groupx, int& groupy) {
+	std::unique_ptr<TH2> DisplayCopy(const TH2& his, double xlo, double xhi, double ylo, double yhi, int maxbins, int& groupx, int& groupy, int krudx, int krudy) {
 		groupx = 1;
 		groupy = 1;
+		krudx = std::max(1, krudx);
+		krudy = std::max(1, krudy);
 		const TAxis* ax = his.GetXaxis();
 		const TAxis* ay = his.GetYaxis();
 		if (ax->GetXbins()->GetSize() > 0 or ay->GetXbins()->GetSize() > 0 or his.InheritsFrom(TH2Poly::Class())) {
 			auto* copy = static_cast<TH2*>(his.Clone());
 			copy->SetDirectory(nullptr);
+			// variable bins : ROOT's Rebin2D (a TH2Poly has no bins to group)
+			if ((krudx > 1 or krudy > 1) and not his.InheritsFrom(TH2Poly::Class())) {
+				const Int_t level = gErrorIgnoreLevel;
+				gErrorIgnoreLevel = std::max(level, static_cast<Int_t>(kError));
+				copy->Rebin2D(krudx, krudy);
+				gErrorIgnoreLevel = level;
+				groupx = krudx;
+				groupy = krudy;
+			}
 			return std::unique_ptr<TH2>(copy);
 		}
-		const int bx1 = std::clamp(ax->FindFixBin(xlo), 1, ax->GetNbins());
-		const int bx2 = std::clamp(ax->FindFixBin(xhi), bx1, ax->GetNbins());
-		const int by1 = std::clamp(ay->FindFixBin(ylo), 1, ay->GetNbins());
-		const int by2 = std::clamp(ay->FindFixBin(yhi), by1, ay->GetNbins());
+		int bx1 = std::clamp(ax->FindFixBin(xlo), 1, ax->GetNbins());
+		int bx2 = std::clamp(ax->FindFixBin(xhi), bx1, ax->GetNbins());
+		int by1 = std::clamp(ay->FindFixBin(ylo), 1, ay->GetNbins());
+		int by2 = std::clamp(ay->FindFixBin(yhi), by1, ay->GetNbins());
+		// a group is a whole number of KRUD groups, so that too many bins are summed on top of KRUD
+		auto group = [maxbins](int n, int krud) {
+			return krud * std::max(1, (n + maxbins * krud - 1) / (maxbins * krud));
+		};
+		groupx = group(bx2 - bx1 + 1, krudx);
+		groupy = group(by2 - by1 + 1, krudy);
+		// KRUD groups count from the first bin of the plot, as RebinX does, so they stay where they are when the view moves
+		if (krudx > 1) {
+			bx1 = ((bx1 - 1) / groupx) * groupx + 1;
+		}
+		if (krudy > 1) {
+			by1 = ((by1 - 1) / groupy) * groupy + 1;
+		}
 		const int nx = bx2 - bx1 + 1;
 		const int ny = by2 - by1 + 1;
-		groupx = std::max(1, (nx + maxbins - 1) / maxbins);
-		groupy = std::max(1, (ny + maxbins - 1) / maxbins);
 		const int nxo = (nx + groupx - 1) / groupx;
 		const int nyo = (ny + groupy - 1) / groupy;
 		const double x0 = ax->GetBinLowEdge(bx1);
@@ -979,7 +1001,7 @@ namespace Viewer {
 			yhi = w.yhi;
 		}
 		int gx = 1, gy = 1;
-		auto copy = DisplayCopy(*his, xlo, xhi, ylo, yhi, 1000, gx, gy);
+		auto copy = DisplayCopy(*his, xlo, xhi, ylo, yhi, 1000, gx, gy, w.krud, w.krudy);
 		TH2* show = copy.release();
 		show->SetName(("gv" + std::to_string(++this->Counter)).c_str());
 		show->SetBit(kCanDelete);
@@ -987,7 +1009,11 @@ namespace Viewer {
 		this->Theme(show);
 		show->SetContour(s.zlev);
 		std::string title = w.title;
-		if (gx > 1 or gy > 1) {
+		const int kx = std::max(1, w.krud), ky = std::max(1, w.krudy);
+		if (kx > 1 or ky > 1) {
+			title += " (KRUD " + std::to_string(kx) + "x" + std::to_string(ky) + ")";
+		}
+		if (gx > kx or gy > ky) {
 			title += " (shown " + std::to_string(gx) + "x" + std::to_string(gy) + " bins summed)";
 		}
 		show->SetTitle((w.tlab ? *w.tlab : title).c_str());
