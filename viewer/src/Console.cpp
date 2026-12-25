@@ -50,8 +50,9 @@ namespace Viewer {
 	int Console::Run(Session& session) {
 		using namespace ftxui;
 		auto screen = App::Fullscreen();
-		// the terminal keeps its mouse so text can be selected and copied
-		screen.TrackMouse(false);
+		// the wheel and the trackpad scroll the output, without this the terminal sends them as UP and DOWN,
+		// which step through the history ; text is selected with Option (macOS) or Shift (Linux) held down
+		screen.TrackMouse(true);
 		std::string command;
 		int historypos = -1;
 		int scroll = 0;
@@ -102,6 +103,15 @@ namespace Viewer {
 					} else {
 						set(this->History[static_cast<size_t>(historypos)]);
 					}
+				}
+				return true;
+			}
+			if (event.is_mouse()) {
+				// the wheel scrolls the output, other mouse events do nothing in the console
+				if (event.mouse().button == Mouse::WheelUp) {
+					scroll += 3;
+				} else if (event.mouse().button == Mouse::WheelDown) {
+					scroll = std::max(0, scroll - 3);
 				}
 				return true;
 			}
@@ -162,6 +172,8 @@ namespace Viewer {
 			const int height = std::max(3, screen.dimy() - 4);
 			Elements lines;
 			const int total = static_cast<int>(this->Lines.size());
+			// no further up than the first line
+			scroll = std::clamp(scroll, 0, std::max(0, total - height));
 			const int last = std::max(0, total - scroll);
 			const int first = std::max(0, last - height);
 			for (int ii = first; ii < last; ++ii) {
@@ -174,7 +186,7 @@ namespace Viewer {
 			return vbox({
 				vbox(std::move(lines)) | flex,
 				separator(),
-				text(session.StatusLine() + (scroll > 0 ? "  [scrolled " + std::to_string(scroll) + ", PgDn]" : std::string())) | color(Color::White) | bgcolor(Color::GrayDark),
+				text(session.StatusLine() + (scroll > 0 ? "  [scrolled " + std::to_string(scroll) + " lines, wheel down or PgDn]" : std::string())) | color(Color::White) | bgcolor(Color::GrayDark),
 				hbox({text(prompt) | bold, DrawCommand(command, cursor) | flex}),
 			}) | color(Color::White) | bgcolor(Color::Black);
 		});
