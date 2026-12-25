@@ -568,12 +568,16 @@ namespace Viewer {
 
 	void Render::DrawMarkers1D(TPad* pad, const Window& w, const DisplaySettings& s, const FitSetup& fit, double ymin, double ymax) {
 		pad->cd();
-		auto vline = [&](double x, int color, int style) {
+		// the lines the cursor placed : purple, from the bottom of the window up to where the cursor was
+		const int purple = kViolet + 1;
+		auto vline = [&](double x, std::optional<double> upto, int style) {
 			if (x < pad->GetUxmin() or x > pad->GetUxmax()) {
 				return;
 			}
-			auto* line = new TLine(x, ymin, x, ymax);
-			line->SetLineColor(this->Ink(color));
+			const double y2 = upto ? std::clamp(*upto, ymin, ymax) : ymax;
+			auto* line = new TLine(x, ymin, x, y2);
+			const int color = purple;
+			line->SetLineColor(color);
 			line->SetLineStyle(style);
 			line->SetLineWidth(2);
 			line->SetBit(kCanDelete);
@@ -606,23 +610,24 @@ namespace Viewer {
 			return s.cal[0] + s.cal[1] * x + s.cal[2] * x * x;
 		};
 		if (w.markers) {
+			// dashed expand limits, dotted sum region, long dashed fit region
 			if (w.explo) {
-				vline(*w.explo, kGreen + 2, 2);
+				vline(*w.explo, w.explotop, 2);
 			}
 			if (w.exphi) {
-				vline(*w.exphi, kGreen + 2, 2);
+				vline(*w.exphi, w.exphitop, 2);
 			}
 			if (w.sumlo) {
-				vline(*w.sumlo, kRed, 3);
+				vline(*w.sumlo, w.sumylo, 3);
 			}
 			if (w.sumhi) {
-				vline(*w.sumhi, kRed, 3);
+				vline(*w.sumhi, w.sumyhi, 3);
 			}
 			if (w.fitdisplay and fit.fitlo) {
-				vline(*fit.fitlo, kBlue, 9);
+				vline(*fit.fitlo, fit.fitlotop, 9);
 			}
 			if (w.fitdisplay and fit.fithi) {
-				vline(*fit.fithi, kBlue, 9);
+				vline(*fit.fithi, fit.fithitop, 9);
 			}
 		}
 		for (const auto& m : w.marks) {
@@ -640,15 +645,27 @@ namespace Viewer {
 			label(x, top(x) * (s.log ? 1.4 : 1.0) + (s.log ? 0.0 : 0.03 * (ymax - ymin)), FormatValue(std::round(energy(x))), kBlue);
 		}
 		if (w.fitdisplay and fit.markers) {
+			// after a fit of this plot the fitted centroids, before it where the peaks were placed ;
+			// purple lines from the bottom of the window to a little above the bin
+			const FitResult& r = fit.last;
+			const bool fitted = w.showfit and r.valid and r.hist == w.layers.front().name;
 			for (size_t k = 0; k < fit.peaks.size(); ++k) {
 				const auto& p = fit.peaks[k];
-				if (not inside(p.x)) {
+				double px = p.x;
+				if (fitted) {
+					auto it = std::find_if(r.peaks.begin(), r.peaks.end(), [k](const FitResultPeak& rp) { return rp.lib == k; });
+					if (it != r.peaks.end()) {
+						px = it->x;
+					}
+				}
+				if (not inside(px)) {
 					continue;
 				}
-				const int color = p.on ? kMagenta : kGray;
-				const double y = top(p.x);
-				auto* line = new TLine(p.x, y, p.x, s.log ? y * 3.0 : y + 0.08 * (ymax - ymin));
-				line->SetLineColor(this->Ink(color));
+				const int color = p.on ? purple : this->Ink(kGray);
+				const double y = top(px);
+				const double above = s.log ? std::min(y * 2.0, ymax) : std::min(y + 0.05 * (ymax - ymin), ymax);
+				auto* line = new TLine(px, ymin, px, above);
+				line->SetLineColor(color);
 				line->SetLineWidth(2);
 				line->SetBit(kCanDelete);
 				line->Draw();
@@ -659,7 +676,7 @@ namespace Viewer {
 				if (p.fixw) {
 					flags += "w";
 				}
-				label(p.x, s.log ? y * 3.3 : y + 0.09 * (ymax - ymin), flags, color);
+				label(px, s.log ? above * 1.1 : above + 0.01 * (ymax - ymin), flags, color);
 			}
 			for (const auto& b : fit.bkgpoints) {
 				if (inside(b.first)) {

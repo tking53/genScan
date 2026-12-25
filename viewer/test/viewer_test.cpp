@@ -438,6 +438,31 @@ namespace {
 		Check(Contains(out, "PKBASE LOW") and Contains(out, "drawn from zero"), "PKBASE switches where the peaks drawn start");
 		Run(s, {"PKBASE"}, out);
 		Check(s.ErrorCount() == 1, "PKBASE needs ZERO or LOW");
+
+		// the lines the cursor places reach from the bottom of the window to the cursor, the fitted centroids a little above their bin
+		s.CursorKey(0, ',', 1.5, 3.0);
+		s.CursorKey(0, '[', 2.5, 4.0);
+		const auto& fwin = s.GetWindows()[0];
+		Check(fwin.explotop and Near(*fwin.explotop, 3.0, 1e-12) and s.GetFit().fitlotop and Near(*s.GetFit().fitlotop, 4.0, 1e-12), "the cursor y is kept with the lines it placed");
+		TPad* fpad = nullptr;
+		r.WindowAt(static_cast<int>(c->GetWw() * 0.5), static_cast<int>(c->GetWh() * 0.5), fpad);
+		const double centroid = s.GetFit().last.peaks.empty() ? -1.0 : s.GetFit().last.peaks.front().x;
+		bool expand = false, region = false, peak = false;
+		TIter fnext(fpad->GetListOfPrimitives());
+		while (TObject* o = fnext()) {
+			if (o->IsA() != TLine::Class()) {
+				continue;
+			}
+			auto* ln = static_cast<TLine*>(o);
+			if (ln->GetLineColor() != kViolet + 1 or ln->GetX1() != ln->GetX2() or ln->GetY2() <= ln->GetY1()) {
+				continue;
+			}
+			expand = expand or (Near(ln->GetX1(), 1.5, 1e-12) and Near(ln->GetY2(), 3.0, 1e-9));
+			region = region or (Near(ln->GetX1(), 2.5, 1e-12) and Near(ln->GetY2(), 4.0, 1e-9));
+			peak = peak or Near(ln->GetX1(), centroid, 1e-12);
+		}
+		Check(expand and region, "the cursor lines are purple, up to the cursor");
+		Check(peak, "the fitted centroid is marked with a purple line");
 	}
 
 	/// a GenScanor stand in : answers INFO with the pid of a child that ends soon, LIST and one plot, then closes

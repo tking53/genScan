@@ -61,6 +61,8 @@ namespace Viewer {
 		bool hasview = false;
 		/// region markers
 		std::optional<double> explo, exphi, sumlo, sumhi;
+		/// the cursor y when , and . set the expand limits, their lines reach up to it
+		std::optional<double> explotop, exphitop;
 		/// the cursor y when the sum region limits were set (A key), and when the fit region limits were set
 		double sumylo = 0, sumyhi = 0;
 		std::optional<double> expylo, expyhi;

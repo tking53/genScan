@@ -170,9 +170,11 @@ namespace Viewer {
 		switch (key) {
 		case ',':
 			w.explo = x;
+			w.explotop = y;
 			break;
 		case '.':
 			w.exphi = x;
+			w.exphitop = y;
 			break;
 		case 'E':
 			if (not w.explo or not w.exphi) {
@@ -508,10 +510,12 @@ namespace Viewer {
 			return true;
 		case '[':
 			f.fitlo = x;
+			f.fitlotop = y;
 			this->FitYLo = y;
 			return true;
 		case ']':
 			f.fithi = x;
+			f.fithitop = y;
 			this->FitYHi = y;
 			return true;
 		case 'J':

@@ -112,6 +112,8 @@ namespace Viewer {
 		bool relion;
 		/// the fit region set by the [ and ] keys
 		std::optional<double> fitlo, fithi;
+		/// the cursor y when [ and ] set the fit region, its lines reach up to it
+		std::optional<double> fitlotop, fithitop;
 		FitResult last;
 
 		/// FWHM = FWA + FWB sqrt(x) + FWC x
