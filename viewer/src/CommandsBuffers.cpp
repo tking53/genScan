@@ -319,6 +319,68 @@ namespace Viewer {
 				b->SetBinContent(ch + 1, static_cast<double>(static_cast<long long>(b->GetBinContent(ch + 1)) & mask));
 			}
 			changed();
+		} else if (v == "PB") {
+			// PB [KF] ID,BIN[,BIN ...] or PB [KF] ID BIN TO BIN [INC] : the x spectrum of each y bin on its own,
+			// into P as <name>_y<bin> (and the OU file when one is open), then drawn
+			std::vector<std::string> args = cmd.args;
+			CommandLine which;
+			which.verb = "PB";
+			size_t at = 0;
+			if (not args.empty() and args[0].size() == 1 and std::string("MNOPQRS").find(static_cast<char>(std::toupper(static_cast<unsigned char>(args[0][0])))) != std::string::npos) {
+				which.args.push_back(args[0]);
+				at = 1;
+			}
+			if (at >= args.size()) {
+				throw std::runtime_error("PB needs a 2D plot and its y bins : PB Raw,7 or PB Raw,7,12 or PB Raw 7 TO 12");
+			}
+			which.args.push_back(args[at++]);
+			std::vector<double> bins;
+			for (; at < args.size(); ++at) {
+				double value = 0.0;
+				if (ToUpper(args[at]) == "TO") {
+					double hi = 0.0;
+					if (bins.empty() or at + 1 >= args.size() or not this->Syms.Number(args[at + 1], hi)) {
+						throw std::runtime_error("BIN TO BIN needs numbers on both sides");
+					}
+					double inc = 1.0;
+					if (at + 2 < args.size() and this->Syms.Number(args[at + 2], inc)) {
+						at += 2;
+					} else {
+						at += 1;
+					}
+					inc = std::max(inc, 1e-9);
+					for (double b = bins.back() + inc; b <= hi + 1e-9; b += inc) {
+						bins.push_back(b);
+					}
+					continue;
+				}
+				if (not this->Syms.Number(args[at], value)) {
+					throw std::runtime_error("PB : " + args[at] + " is not a bin");
+				}
+				bins.push_back(value);
+			}
+			if (bins.empty()) {
+				throw std::runtime_error("PB needs the y bins : PB Raw,7 or PB Raw,7,12 or PB Raw 7 TO 12");
+			}
+			std::vector<Ref> shown;
+			for (const auto& ref : this->ResolveIDs(which, 0, 'N', false)) {
+				for (double b : bins) {
+					// the bin that holds b, as GY B,B
+					auto h = this->Gate(ref, false, b, b);
+					const std::string name = ref.name + "_y" + FormatValue(b);
+					h->SetName(name.c_str());
+					h->SetTitle((ref.name + " y bin " + FormatValue(b)).c_str());
+					this->Projections->Put(name, *h);
+					if (this->OutputFile) {
+						this->WriteOutput(*h, name);
+					}
+					this->Out(name + " : " + FormatValue(h->Integral(), 12) + " counts");
+					shown.push_back({'P', name, 1.0});
+				}
+			}
+			this->Out(std::to_string(shown.size()) + (shown.size() == 1 ? " projection is" : " projections are") + " in P (DIR P)" + (shown.size() > 1 and not this->Settings.stacked ? ", ST draws them one under the other" : ""));
+			this->LastDS = {shown.front()};
+			this->Display(shown, false, false, false);
 		} else if (v == "PJAL") {
 			if (this->BananaPrefix.empty()) {
 				throw std::runtime_error("open a BAN file first, BAN prefix");

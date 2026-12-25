@@ -91,6 +91,8 @@ channels count from 0, as in damm)"},
 			{"PROJ", R"(PROJ - gates and projections of 2D plots, into B1 (S O A suffixes as for I)
 GX   kf ID,LO,HI    gate on x, the y spectrum      GY  gate on y, the x spectrum
 GXO  kf IDA,IDB,LO,HI  for every ID       GXS GXA GXSO GXSA GY...  shift, add, output
+PB   kf ID,B[,B ...]   the x spectrum of each y bin B on its own (PB Raw,7  PB Raw,7,12  PB Raw 7 TO 12 [INC]),
+                    to P as ID_yB (and OU), drawn at once (ST stacks them)
 PJ   kf ID,BID,DEGR projection of the counts in banana BID on the axis at DEGR degrees (0 x, 90 y)
 PJO  kf IDA,IDB,BIDA,BIDB,DEGR  every banana and ID     PJS PJA PJSO PJSA
 PJAL                every banana of the BAN file on its plot and angle, to P and OU)"},
