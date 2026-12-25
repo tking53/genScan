@@ -40,9 +40,20 @@ namespace Viewer {
 		TCanvas* GetCanvas();
 		void Crosshair(bool on);
 		bool CanvasAlive() const;
+		/// dark : black background and white axes (the default), else ROOT's white background and black axes
+		void SetDark(bool dark);
+		bool IsDark() const { return this->Dark; }
 
 	private:
 		void Make();
+		/// a colour that shows on the background : in dark mode black becomes white and the dark colours lighter
+		int Ink(int color) const;
+		/// the background, frame and axis colours of the mode
+		void Theme(TPad* pad) const;
+		void Theme(TH1* his) const;
+		bool Dark;
+		/// the palette set : 0 kBird, 1 grey, 2 grey inverted, -1 none yet
+		int Palette;
 		void Draw1D(TPad* pad, size_t ii, const Window& w, const DisplaySettings& s, const FitSetup& fit);
 		void Draw2D(TPad* pad, size_t ii, const Window& w, const DisplaySettings& s, const std::map<int, Banana>& bananas);
 		void DrawMarkers1D(TPad* pad, const Window& w, const DisplaySettings& s, const FitSetup& fit, double ymin, double ymax);

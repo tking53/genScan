@@ -53,6 +53,9 @@ genScan names its plots, and damm numbered them:
 Sums (`SUM`, `SUM1`, `DSUM`, the `S` and `A` cursor keys) count only the real bins, as damm does.
 Each sum also shows the underflow and overflow counts separately (per axis for 2D, outside the polygons for TH2Poly).
 
+## Colours
+The canvas starts in dark mode, black background and white axes. `LIGHT` switches to ROOT's white background and black axes (for a PRINT on paper, say), `DARK` switches back. PRINT writes what is on the screen.
+
 ## Cursor mode
 `C` gives the keys to the canvas window. The mouse is the cursor, the keys are damm's one-key commands, and `Q` gives the keys back to the console.
 - Damm's arrow-key functions are on `,` `.` (or left/right: expand lo/hi). Up/down (PgUp/PgDn) pan.

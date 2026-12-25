@@ -43,7 +43,8 @@ DNOR LO,HI          normalise the plots to the counts of the first between LO an
 SUML LO,HI / SUM IDLST   sums            GWID WID   the width of the G cursor key
 FIND BIAS,FWHM      mark the peaks found on each display (NOFI off), PLON / PLOF log them
 C                   cursor mode in the canvas window (H CURS)
-SSI                 erase the windows)"},
+SSI                 erase the windows
+DARK / LIGHT        black background, white axes (the default) / ROOT's white background, black axes)"},
 			{"2D", R"(2D - 2D display
 DD   [KF] ID        display a 2D plot, DDX the expand region
 XC LO,HI / YC LO,HI ranges          ZMM LO,HI   counts range (ZMM alone automatic)

@@ -48,6 +48,19 @@ namespace Viewer {
 				throw std::runtime_error("FIG " + std::to_string(this->Fig) + " has windows 1 to " + std::to_string(this->Windows.size()));
 			}
 			this->ActiveWindow = static_cast<size_t>(win - 1);
+		} else if (v == "DARK" or v == "LIGHT") {
+			// black background and white axes, or ROOT's white background and black axes
+			this->Draw->SetDark(v == "DARK");
+			if (this->Draw->CanvasAlive()) {
+				for (size_t ii = 0; ii < this->Windows.size(); ++ii) {
+					if (this->Windows[ii].layers.empty()) {
+						this->Draw->ClearWindow(ii);
+					} else {
+						this->ShowWindow(ii, true);
+					}
+				}
+			}
+			this->Out(v == "DARK" ? "dark mode : black background, white axes" : "light mode : white background, black axes");
 		} else if (v == "LIN") {
 			s.log = false;
 		} else if (v == "LOG") {

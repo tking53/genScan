@@ -371,11 +371,11 @@ namespace Viewer {
 			static const std::vector<std::string> names = {
 				"A12", "A21", "ADD1", "ADD2", "ALIM", "ASYM", "BACK", "BAN", "BNA", "BNB", "BND", "BNDEG", "BNF", "BNG", "BNI", "BNK",
 				"BNL", "BNM", "BNO", "BNP", "BNR", "BNS", "BNT", "BNZ", "BZOT", "C", "C1", "C2", "CAL", "CLO", "CMD", "COL", "COMP",
-				"CRUN", "D", "D1", "D2", "DC", "DD", "DDID", "DDIR", "DDX", "DEL", "DF", "DFI", "DFIL", "DIR", "DL", "DMM", "DNOR",
+				"CRUN", "D", "D1", "D2", "DARK", "DC", "DD", "DDID", "DDIR", "DDX", "DEL", "DF", "DFI", "DFIL", "DIR", "DL", "DMM", "DNOR",
 				"DPK", "DPPB", "DPX", "DR", "DS", "DSUM", "DSX", "DSYM", "DX", "ECAL", "END", "ENDL", "EXIT", "FB", "FIG", "FIND",
 				"FIT", "FSTAT", "FW", "GASP", "GEN", "GFIT", "GWID", "GX", "GXA", "GXO", "GXS", "GXSA", "GXSO", "GY", "GYA", "GYO",
 				"GYS", "GYSA", "GYSO", "H", "HELP", "I", "IA", "IDST", "IN", "IO", "IS", "ISA", "ISO", "KILL", "KPPL", "LBL", "LDIR",
-				"LFIT", "LIN", "LIVE", "LOF", "LOG", "LON", "LOOP", "LSYM", "M1", "M2", "M2D1", "MN12", "MN21", "MOF", "MON", "MSK1",
+				"LFIT", "LIGHT", "LIN", "LIVE", "LOF", "LOG", "LON", "LOOP", "LSYM", "M1", "M2", "M2D1", "MN12", "MN21", "MOF", "MON", "MSK1",
 				"MSK2", "MX12", "MX21", "NBC", "NOFI", "NUID", "O1", "O2", "OU", "OV", "PJ", "PJA", "PJAL", "PJO", "PJS", "PJSA",
 				"PJSO", "PK", "PLOF", "PLON", "PR", "PR1", "PR2", "PRB", "PRINT", "PRP", "PZOT", "QF", "QUIT", "RELI", "RF", "RFIT",
 				"S1", "S2", "SAH", "SAL", "SAV", "SAW", "SAX", "SET-", "SET1", "SET2", "SETH", "SETL", "SETW", "SF", "SIDA", "SKIP",

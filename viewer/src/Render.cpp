@@ -155,11 +155,71 @@ namespace Viewer {
 		Handler(std::move(handler)),
 		Canvas(nullptr),
 		Fig(1),
-		Counter(0) {
+		Counter(0),
+		Dark(true),
+		Palette(-1) {
 		gStyle->SetOptStat(0);
 		gStyle->SetOptTitle(1);
 		gStyle->SetTitleFontSize(0.045);
 		gStyle->SetPadRightMargin(0.12);
+		this->SetDark(true);
+	}
+
+	void Render::SetDark(bool dark) {
+		this->Dark = dark;
+		const int fg = dark ? kWhite : kBlack;
+		const int bg = dark ? kBlack : kWhite;
+		// the plot titles are drawn by ROOT from the style
+		gStyle->SetTitleTextColor(fg);
+		gStyle->SetTitleFillColor(bg);
+		gStyle->SetTitleBorderSize(0);
+		if (this->CanvasAlive()) {
+			this->Canvas->SetFillColor(bg);
+			for (auto* p : this->Pads) {
+				this->Theme(p);
+			}
+			this->Canvas->Modified();
+			this->Canvas->Update();
+		}
+	}
+
+	int Render::Ink(int color) const {
+		if (not this->Dark) {
+			return color;
+		}
+		if (color == kBlack) {
+			return kWhite;
+		}
+		if (color == kBlue) {
+			return kAzure + 7;
+		}
+		if (color == kGreen + 2) {
+			return kGreen;
+		}
+		if (color == kCyan + 2) {
+			return kCyan;
+		}
+		if (color == kGray + 2) {
+			return kGray;
+		}
+		return color;
+	}
+
+	void Render::Theme(TPad* pad) const {
+		const int fg = this->Dark ? kWhite : kBlack;
+		const int bg = this->Dark ? kBlack : kWhite;
+		pad->SetFillColor(bg);
+		pad->SetFrameFillColor(bg);
+		pad->SetFrameLineColor(fg);
+	}
+
+	void Render::Theme(TH1* his) const {
+		const int fg = this->Dark ? kWhite : kBlack;
+		for (TAxis* axis : {his->GetXaxis(), his->GetYaxis(), his->GetZaxis()}) {
+			axis->SetAxisColor(fg);
+			axis->SetLabelColor(fg);
+			axis->SetTitleColor(fg);
+		}
 	}
 
 	Render::~Render() {
@@ -194,6 +254,7 @@ namespace Viewer {
 			this->Canvas = new GenViewerCanvas("GenViewer", "GenViewer", 1100, 800, this->Handler);
 			this->Pads.clear();
 		}
+		this->Canvas->SetFillColor(this->Dark ? kBlack : kWhite);
 		for (auto* p : this->Pads) {
 			delete p;
 		}
@@ -206,6 +267,7 @@ namespace Viewer {
 			auto* pad = new TPad(name.c_str(), name.c_str(), rects[ii][0], rects[ii][1], rects[ii][2], rects[ii][3]);
 			pad->SetLeftMargin(0.11);
 			pad->SetBottomMargin(0.11);
+			this->Theme(pad);
 			pad->Draw();
 			this->Pads.push_back(pad);
 		}
@@ -231,6 +293,7 @@ namespace Viewer {
 			return;
 		}
 		pad->Clear();
+		this->Theme(pad);
 		pad->Modified();
 		this->Canvas->Update();
 	}
@@ -282,6 +345,7 @@ namespace Viewer {
 		}
 		pad->cd();
 		pad->Clear();
+		this->Theme(pad);
 		pad->SetLogx(0);
 		pad->SetLogy(0);
 		pad->SetLogz(0);
@@ -291,6 +355,7 @@ namespace Viewer {
 				text->SetNDC();
 				text->SetTextAlign(22);
 				text->SetTextSize(0.05);
+				text->SetTextColor(this->Ink(kBlack));
 				text->SetBit(kCanDelete);
 				text->Draw();
 			}
@@ -320,6 +385,7 @@ namespace Viewer {
 		for (size_t k = 0; k < layers.size(); ++k) {
 			TPad* target = stack ? static_cast<TPad*>(pad->cd(static_cast<int>(k) + 1)) : pad;
 			target->cd();
+			this->Theme(target);
 			target->SetLogy(s.log ? 1 : 0);
 			const TH1& src = *layers[k]->hist;
 			std::string name = "gv" + std::to_string(++this->Counter);
@@ -327,6 +393,7 @@ namespace Viewer {
 			his->SetDirectory(nullptr);
 			his->SetBit(kCanDelete);
 			his->SetStats(false);
+			this->Theme(his);
 			if (layers[k]->coef != 1.0) {
 				his->Scale(layers[k]->coef);
 			}
@@ -351,8 +418,8 @@ namespace Viewer {
 				his->SetMaximum(*s.dmmhi);
 			}
 			const int color = DammColor(s.colors[k % s.colors.size()]);
-			his->SetLineColor(color);
-			his->SetMarkerColor(color);
+			his->SetLineColor(this->Ink(color));
+			his->SetMarkerColor(this->Ink(color));
 			if (k == 0 or stack) {
 				his->SetTitle((stack ? std::string(1, layers[k]->code) + " " + layers[k]->name : w.title).c_str());
 				his->Draw("hist");
@@ -379,8 +446,8 @@ namespace Viewer {
 					const double x2 = target->GetUxmax();
 					auto* axis = new TGaxis(x1, ymax, x2, ymax, s.cal[0] + s.cal[1] * x1, s.cal[0] + s.cal[1] * x2, 510, "-");
 					axis->SetLabelSize(0.03);
-					axis->SetLabelColor(kGray + 2);
-					axis->SetLineColor(kGray + 2);
+					axis->SetLabelColor(this->Ink(kGray + 2));
+					axis->SetLineColor(this->Ink(kGray + 2));
 					axis->SetBit(kCanDelete);
 					axis->Draw();
 				}
@@ -395,7 +462,7 @@ namespace Viewer {
 				return;
 			}
 			auto* line = new TLine(x, ymin, x, ymax);
-			line->SetLineColor(color);
+			line->SetLineColor(this->Ink(color));
 			line->SetLineStyle(style);
 			line->SetLineWidth(2);
 			line->SetBit(kCanDelete);
@@ -405,13 +472,13 @@ namespace Viewer {
 			auto* t = new TLatex(x, y, text.c_str());
 			t->SetTextSize(0.035);
 			t->SetTextAlign(21);
-			t->SetTextColor(color);
+			t->SetTextColor(this->Ink(color));
 			t->SetBit(kCanDelete);
 			t->Draw();
 		};
 		auto marker = [&](double x, double y, int style, int color) {
 			auto* m = new TMarker(x, y, style);
-			m->SetMarkerColor(color);
+			m->SetMarkerColor(this->Ink(color));
 			m->SetMarkerSize(1.2);
 			m->SetBit(kCanDelete);
 			m->Draw();
@@ -470,7 +537,7 @@ namespace Viewer {
 				const int color = p.on ? kMagenta : kGray;
 				const double y = top(p.x);
 				auto* line = new TLine(p.x, y, p.x, s.log ? y * 3.0 : y + 0.08 * (ymax - ymin));
-				line->SetLineColor(color);
+				line->SetLineColor(this->Ink(color));
 				line->SetLineWidth(2);
 				line->SetBit(kCanDelete);
 				line->Draw();
@@ -504,7 +571,7 @@ namespace Viewer {
 				const double x = r.lo + (r.hi - r.lo) * ii / nsteps;
 				g->SetPoint(ii, x, std::max(value(x), ymin));
 			}
-			g->SetLineColor(color);
+			g->SetLineColor(this->Ink(color));
 			g->SetLineStyle(style);
 			g->SetLineWidth(width);
 			g->SetBit(kCanDelete);
@@ -535,11 +602,19 @@ namespace Viewer {
 		const TH2* his = static_cast<const TH2*>(layer.hist.get());
 		pad->cd();
 		pad->SetLogz(s.zlog ? 1 : 0);
-		if (s.grey) {
-			gStyle->SetPalette(kGreyScale);
-			TColor::InvertPalette();
-		} else {
+		// light mode : few counts light grey on white, dark mode : few counts dark grey on black.
+		// ROOT keeps a palette that is set again as it is and InvertPalette flips it, so the palette is set
+		// only when it changes, from kBird first so the grey one starts the right way up
+		const int wanted = s.grey ? (this->Dark ? 1 : 2) : 0;
+		if (wanted != this->Palette) {
 			gStyle->SetPalette(kBird);
+			if (wanted > 0) {
+				gStyle->SetPalette(kGreyScale);
+				if (wanted == 2) {
+					TColor::InvertPalette();
+				}
+			}
+			this->Palette = wanted;
 		}
 		double xlo = his->GetXaxis()->GetXmin(), xhi = his->GetXaxis()->GetXmax();
 		double ylo = his->GetYaxis()->GetXmin(), yhi = his->GetYaxis()->GetXmax();
@@ -555,6 +630,7 @@ namespace Viewer {
 		show->SetName(("gv" + std::to_string(++this->Counter)).c_str());
 		show->SetBit(kCanDelete);
 		show->SetStats(false);
+		this->Theme(show);
 		show->SetContour(s.zlev);
 		std::string title = w.title;
 		if (gx > 1 or gy > 1) {
@@ -585,9 +661,9 @@ namespace Viewer {
 			if (closed and pts.size() > 2) {
 				g->AddPoint(pts.front().first, pts.front().second);
 			}
-			g->SetLineColor(color);
+			g->SetLineColor(this->Ink(color));
 			g->SetLineWidth(2);
-			g->SetMarkerColor(color);
+			g->SetMarkerColor(this->Ink(color));
 			g->SetMarkerStyle(20);
 			g->SetMarkerSize(0.7);
 			g->SetBit(kCanDelete);
@@ -599,7 +675,7 @@ namespace Viewer {
 			}
 			polyline(b.points, true, (id == w.activeid) ? kGray : kRed, false);
 			auto* t = new TLatex(b.points.front().first, b.points.front().second, std::to_string(id).c_str());
-			t->SetTextColor(kRed);
+			t->SetTextColor(this->Ink(kRed));
 			t->SetTextSize(0.035);
 			t->SetBit(kCanDelete);
 			t->Draw();
@@ -608,7 +684,7 @@ namespace Viewer {
 		if (w.markers) {
 			auto line = [&](double x1, double y1, double x2, double y2) {
 				auto* l = new TLine(x1, y1, x2, y2);
-				l->SetLineColor(kGreen + 2);
+				l->SetLineColor(this->Ink(kGreen + 2));
 				l->SetLineStyle(2);
 				l->SetLineWidth(2);
 				l->SetBit(kCanDelete);
@@ -629,7 +705,7 @@ namespace Viewer {
 		}
 		for (const auto& m : w.marks) {
 			auto* mk = new TMarker(m.x, m.y, 29);
-			mk->SetMarkerColor(kRed);
+			mk->SetMarkerColor(this->Ink(kRed));
 			mk->SetMarkerSize(1.5);
 			mk->SetBit(kCanDelete);
 			mk->Draw();
