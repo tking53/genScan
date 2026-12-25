@@ -468,11 +468,31 @@ namespace Viewer {
 		return -1;
 	}
 
+	void Render::Margins(TPad* pad, const DisplaySettings& s, bool is2d) {
+		// a title further out (TOFS) needs a wider margin on its side, else it is cut at the edge of the window
+		const auto factor = [](const std::optional<double>& o) { return o ? std::max(1.0, *o) : 1.0; };
+		pad->SetLeftMargin(std::min(0.35, 0.11 * factor(s.yoffset)));
+		pad->SetBottomMargin(std::min(0.35, 0.11 * factor(s.xoffset)));
+		if (is2d) {
+			pad->SetRightMargin(std::min(0.35, 0.12 * factor(s.zoffset)));
+		}
+	}
+
 	void Render::Labels(TH1* his, const Window& w, const DisplaySettings& s) {
 		// CTIT : the titles at the middle of the axes asked for
 		his->GetXaxis()->CenterTitle(s.centerx);
 		his->GetYaxis()->CenterTitle(s.centery);
 		his->GetZaxis()->CenterTitle(s.centerz);
+		// TOFS : the title further from (or nearer to) its axis
+		if (s.xoffset) {
+			his->GetXaxis()->SetTitleOffset(static_cast<float>(*s.xoffset));
+		}
+		if (s.yoffset) {
+			his->GetYaxis()->SetTitleOffset(static_cast<float>(*s.yoffset));
+		}
+		if (s.zoffset) {
+			his->GetZaxis()->SetTitleOffset(static_cast<float>(*s.zoffset));
+		}
 		if (w.xlab) {
 			his->GetXaxis()->SetTitle(w.xlab->c_str());
 		}
@@ -532,6 +552,7 @@ namespace Viewer {
 			TPad* target = stack ? static_cast<TPad*>(pad->cd(static_cast<int>(k) + 1)) : pad;
 			target->cd();
 			this->Theme(target);
+			this->Margins(target, s, false);
 			target->SetLogy(s.log ? 1 : 0);
 			const TH1& src = *layers[k]->hist;
 			std::string name = "gv" + std::to_string(++this->Counter);
@@ -785,6 +806,7 @@ namespace Viewer {
 		const TH2* his = static_cast<const TH2*>(layer.hist.get());
 		pad->cd();
 		pad->SetLogz(s.zlog ? 1 : 0);
+		this->Margins(pad, s, true);
 		// light mode : few counts light grey on white, dark mode : few counts dark grey on black.
 		// ROOT keeps a palette that is set again as it is and InvertPalette flips it, so the palette is set
 		// only when it changes, from kBird first so the grey one starts the right way up

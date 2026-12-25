@@ -85,6 +85,41 @@ namespace Viewer {
 			if (not w.layers.empty()) {
 				this->ShowWindow(this->ActiveWindow, true);
 			}
+		} else if (v == "TOFS") {
+			// TOFS X 1.3 Y 1.8 (or X,1.3,Y,1.8) : those axis title offsets ; TOFS OFF : the histograms' own
+			const std::string usage = "TOFS X 1.3 Y 1.8 Z 1.2 sets those axis title offsets (1 the usual distance), TOFS OFF the histograms' own";
+			if (cmd.args.empty()) {
+				throw std::runtime_error(usage);
+			}
+			if (cmd.args.size() == 1 and cmd.Upper(0) == "OFF") {
+				s.xoffset.reset();
+				s.yoffset.reset();
+				s.zoffset.reset();
+			} else {
+				if (cmd.args.size() % 2 != 0) {
+					throw std::runtime_error(usage);
+				}
+				// all checked before any is set
+				std::vector<std::pair<char, double>> set;
+				for (size_t ii = 0; ii < cmd.args.size(); ii += 2) {
+					const std::string axis = cmd.Upper(ii);
+					double value = 0.0;
+					if (axis.size() != 1 or std::string("XYZ").find(axis[0]) == std::string::npos or not this->Syms.Number(cmd.args[ii + 1], value) or value <= 0.0) {
+						throw std::runtime_error(usage);
+					}
+					set.push_back({axis[0], value});
+				}
+				for (const auto& [axis, value] : set) {
+					(axis == 'X' ? s.xoffset : axis == 'Y' ? s.yoffset : s.zoffset) = value;
+				}
+			}
+			auto shown = [](const std::optional<double>& o) { return o ? FormatValue(*o, 3) : std::string("own"); };
+			this->Out("axis title offsets : x " + shown(s.xoffset) + ", y " + shown(s.yoffset) + ", z " + shown(s.zoffset));
+			for (size_t ii = 0; ii < this->Windows.size(); ++ii) {
+				if (not this->Windows[ii].layers.empty()) {
+					this->ShowWindow(ii, true);
+				}
+			}
 		} else if (v == "CTIT") {
 			// CTIT X Y, CTIT XY, CTIT Z : those axis titles at the middle of their axis ; CTIT OFF : at the end, as ROOT does
 			std::string axes;

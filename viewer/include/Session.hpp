@@ -85,6 +85,8 @@ namespace Viewer {
 		bool log = false;
 		/// CTIT : the axis titles drawn at the middle of their axis, x y z
 		bool centerx = false, centery = false, centerz = false;
+		/// TOFS : the axis title offsets (ROOT's factors, 1 the usual distance), unset : the histogram's own
+		std::optional<double> xoffset, yoffset, zoffset;
 		bool stacked = false;
 		double cal[3] = {0.0, 1.0, 0.0};
 		bool hascal = false;

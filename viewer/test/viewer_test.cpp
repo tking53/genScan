@@ -609,6 +609,16 @@ namespace {
 		Check(h and not h->GetXaxis()->GetCenterTitle() and not h->GetYaxis()->GetCenterTitle(), "CTIT OFF");
 		Run(s, {"CTIT", "CTIT W"}, out);
 		Check(s.ErrorCount() == 2, "CTIT needs X, Y, Z or OFF");
+		Run(s, {"TOFS y 1.6 Z,1.3"}, out);
+		h = first(r.GetPad(0));
+		m = first(r.GetPad(1));
+		Check(h and m and Near(h->GetYaxis()->GetTitleOffset(), 1.6, 1e-6) and Near(m->GetZaxis()->GetTitleOffset(), 1.3, 1e-6) and Near(r.GetPad(0)->GetLeftMargin(), 0.11 * 1.6, 1e-6) and Near(r.GetPad(1)->GetRightMargin(), 0.12 * 1.3, 1e-6), "TOFS sets the title offsets and widens the margins on their sides");
+		const float own = h ? h->GetXaxis()->GetTitleOffset() : -1.0f;
+		Run(s, {"TOFS OFF"}, out);
+		h = first(r.GetPad(0));
+		Check(h and not Near(h->GetYaxis()->GetTitleOffset(), 1.6, 1e-6) and Near(h->GetXaxis()->GetTitleOffset(), own, 1e-6) and Near(r.GetPad(0)->GetLeftMargin(), 0.11, 1e-6), "TOFS OFF gives the histograms' own offsets and the usual margins");
+		Run(s, {"TOFS", "TOFS Y", "TOFS W 1.2", "TOFS Y -1"}, out);
+		Check(s.ErrorCount() == 6, "TOFS needs axis and offset pairs");
 	}
 
 	/// storing a banana with no BAN file open asks for the prefix in the console, a batch run says so
