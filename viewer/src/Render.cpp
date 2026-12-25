@@ -553,6 +553,10 @@ namespace Viewer {
 		// LEG : the name of each plot (with its file code when another file has a plot of the same name, its factor when scaled)
 		std::vector<std::pair<TH1*, std::string>> entries;
 		auto entry = [&](size_t k) {
+			// LEGL : the text given for this entry
+			if (auto it = w.leglabels.find(static_cast<int>(k) + 1); it != w.leglabels.end()) {
+				return it->second;
+			}
 			std::string text = layers[k]->name;
 			for (const Layer* other : layers) {
 				if (other != layers[k] and other->name == layers[k]->name and other->code != layers[k]->code) {
@@ -576,8 +580,9 @@ namespace Viewer {
 			const double height = std::min(0.06 * entries.size() + 0.02, top - bottom);
 			const double width = std::min(0.40, right - left);
 			const bool east = corner[1] == 'R', north = corner[0] == 'T';
-			const double x1 = east ? right - width - 0.01 : left + 0.01;
-			const double y1 = north ? top - height - 0.01 : bottom + 0.01;
+			// LEGM moves it from its corner, it stays inside the window
+			const double x1 = std::clamp((east ? right - width - 0.01 : left + 0.01) + w.legdx, 0.0, 1.0 - width);
+			const double y1 = std::clamp((north ? top - height - 0.01 : bottom + 0.01) + w.legdy, 0.0, 1.0 - height);
 			auto* leg = new TLegend(x1, y1, x1 + width, y1 + height);
 			leg->SetBorderSize(0);
 			leg->SetFillStyle(0);

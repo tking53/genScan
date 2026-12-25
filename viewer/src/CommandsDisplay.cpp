@@ -120,6 +120,66 @@ namespace Viewer {
 					this->ShowWindow(ii, true);
 				}
 			}
+		} else if (v == "LEGL" or v == "LEGM") {
+			if (this->Windows.empty()) {
+				throw std::runtime_error("there is no window, display a plot first");
+			}
+			Window& w = this->Windows[this->ActiveWindow];
+			if (v == "LEGL") {
+				// LEGL N TEXT : entry N as typed ; LEGL N : the plot name again ; LEGL : every entry
+				if (cmd.args.empty()) {
+					w.leglabels.clear();
+				} else {
+					double value = 0.0;
+					if (not this->Syms.Number(cmd.args[0], value) or value < 1.0 or value != std::floor(value)) {
+						throw std::runtime_error("LEGL N TEXT : N is the entry, 1 for the first plot of the window");
+					}
+					const int n = static_cast<int>(value);
+					// the text after N, as typed
+					std::string text = cmd.rest;
+					const size_t past = text.find_first_of(" ,(", 0);
+					text = past == std::string::npos ? std::string() : text.substr(past);
+					const size_t first = text.find_first_not_of(" ,(");
+					text = first == std::string::npos ? std::string() : text.substr(first);
+					if (text.empty()) {
+						w.leglabels.erase(n);
+					} else {
+						w.leglabels[n] = text;
+					}
+				}
+			} else {
+				// LEGM DX,DY : that far from the corner (fractions of the window) ; LEFT RIGHT UP DOWN [STEP] : a step on ; alone : back
+				const std::string usage = "LEGM DX,DY (fractions of the window, LEGM -0.2,0 is a fifth to the left), LEGM LEFT / RIGHT / UP / DOWN [STEP] (0.05), LEGM alone : back in the corner";
+				if (cmd.args.empty()) {
+					w.legdx = 0.0;
+					w.legdy = 0.0;
+				} else {
+					const std::string dir = cmd.Upper(0);
+					double step = 0.05;
+					if (dir == "LEFT" or dir == "RIGHT" or dir == "UP" or dir == "DOWN" or dir == "L" or dir == "R" or dir == "U" or dir == "D") {
+						if (cmd.args.size() > 1 and not this->Syms.Number(cmd.args[1], step)) {
+							throw std::runtime_error(usage);
+						}
+						(dir[0] == 'L' or dir[0] == 'R' ? w.legdx : w.legdy) += (dir[0] == 'L' or dir[0] == 'D' ? -step : step);
+					} else {
+						double dx = 0.0, dy = 0.0;
+						if (cmd.args.size() != 2 or not this->Syms.Number(cmd.args[0], dx) or not this->Syms.Number(cmd.args[1], dy)) {
+							throw std::runtime_error(usage);
+						}
+						w.legdx = dx;
+						w.legdy = dy;
+					}
+					w.legdx = std::clamp(w.legdx, -1.0, 1.0);
+					w.legdy = std::clamp(w.legdy, -1.0, 1.0);
+				}
+				this->Out("legend moved " + FormatValue(w.legdx, 3) + " right, " + FormatValue(w.legdy, 3) + " up from its corner");
+			}
+			if (not this->Settings.legend) {
+				this->Out("LEG shows the legend");
+			}
+			if (not w.layers.empty()) {
+				this->ShowWindow(this->ActiveWindow, true);
+			}
 		} else if (v == "LEG") {
 			// LEG [TL TR BL BR] : the legend of the 1D windows (top right first), LEG OFF : none
 			const std::string where = cmd.args.empty() ? std::string("TR") : cmd.Upper(0);
@@ -431,6 +491,7 @@ namespace Viewer {
 			w.ylab.reset();
 			w.zlab.reset();
 			w.tlab.reset();
+			w.leglabels.clear();
 		}
 		w.layers.clear();
 		w.is2d = is2d;

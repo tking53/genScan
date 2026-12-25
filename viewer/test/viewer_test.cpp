@@ -685,6 +685,30 @@ namespace {
 		const int errors = s.ErrorCount();
 		Run(s, {"LEG MIDDLE"}, out);
 		Check(s.ErrorCount() == errors + 1, "LEG takes a corner or OFF");
+
+		// LEGL : the texts of the entries, LEGM : where the legend sits
+		Run(s, {"LEG", "D Energy Late", "LEGL 2 the late part, x 2", "LEGL 1 E_{#gamma}"}, out);
+		auto l4 = legends(r.GetPad(0));
+		Check(l4.size() == 1 and labels(l4[0]) == std::vector<std::string>({"E_{#gamma}", "the late part, x 2"}), "LEGL N TEXT, as typed");
+		const double x0 = l4.empty() ? 0.0 : l4[0]->GetX1NDC(), y0 = l4.empty() ? 0.0 : l4[0]->GetY1NDC();
+		Run(s, {"LEGM -0.2,-0.1"}, out);
+		auto l5 = legends(r.GetPad(0));
+		Check(l5.size() == 1 and Near(l5[0]->GetX1NDC(), x0 - 0.2, 1e-6) and Near(l5[0]->GetY1NDC(), y0 - 0.1, 1e-6), "LEGM DX,DY moves it from its corner");
+		Run(s, {"LEGM UP", "LEGM RIGHT 0.1"}, out);
+		auto l6 = legends(r.GetPad(0));
+		Check(l6.size() == 1 and Near(l6[0]->GetX1NDC(), x0 - 0.1, 1e-6) and Near(l6[0]->GetY1NDC(), y0 - 0.05, 1e-6), "LEGM UP and RIGHT STEP move it on");
+		Run(s, {"LEGM 5,5"}, out);
+		auto l7 = legends(r.GetPad(0));
+		Check(l7.size() == 1 and l7[0]->GetX2NDC() <= 1.0 + 1e-9 and l7[0]->GetY2NDC() <= 1.0 + 1e-9, "the legend stays inside the window");
+		Run(s, {"LEGM", "LEGL 2", "LOG"}, out);
+		auto l8 = legends(r.GetPad(0));
+		Check(l8.size() == 1 and Near(l8[0]->GetX1NDC(), x0, 1e-6) and labels(l8[0]) == std::vector<std::string>({"E_{#gamma}", "Late"}), "LEGM alone and LEGL N put them back, the texts stay through redraws");
+		Run(s, {"LIN", "D Late"}, out);
+		auto l9 = legends(r.GetPad(0));
+		Check(l9.size() == 1 and labels(l9[0]) == std::vector<std::string>({"Late"}), "another plot drops the texts");
+		const int errors2 = s.ErrorCount();
+		Run(s, {"LEGL 0 x", "LEGL A x", "LEGM 1", "LEGM SIDEWAYS"}, out);
+		Check(s.ErrorCount() == errors2 + 4, "LEGL needs an entry number, LEGM two numbers or a direction");
 	}
 
 	/// H COMMAND

@@ -64,6 +64,10 @@ namespace Viewer {
 		/// XLAB YLAB ZLAB TLAB : the axis titles and the title of this window instead of the histogram's,
 		/// kept through redraws, dropped when the window shows another plot
 		std::optional<std::string> xlab, ylab, zlab, tlab;
+		/// LEGL N TEXT : the legend entry N (from 1) instead of the plot name, dropped with the labels
+		std::map<int, std::string> leglabels;
+		/// LEGM : the legend moved right / up by these fractions of the window, kept for the next plots
+		double legdx = 0.0, legdy = 0.0;
 		/// the cursor y when , and . set the expand limits, their lines reach up to it
 		std::optional<double> explotop, exphitop;
 		/// the cursor y when the sum region limits were set (A key), and when the fit region limits were set
