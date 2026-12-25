@@ -737,14 +737,18 @@ namespace Viewer {
 				line->SetLineWidth(2);
 				line->SetBit(kCanDelete);
 				line->Draw();
-				std::string flags = std::to_string(k + 1);
+				// one peak in the fit : no number to tell it from the others
+				const bool alone = fitted and r.peaks.size() == 1 and r.peaks.front().lib == k;
+				std::string flags = alone ? std::string() : std::to_string(k + 1);
 				if (p.fixx) {
 					flags += "x";
 				}
 				if (p.fixw) {
 					flags += "w";
 				}
-				label(px, s.log ? above * 1.1 : above + 0.01 * (ymax - ymin), flags, color);
+				if (not flags.empty()) {
+					label(px, s.log ? above * 1.1 : above + 0.01 * (ymax - ymin), flags, color);
+				}
 			}
 			for (const auto& b : fit.bkgpoints) {
 				if (inside(b.first)) {

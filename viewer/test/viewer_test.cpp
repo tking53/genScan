@@ -22,6 +22,7 @@
 #include "TCanvas.h"
 #include "TColor.h"
 #include "TCutG.h"
+#include "TLatex.h"
 #include "TLine.h"
 #include "TApplication.h"
 #include "TSystem.h"
@@ -581,6 +582,24 @@ namespace {
 		}
 		Check(peak, "GFIT on a D window marks the fitted centroid with a purple line");
 		Check(not other, "the peaks outside the fit are not marked in a plain window");
+		auto labels = [&]() {
+			std::vector<std::string> texts;
+			TIter lnext(s.GetRender()->GetPad(0)->GetListOfPrimitives());
+			while (TObject* o = lnext()) {
+				if (o->IsA() == TLatex::Class()) {
+					texts.push_back(static_cast<TLatex*>(o)->GetTitle());
+				}
+			}
+			return texts;
+		};
+		auto numbered = [](const std::vector<std::string>& texts, char n) {
+			return std::any_of(texts.begin(), texts.end(), [n](const std::string& t) { return not t.empty() and t[0] == n; });
+		};
+		auto t1 = labels();
+		Check(not numbered(t1, '1'), "one peak in the fit has no number");
+		Run(s, {"DS Energy", "DL 0,12"}, out);
+		auto t2 = labels();
+		Check(numbered(t2, '2'), "the peaks of the list in a fit window keep their numbers");
 	}
 
 	/// H COMMAND
