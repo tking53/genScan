@@ -43,6 +43,14 @@ namespace Viewer {
 		InputOption option;
 		option.multiline = false;
 		option.cursor_position = &cursor;
+		// FTXUI inverts the focused input, a white bar, the command line is white on black as in a terminal
+		option.transform = [](InputState state) {
+			state.element |= color(Color::White);
+			if (state.is_placeholder) {
+				state.element |= dim;
+			}
+			return state.element;
+		};
 		option.on_enter = [&] {
 			std::string line = command;
 			set("");
@@ -145,9 +153,9 @@ namespace Viewer {
 			return vbox({
 				vbox(std::move(lines)) | flex,
 				separator(),
-				text(session.StatusLine() + (scroll > 0 ? "  [scrolled " + std::to_string(scroll) + ", PgDn]" : std::string())) | inverted,
+				text(session.StatusLine() + (scroll > 0 ? "  [scrolled " + std::to_string(scroll) + ", PgDn]" : std::string())) | color(Color::White) | bgcolor(Color::GrayDark),
 				hbox({text(prompt) | bold, root->Render() | flex}),
-			});
+			}) | color(Color::White) | bgcolor(Color::Black);
 		});
 		Loop loop(&screen, renderer);
 		auto lastdraw = std::chrono::steady_clock::now();
