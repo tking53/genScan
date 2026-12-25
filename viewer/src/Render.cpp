@@ -14,6 +14,8 @@
 #include "TList.h"
 #include "TMarker.h"
 #include "TROOT.h"
+#include "TPDF.h"
+#include "TStyle.h"
 #include "TStyle.h"
 
 #include "Render.hpp"
@@ -318,11 +320,45 @@ namespace Viewer {
 		}
 	}
 
+	namespace {
+		/// a file name ending in .pdf, any case
+		bool IsPdf(const std::string& file) {
+			return file.size() > 4 and ToUpper(file.substr(file.size() - 4)) == ".PDF";
+		}
+	}
+
+	void Render::SavePdf(TCanvas& canvas, const std::string& file) {
+		// ROOT puts a landscape canvas on an A4 page turned on its side (/Rotate 90), and an upright page is too
+		// narrow for it ; on an A3 page the drawing fits upright and its crop box, the page viewers show, is the
+		// drawing alone. The paper size is the drawing at most 28 x 40 cm, in the shape of the canvas
+		float paperx = 0.0F, papery = 0.0F;
+		gStyle->GetPaperSize(paperx, papery);
+		const double aspect = static_cast<double>(canvas.GetWh()) / std::max<UInt_t>(1, canvas.GetWw());
+		const double width = std::min(28.0, 40.0 / aspect);
+		gStyle->SetPaperSize(static_cast<float>(width), static_cast<float>(width * aspect));
+		{
+			TVirtualPad* before = gPad;
+			canvas.cd();
+			// A3 (format 3), portrait
+			TPDF pdf(file.c_str(), 3111);
+			canvas.Paint();
+			pdf.Close();
+			if (before != nullptr) {
+				before->cd();
+			}
+		}
+		gStyle->SetPaperSize(paperx, papery);
+	}
+
 	bool Render::Print(const std::string& file) {
 		TCanvas* c = this->GetCanvas();
 		c->Modified();
 		c->Update();
-		c->SaveAs(file.c_str());
+		if (IsPdf(file)) {
+			this->SavePdf(*c, file);
+		} else {
+			c->SaveAs(file.c_str());
+		}
 		return true;
 	}
 
@@ -348,7 +384,11 @@ namespace Viewer {
 			}
 			print.Modified();
 			print.Update();
-			print.SaveAs(file.c_str());
+			if (IsPdf(file)) {
+				this->SavePdf(print, file);
+			} else {
+				print.SaveAs(file.c_str());
+			}
 			print.Clear();
 		}
 		gROOT->SetBatch(batch);

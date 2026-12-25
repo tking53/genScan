@@ -36,6 +36,8 @@ namespace Viewer {
 		/// erases every window (SSI)
 		void ClearAll();
 		bool Print(const std::string& file);
+		/// canvas to a pdf file, upright, the page the size of the drawing
+		void SavePdf(TCanvas& canvas, const std::string& file);
 		/// only window ii, alone at the size of the canvas, PRINT WIN ; false when it shows nothing
 		bool PrintWindow(size_t ii, const Window& w, const DisplaySettings& s, const std::map<int, Banana>& bananas, const FitSetup& fit, const std::string& file);
 		/// the window under canvas pixel px, py, -1 outside

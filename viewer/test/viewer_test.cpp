@@ -4,10 +4,12 @@
 #include <csignal>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <sstream>
 #include <map>
 #include <iomanip>
 #include <iostream>
+#include <iterator>
 #include <string>
 #include <thread>
 #include <vector>
@@ -655,6 +657,15 @@ namespace {
 			drawn = drawn or o->InheritsFrom(TH2::Class());
 		}
 		Check(drawn and s.GetWindows()[2].is2d, "the window on the screen is drawn again after it");
+		// pdf files upright, the page the drawing
+		const std::string full = dir + "/upright.pdf", win = dir + "/upright_win.pdf";
+		Run(s, {"PRINT " + full, "PRINT WIN 3 " + win}, out);
+		auto upright = [](const std::string& path) {
+			std::ifstream in(path, std::ios::binary);
+			const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+			return text.find("/Rotate 0") != std::string::npos and text.find("/Rotate 90") == std::string::npos and text.find("/CropBox") != std::string::npos;
+		};
+		Check(upright(full) and upright(win), "PRINT and PRINT WIN write upright pdf pages");
 		const int errors = s.ErrorCount();
 		Run(s, {"PRINT WIN 7 " + dir + "/x.png", "PRINT WIN", "PRINT WIN 2 " + dir + "/empty.png"}, out);
 		Check(s.ErrorCount() == errors + 3 and not std::filesystem::exists(dir + "/empty.png"), "no window 7, no file, an empty window");
