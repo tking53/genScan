@@ -145,15 +145,25 @@ namespace {
 	}
 
 	void TestSession(const std::string& dir) {
-		// a file with a 1D and a 2D plot
+		// a scan whose trees rolled over : scan.root and scan_1.root hold only trees, GenScanor wrote the plots
+		// into the last file, scan_2.root ; scan_4.root after a gap is another scan
 		const std::string path = dir + "/scan.root";
+		for (const std::string part : {"", "_1"}) {
+			TFile f((dir + "/scan" + part + ".root").c_str(), "RECREATE");
+			TNtuple t("events", "events", "e");
+			t.Fill(1);
+			t.Write();
+		}
 		{
-			TFile f(path.c_str(), "RECREATE");
+			TFile f((dir + "/scan_2.root").c_str(), "RECREATE");
+			TNtuple t("events", "events", "e");
+			t.Fill(2);
+			t.Write();
 			TH1D h1("Energy", "Energy;keV", 1000, 0, 1000);
+			h1.SetBinContent(5, 1234);
+			h1.SetBinContent(0, 3);
+			h1.SetBinContent(1001, 5);
 			TH2D h2("Matrix", "Matrix;x;y", 100, 0, 100, 100, 0, 100);
-			for (int ii = 1; ii <= 1000; ++ii) {
-				h1.SetBinContent(ii, ii % 7);
-			}
 			for (int ii = 1; ii <= 100; ++ii) {
 				for (int jj = 1; jj <= 100; ++jj) {
 					h2.SetBinContent(ii, jj, ii + 100 * jj);
@@ -161,27 +171,33 @@ namespace {
 			}
 			h2.SetBinContent(0, 5, 11);
 			h2.SetBinContent(101, 101, 13);
-			h1.Write();
-			h2.Write();
-		}
-		// a rollover file has the plots, the first only the start of a tree
-		{
-			TFile f((dir + "/scan_1.root").c_str(), "RECREATE");
-			TH1D h1("Energy", "Energy;keV", 1000, 0, 1000);
-			h1.SetBinContent(5, 1234);
-			h1.SetBinContent(0, 3);
-			h1.SetBinContent(1001, 5);
 			TH1D h3("Late", "Late", 10, 0, 10);
 			h1.Write();
+			h2.Write();
 			h3.Write();
+		}
+		{
+			TFile f((dir + "/scan_4.root").c_str(), "RECREATE");
+			TH1D h("Decoy", "Decoy", 10, 0, 10);
+			h.Write();
+		}
+		// a whole output with another scan named like its rollover file, as Sn132_004_test.root and Sn132_004_test_2.root
+		for (const std::string part : {"", "_1", "_2"}) {
+			TFile f((dir + "/whole" + part + ".root").c_str(), "RECREATE");
+			TH1D h(("Plot" + part).c_str(), "plot", 10, 0, 10);
+			h.Write();
 		}
 		std::vector<std::string> out;
 		Viewer::Session s([&out](const std::string& l) { out.push_back(l); }, true);
+		Run(s, {"IN " + dir + "/whole.root"}, out);
+		auto whole = std::dynamic_pointer_cast<Viewer::FileSource>(s.GetSource('N'));
+		Check(whole and whole->GetFiles().size() == 1 and whole->List().size() == 1, "a file with plots of its own is read alone, whole_1 and whole_2 are other scans");
 		Run(s, {"IN " + path, "DIR"}, out);
-		Check(Contains(out, "3 plots"), "rollover files are read with the file");
+		auto rolled = std::dynamic_pointer_cast<Viewer::FileSource>(s.GetSource('N'));
+		Check(rolled and rolled->GetFiles().size() == 3 and Contains(out, "3 plots") and not Contains(out, "Decoy"), "a first file without plots is read with scan_1 and scan_2, not scan_4 after the gap");
 		auto src = s.GetSource('N');
 		auto e = src->Get("Energy");
-		Check(e and Near(e->GetBinContent(5), 1234, 0), "a plot comes from the last file that has it");
+		Check(e and Near(e->GetBinContent(5), 1234, 0), "the plots come from the last rollover file");
 
 		// the sums leave out the bins past the axes and give them separately
 		Run(s, {"SUML -100,5000", "SUM Energy", "DSUM"}, out);
@@ -231,7 +247,7 @@ namespace {
 		auto c2 = s.CompleteLine("gfi");
 		Check(c2.options.size() == 1 and c2.options[0] == "gfit" and c2.complete, "commands keep the case they are typed in");
 		auto c3 = s.CompleteLine("IN " + dir + "/sca");
-		Check(c3.head == "IN " and has(c3, dir + "/scan.root") and has(c3, dir + "/scan_1.root") and c3.options.size() == 2, "Tab completes file paths after IN");
+		Check(c3.head == "IN " and has(c3, dir + "/scan.root") and has(c3, dir + "/scan_1.root") and has(c3, dir + "/scan_4.root") and c3.options.size() == 4, "Tab completes file paths after IN");
 		auto c4 = s.CompleteLine("OU " + dir.substr(0, dir.rfind('/') + 1) + std::filesystem::path(dir).filename().string());
 		Check(c4.options.size() == 1 and c4.options[0] == dir + "/" and not c4.complete, "a directory completes with a / and the word goes on");
 		auto c5 = s.CompleteLine("SUM Ene");
