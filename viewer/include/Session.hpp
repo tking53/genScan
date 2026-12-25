@@ -202,7 +202,8 @@ namespace Viewer {
 
 		// files and sources, CommandsFiles.cpp
 		bool FileCommand(const CommandLine& cmd);
-		void Open(char code, const std::string& what);
+		/// what is file.root or host:port, rollover also reads file_1.root, file_2.root ... (IN file.root ROLL)
+		void Open(char code, const std::string& what, bool rollover);
 		void OpenOutput(const std::string& path);
 		void Directory(char code, bool detail, bool sums, bool log);
 		std::vector<Ref> ResolveIDs(const CommandLine& cmd, size_t start, char code = 'N', bool allowcoef = true);

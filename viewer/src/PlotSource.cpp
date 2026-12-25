@@ -53,8 +53,7 @@ namespace Viewer {
 		}
 		std::filesystem::path dir = p.has_parent_path() ? p.parent_path() : std::filesystem::path(".");
 		std::string stem = p.stem().string();
-		// ROOT's TTree::ChangeFile rolls the trees over into prefix_1.root, prefix_2.root ... with no gaps,
-		// a prefix_2.root with no prefix_1.root is the output of another scan
+		// ROOT's TTree::ChangeFile rolls the trees over into prefix_1.root, prefix_2.root ... with no gaps
 		std::vector<std::pair<int, std::string>> rolled;
 		std::error_code ec;
 		for (const auto& entry : std::filesystem::directory_iterator(dir, ec)) {
@@ -74,7 +73,7 @@ namespace Viewer {
 		return files;
 	}
 
-	FileSource::FileSource(const std::string& path) {
+	FileSource::FileSource(const std::string& path, bool rollover) {
 		this->FileNames = {path};
 		// the tree classes of the processors have no dictionary here, ROOT's warnings about them say nothing about the plots
 		const int ignore = gErrorIgnoreLevel;
@@ -90,10 +89,8 @@ namespace Viewer {
 			}
 			this->Files.push_back(std::move(f));
 		}
-		// GenScanor writes its plots into the last file, so a first file with plots of its own is a whole
-		// output, files named like its rollover files are other scans
 		this->Walk(this->Files.front().get(), "", 0);
-		if (this->Plots.empty()) {
+		if (rollover) {
 			auto all = FindFiles(path);
 			for (size_t ii = 1; ii < all.size(); ++ii) {
 				std::unique_ptr<TFile> f(TFile::Open(all[ii].c_str(), "READ"));

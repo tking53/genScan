@@ -40,8 +40,9 @@ namespace Viewer {
 	/// the histograms of one genScan output, prefix.root and the files the trees rolled over into (prefix_N.root)
 	class FileSource : public PlotSource {
 	public:
-		/// path is a .root file, its rollover files prefix_N.root are read with it
-		explicit FileSource(const std::string& path);
+		/// path is a .root file ; with rollover its tree rollover files path_1.root, path_2.root ... (up to the first
+		/// missing number) are read with it. Only when asked : _1, _2 ... are also used to name test scans
+		explicit FileSource(const std::string& path, bool rollover = false);
 		const std::vector<PlotInfo>& List() override;
 		std::unique_ptr<TH1> Get(const std::string& name) override;
 		std::string Describe() const override;

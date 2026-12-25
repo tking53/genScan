@@ -189,12 +189,19 @@ namespace {
 		}
 		std::vector<std::string> out;
 		Viewer::Session s([&out](const std::string& l) { out.push_back(l); }, true);
+		// _1, _2 ... also name test scans, so the rollover files are read only with ROLL
 		Run(s, {"IN " + dir + "/whole.root"}, out);
 		auto whole = std::dynamic_pointer_cast<Viewer::FileSource>(s.GetSource('N'));
-		Check(whole and whole->GetFiles().size() == 1 and whole->List().size() == 1, "a file with plots of its own is read alone, whole_1 and whole_2 are other scans");
-		Run(s, {"IN " + path, "DIR"}, out);
+		Check(whole and whole->GetFiles().size() == 1 and whole->List().size() == 1, "IN reads only the file named, whole_1 and whole_2 are other scans");
+		Run(s, {"IN " + path}, out);
+		auto alone = std::dynamic_pointer_cast<Viewer::FileSource>(s.GetSource('N'));
+		Check(alone and alone->GetFiles().size() == 1 and alone->List().empty(), "IN of a first rollover file reads it alone, without its plots");
+		Run(s, {"IN " + dir + "/whole.root roll"}, out);
+		auto wholeroll = std::dynamic_pointer_cast<Viewer::FileSource>(s.GetSource('N'));
+		Check(wholeroll and wholeroll->GetFiles().size() == 3 and wholeroll->List().size() == 3, "ROLL reads the _1 and _2 files when asked");
+		Run(s, {"IN " + path + " ROLL", "DIR"}, out);
 		auto rolled = std::dynamic_pointer_cast<Viewer::FileSource>(s.GetSource('N'));
-		Check(rolled and rolled->GetFiles().size() == 3 and Contains(out, "3 plots") and not Contains(out, "Decoy"), "a first file without plots is read with scan_1 and scan_2, not scan_4 after the gap");
+		Check(rolled and rolled->GetFiles().size() == 3 and Contains(out, "3 plots") and not Contains(out, "Decoy"), "ROLL reads scan_1 and scan_2, not scan_4 after the gap");
 		auto src = s.GetSource('N');
 		auto e = src->Get("Energy");
 		Check(e and Near(e->GetBinContent(5), 1234, 0), "the plots come from the last rollover file");

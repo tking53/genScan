@@ -8,7 +8,8 @@ It replaces `scripts/spy.cxx` for watching scans. spy.cxx still works.
 
 ```
 GenViewer                                 the console, then IN file.root or IN host:port
-GenViewer -i run.root                     open run.root (and run_1.root, run_2.root ... from the tree rollover)
+GenViewer -i run.root                     open run.root, only that file
+GenViewer -i "run.root ROLL"              with its tree rollover files run_1.root, run_2.root ... (IN run.root ROLL)
 GenViewer -i localhost:9090               watch the GenScanor listening on --port 9090 (the default)
 GenViewer -i run.root -b cmds.cmd         no windows or console: run cmds.cmd, PRINT writes the plots
 GenViewer -i run.root -b -e "DD Cal" -e "PRINT cal.png"

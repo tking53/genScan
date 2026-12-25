@@ -45,7 +45,15 @@ namespace Viewer {
 			if (cmd.rest.empty()) {
 				throw std::runtime_error(v + " needs a file.root or a live scan host:port");
 			}
-			this->Open(it->second, this->Syms.Substitute(cmd.rest));
+			// IN file.root ROLL : the tree rollover files too, never by itself since _1, _2 ... also name test scans
+			std::string what = cmd.rest;
+			bool rollover = false;
+			const auto blank = what.find_last_of(" \t");
+			if (blank != std::string::npos and ToUpper(what.substr(blank + 1)) == "ROLL") {
+				rollover = true;
+				what = what.substr(0, what.find_last_not_of(" \t", blank) + 1);
+			}
+			this->Open(it->second, this->Syms.Substitute(what), rollover);
 		} else if (v == "OU") {
 			if (cmd.rest.empty()) {
 				throw std::runtime_error("OU needs a file.root");
@@ -130,12 +138,15 @@ namespace Viewer {
 		return true;
 	}
 
-	void Session::Open(char code, const std::string& what) {
+	void Session::Open(char code, const std::string& what, bool rollover) {
 		std::string host;
 		int port = 0;
 		std::shared_ptr<PlotSource> src;
 		this->Ending.erase(std::remove_if(this->Ending.begin(), this->Ending.end(), [&](const ScanEnd& e) { return e.code == code; }), this->Ending.end());
 		if (LiveAddress(what, host, port)) {
+			if (rollover) {
+				throw std::runtime_error("ROLL is for files, a live scan is read whole");
+			}
 			auto live = std::make_shared<LiveSource>(host, port);
 			live->Reload();
 			src = live;
@@ -150,7 +161,7 @@ namespace Viewer {
 			}
 			this->Out(text);
 		} else {
-			auto f = std::make_shared<FileSource>(what);
+			auto f = std::make_shared<FileSource>(what, rollover);
 			src = f;
 			std::string text = std::string(1, code) + " : " + f->Describe() + ", " + std::to_string(f->List().size()) + " plots";
 			// a file with no histograms : say what it does hold
@@ -529,7 +540,12 @@ namespace Viewer {
 				continue;
 			}
 			if (f->List().empty()) {
-				this->Error("the scan ended but " + path + " has no plots, the last live plots stay on the screen");
+				std::string text = "the scan ended but " + path + " has no plots, the last live plots stay on the screen";
+				// the trees may have rolled over, the plots are then in the last file, only the user knows whether these are the scan's
+				if (FileSource::FindFiles(path).size() > 1) {
+					text += "\nif this scan rolled its trees over, its plots are in the last rollover file : IN " + path + " ROLL";
+				}
+				this->Error(text);
 				continue;
 			}
 			this->Sources[code] = f;

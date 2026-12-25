@@ -9,7 +9,8 @@ namespace Viewer {
 	inline std::string HelpFor(const std::string& item) {
 		static const std::map<std::string, std::string> help = {
 			{"FILE", R"(FILE - sources and files
-IN   file.root      open the IN source (code N), its rollover files file_N.root are read with it
+IN   file.root      open the IN source (code N), only that file
+IN   file.root ROLL with the tree rollover files file_1.root, file_2.root ... up to the first missing one
 IN   host:port      a live GenScanor (IN 9090 is localhost:9090), when the scan ends GenViewer opens its output by itself
 QF / RF / SF ...    the same for the sources Q, R, S (for display)
 OU   file.root      output file (code O) for O1, O2, IO ... and the projections
