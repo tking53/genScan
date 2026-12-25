@@ -522,6 +522,15 @@ namespace {
 		}
 	}
 
+	/// ctrl-r
+	void TestHistorySearch() {
+		const std::vector<std::string> h = {"d 1", "IN scan.root", "dd Matrix", "D 2", "dd matrix", "gfit 3,10,20"};
+		Check(Viewer::SearchHistory(h, "dd", 6) == 4, "ctrl-r finds the newest command holding the text");
+		Check(Viewer::SearchHistory(h, "DD MAT", 4) == 2, "and the next older one, case blind");
+		Check(Viewer::SearchHistory(h, "dd m", 6, "dd matrix") == 2, "a command equal to the one shown is passed over");
+		Check(Viewer::SearchHistory(h, "zzz", 6) == -1 and Viewer::SearchHistory(h, "", 6) == -1, "no match, no text");
+	}
+
 	/// a GenScanor stand in : answers INFO with the pid of a child that ends soon, LIST and one plot, then closes
 	void FakeScan(int port, int pid, const std::string& prefix, std::atomic<bool>& ready) {
 		TServerSocket server(port, true);
@@ -625,6 +634,7 @@ int main() {
 		return 0;
 	}
 	TestParser();
+	TestHistorySearch();
 	TestBuffers();
 	TestFit();
 	TestSession(dir);

@@ -132,6 +132,12 @@ namespace Viewer {
 		screen.TrackMouse(true);
 		std::string command;
 		int historypos = -1;
+		// ctrl-r : the reverse search through the history, as in bash
+		bool searching = false;
+		bool failing = false;
+		std::string query;
+		std::string before;
+		int match = -1;
 		int scroll = 0;
 		int cursor = 0;
 		// after history and completion the text cursor goes to the end of the line
@@ -165,7 +171,74 @@ namespace Viewer {
 			session.Execute(line);
 		};
 		Component input = Input(&command, "command, H for help", option);
+		auto found = [&]() -> std::string {
+			return match >= 0 ? this->History[static_cast<size_t>(match)] : std::string();
+		};
+		// the search found the match : it goes to the command line, the arrows go on from it
+		auto accept = [&] {
+			searching = false;
+			if (match >= 0) {
+				set(found());
+				historypos = match;
+			}
+		};
 		Component root = CatchEvent(input, [&](Event event) {
+			const Event ctrlr = Event::Special("\x12");
+			if (event == ctrlr and not searching) {
+				searching = true;
+				failing = false;
+				query.clear();
+				before = command;
+				match = -1;
+				return true;
+			}
+			if (searching and event != Event::Custom and not event.is_mouse()) {
+				const int size = static_cast<int>(this->History.size());
+				if (event == ctrlr) {
+					// the next older command holding the text
+					const int older = SearchHistory(this->History, query, match < 0 ? size : match, found());
+					failing = older < 0;
+					if (older >= 0) {
+						match = older;
+					}
+					return true;
+				}
+				if (event.is_character()) {
+					// a longer text : the match stays if it still holds it, else an older one
+					query += event.character();
+					const int at = SearchHistory(this->History, query, match < 0 ? size : match + 1);
+					failing = at < 0;
+					if (at >= 0) {
+						match = at;
+					}
+					return true;
+				}
+				if (event == Event::Backspace) {
+					if (not query.empty()) {
+						query.pop_back();
+						// a UTF-8 character can be several bytes
+						while (not query.empty() and (static_cast<unsigned char>(query.back()) & 0xC0) == 0x80) {
+							query.pop_back();
+						}
+					}
+					match = SearchHistory(this->History, query, size);
+					failing = not query.empty() and match < 0;
+					return true;
+				}
+				if (event == Event::Escape or event == Event::Special("\x07")) {
+					// cancelled : the line typed before ctrl-r comes back
+					searching = false;
+					set(before);
+					return true;
+				}
+				if (event == Event::Return) {
+					// runs the command found, as bash does
+					accept();
+					return false;
+				}
+				// any other key : the command found is kept on the line and the key does what it does
+				accept();
+			}
 			if (event == Event::ArrowUp) {
 				if (not this->History.empty()) {
 					historypos = (historypos < 0) ? static_cast<int>(this->History.size()) - 1 : std::max(0, historypos - 1);
@@ -266,7 +339,8 @@ namespace Viewer {
 				vbox(std::move(lines)) | flex,
 				separator(),
 				text(session.StatusLine() + (scroll > 0 ? "  [scrolled " + std::to_string(scroll) + " lines, wheel down or PgDn]" : std::string())) | color(Color::White) | bgcolor(Color::GrayDark),
-				hbox({text(prompt) | bold, DrawCommand(command, cursor) | flex}),
+				searching ? hbox({text((failing ? "(failing reverse-i-search)'" : "(reverse-i-search)'") + query + "': ") | bold, text(found()), text(" ") | bgcolor(Color::White), filler()})
+						  : hbox({text(prompt) | bold, DrawCommand(command, cursor) | flex}),
 			}) | color(Color::White) | bgcolor(Color::Black);
 		});
 		Loop loop(&screen, renderer);

@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cctype>
 #include <cmath>
 #include <cstdlib>
@@ -314,5 +315,19 @@ namespace Viewer {
 			pos = close + 1;
 		}
 		return out;
+	}
+
+	int SearchHistory(const std::vector<std::string>& history, const std::string& text, int before, const std::string& skip) {
+		if (text.empty()) {
+			return -1;
+		}
+		const std::string wanted = ToUpper(text);
+		for (int ii = std::min(before, static_cast<int>(history.size())) - 1; ii >= 0; --ii) {
+			const std::string& entry = history[static_cast<size_t>(ii)];
+			if (entry != skip and ToUpper(entry).find(wanted) != std::string::npos) {
+				return ii;
+			}
+		}
+		return -1;
 	}
 } // namespace Viewer
