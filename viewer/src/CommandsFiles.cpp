@@ -247,7 +247,7 @@ namespace Viewer {
 				return true;
 			}
 			for (const auto& p : patterns) {
-				if (HasGlob(p) ? GlobMatch(p, name) : p == name) {
+				if (HasGlob(p) ? GlobMatch(p, name, true) : ToUpper(p) == ToUpper(name)) {
 					return true;
 				}
 			}
@@ -387,7 +387,7 @@ namespace Viewer {
 			if (HasGlob(a)) {
 				size_t before = refs.size();
 				for (const auto& n : this->NamesOf(kf)) {
-					if (GlobMatch(a, n)) {
+					if (GlobMatch(a, n, true)) {
 						refs.push_back({kf, n, coef});
 					}
 				}
@@ -397,10 +397,39 @@ namespace Viewer {
 				coef = 1.0;
 				continue;
 			}
-			refs.push_back({kf, a, coef});
+			refs.push_back({kf, this->MatchName(kf, a), coef});
 			coef = 1.0;
 		}
 		return refs;
+	}
+
+	std::string Session::MatchName(char code, const std::string& name) {
+		// the exact name first, then the one name that is the same but for case (mtas_3300 is MTAS_3300)
+		std::vector<std::string> names;
+		try {
+			names = this->NamesOf(code);
+		} catch (const std::exception&) {
+			return name;
+		}
+		std::vector<std::string> blind;
+		const std::string upper = ToUpper(name);
+		for (const auto& n : names) {
+			if (n == name) {
+				return n;
+			}
+			if (ToUpper(n) == upper) {
+				blind.push_back(n);
+			}
+		}
+		if (blind.size() > 1) {
+			std::string list;
+			for (const auto& n : blind) {
+				list += " " + n;
+			}
+			throw std::runtime_error(name + " could be any of" + list + ", give it with its case");
+		}
+		// none : the name as typed, fetching it says it is not there
+		return blind.empty() ? name : blind.front();
 	}
 
 	std::unique_ptr<TH1> Session::Fetch(char code, const std::string& name) {

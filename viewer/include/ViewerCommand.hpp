@@ -51,7 +51,8 @@ namespace Viewer {
 	bool IsFloatLiteral(const std::string& text);
 	std::string ToUpper(std::string text);
 	/// shell style * ? and [...] match : [01234], [0-4], [!5] or [^5] for one character
-	bool GlobMatch(const std::string& pattern, const std::string& text);
+	/// blind : upper and lower case are the same, as the plot names in commands
+	bool GlobMatch(const std::string& pattern, const std::string& text, bool blind = false);
 	bool HasGlob(const std::string& text);
 	/// a value without trailing zeros, 12 for 12.0
 	std::string FormatValue(double value, int precision = 6);

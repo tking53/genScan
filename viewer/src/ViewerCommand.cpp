@@ -155,7 +155,10 @@ namespace Viewer {
 		return open != std::string::npos and text.find(']', open + 2) != std::string::npos;
 	}
 
-	bool GlobMatch(const std::string& pattern, const std::string& text) {
+	bool GlobMatch(const std::string& pattern_in, const std::string& text_in, bool blind) {
+		// case blind : both in upper case, a class range [a-c] becomes [A-C]
+		const std::string pattern = blind ? ToUpper(pattern_in) : pattern_in;
+		const std::string text = blind ? ToUpper(text_in) : text_in;
 		size_t p = 0, t = 0, star = std::string::npos, mark = 0;
 		while (t < text.size()) {
 			bool matched = false;

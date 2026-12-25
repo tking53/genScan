@@ -33,7 +33,7 @@ When the scan ends GenViewer waits for GenScanor to write its output (the pid of
 computer, a file that stops growing on another) and then shows the same plots from the .root file.)"},
 			{"DISP", R"(DISP - 1D display
 FIG  N              screen configuration 1-20 (damm's layouts), WIN N the window for the next display
-D    IDLST          display, IDLST is [KF] [C] ID [C] ID ... or IDA TO IDB [INC], names and globs (Raw_*, MTAS_33[0-4]0) work
+D    IDLST          display, IDLST is [KF] [C] ID [C] ID ... or IDA TO IDB [INC], names and globs (Raw_*, MTAS_33[0-4]0) work, without case (mtas_3300)
 DX   IDLST          display the expand region
 LIN / LOG           y scale            ST / OV   several plots stacked or overlaid
 DL   LO,HI          x limits (DL alone resets)      DMM LO,HI   y limits (X is automatic)

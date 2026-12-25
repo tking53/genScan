@@ -552,6 +552,37 @@ namespace {
 		Check(GlobMatch("a[b", "a[b") and not Viewer::HasGlob("a[b") and Viewer::HasGlob("x[12]") and GlobMatch("[]x]", "]"), "an unclosed [ is a plain character, ] first is a member");
 	}
 
+	/// plot names in commands are case blind, the exact name first
+	void TestCaseBlind(const std::string& dir) {
+		const std::string path = dir + "/cases.root";
+		{
+			TFile f(path.c_str(), "RECREATE");
+			TH1D a("Peak", "Peak", 10, 0, 10);
+			TH1D b("PEAK", "PEAK", 10, 0, 10);
+			TH1D c("Other", "Other", 10, 0, 10);
+			a.Fill(1);
+			b.Fill(2);
+			b.Fill(3);
+			c.Fill(4);
+			a.Write();
+			b.Write();
+			c.Write();
+		}
+		std::vector<std::string> out;
+		Viewer::Session s([&out](const std::string& l) { out.push_back(l); }, true);
+		Run(s, {"IN " + path, "D other"}, out);
+		Check(s.ErrorCount() == 0 and s.GetWindows()[0].layers.size() == 1 and s.GetWindows()[0].layers.front().name == "Other", "D other draws Other");
+		Run(s, {"D PEAK"}, out);
+		Check(s.ErrorCount() == 0 and s.GetWindows()[0].layers.front().name == "PEAK", "the exact case wins");
+		Run(s, {"D peak"}, out);
+		Check(s.ErrorCount() == 1 and Contains(out, "peak could be any of") and Contains(out, "Peak") and Contains(out, "PEAK"), "a name two plots differ from only in case is an error");
+		Run(s, {"ST", "D pE*"}, out);
+		Check(s.ErrorCount() == 1 and s.GetWindows().size() >= 1, "a glob is case blind");
+		out.clear();
+		Run(s, {"DIR pea?"}, out);
+		Check(Contains(out, "2 match pea?"), "DIR globs are case blind");
+	}
+
 	/// ctrl-r
 	void TestHistorySearch() {
 		const std::vector<std::string> h = {"d 1", "IN scan.root", "dd Matrix", "D 2", "dd matrix", "gfit 3,10,20"};
@@ -671,6 +702,7 @@ int main() {
 	TestSession(dir);
 	TestOtherFiles(dir);
 	TestCrosshair(dir);
+	TestCaseBlind(dir);
 	TestScanEnd(dir);
 	// GENVIEWER_TEST_KEEP keeps the files, to look at the PNGs
 	if (std::getenv("GENVIEWER_TEST_KEEP") == nullptr) {

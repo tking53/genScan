@@ -208,6 +208,8 @@ namespace Viewer {
 		void Open(char code, const std::string& what, bool rollover);
 		void OpenOutput(const std::string& path);
 		void Directory(char code, bool detail, bool sums, bool log, const std::vector<std::string>& patterns);
+		/// a plot name of file code as typed, or the one plot whose name differs only in case
+		std::string MatchName(char code, const std::string& name);
 		std::vector<Ref> ResolveIDs(const CommandLine& cmd, size_t start, char code = 'N', bool allowcoef = true);
 		std::unique_ptr<TH1> Fetch(char code, const std::string& name);
 		std::unique_ptr<TH1> FetchRef(const Ref& ref);
