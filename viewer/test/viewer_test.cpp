@@ -434,6 +434,10 @@ namespace {
 		Run(s, {"FIG 1", "DS Energy", "PK 4.5", "FW 2", "GFIT Energy,2,8"}, out);
 		const auto& fw = s.GetWindows()[0];
 		Check(fw.hasview and Near(fw.xlo, 2 - 0.6, 1e-9) and Near(fw.xhi, 8 + 0.6, 1e-9), "GFIT shows the fit range");
+		Run(s, {"PKBASE LOW", "FSTAT", "PKBASE ZERO"}, out);
+		Check(Contains(out, "PKBASE LOW") and Contains(out, "drawn from zero"), "PKBASE switches where the peaks drawn start");
+		Run(s, {"PKBASE"}, out);
+		Check(s.ErrorCount() == 1, "PKBASE needs ZERO or LOW");
 	}
 
 	/// a GenScanor stand in : answers INFO with the pid of a child that ends soon, LIST and one plot, then closes

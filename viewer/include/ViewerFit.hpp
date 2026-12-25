@@ -105,6 +105,8 @@ namespace Viewer {
 		bool markers;
 		/// DFI 0, DPK 1, DPPB 2
 		int dispmode;
+		/// PKBASE LOW : the peaks drawn on their own start at the lowest point of the background, PKBASE ZERO at 0
+		bool peaklow;
 		/// KPPL NONE 0, FITS 1, ALL 2
 		int kppl;
 		bool relion;

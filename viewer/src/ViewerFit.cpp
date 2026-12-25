@@ -152,6 +152,7 @@ namespace Viewer {
 		vahi(Vary::FIX),
 		markers(true),
 		dispmode(0),
+		peaklow(false),
 		kppl(1),
 		relion(true) {
 	}

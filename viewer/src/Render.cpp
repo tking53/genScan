@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <limits>
 #include <cmath>
 #include <stdexcept>
 
@@ -698,9 +699,18 @@ namespace Viewer {
 		// GFIT always shows each gaussian on its own, apart from the background ; FIT as DFI, DPK or DPPB say
 		const int mode = (r.method == FitMethod::GFIT and fit.dispmode == 0) ? 1 : fit.dispmode;
 		if (mode >= 1) {
+			// PKBASE LOW : the peaks drawn on their own sit on the lowest point of the background in the fit range
+			double base = 0.0;
+			if (mode == 1 and fit.peaklow) {
+				base = std::numeric_limits<double>::max();
+				for (int ii = 0; ii <= nsteps; ++ii) {
+					const double x = r.lo + (r.hi - r.lo) * ii / nsteps;
+					base = std::min(base, r.Background(x) + r.Wood(x));
+				}
+			}
 			for (size_t k = 0; k < r.peaks.size(); ++k) {
 				if (mode == 1) {
-					curve([&](double x) { return r.Peak(k, x); }, kGreen + 2, 1, 2);
+					curve([&](double x) { return base + r.Peak(k, x); }, kGreen + 2, 1, 2);
 				} else {
 					curve([&](double x) { return r.Peak(k, x) + r.Background(x) + r.Wood(x); }, kGreen + 2, 1, 1);
 				}

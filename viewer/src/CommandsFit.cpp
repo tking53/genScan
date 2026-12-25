@@ -132,6 +132,18 @@ namespace Viewer {
 			f.dispmode = 1;
 		} else if (v == "DPPB") {
 			f.dispmode = 2;
+		} else if (v == "PKBASE") {
+			// where the peaks drawn on their own (GFIT, DPK) start : at zero or at the lowest point of the background
+			const std::string where = cmd.Upper(0);
+			if (where == "LOW") {
+				f.peaklow = true;
+			} else if (where == "ZERO") {
+				f.peaklow = false;
+			} else {
+				throw std::runtime_error("PKBASE ZERO (the peaks start at 0) or PKBASE LOW (at the lowest point of the background)");
+			}
+			this->Out(f.peaklow ? "the peaks are drawn from the lowest point of the background" : "the peaks are drawn from zero");
+			redrawfit();
 		} else if (v == "KPPL") {
 			std::string kind = cmd.Upper(0);
 			f.kppl = kind == "NONE" ? 0 : kind == "ALL" ? 2 : 1;
@@ -173,6 +185,7 @@ namespace Viewer {
 			out << "FW " << FormatValue(f.fwa) << "," << FormatValue(f.fwb) << "," << FormatValue(f.fwc) << "  WLIM " << FormatValue(f.fwlo) << "," << FormatValue(f.fwhi) << "  ASYM " << FormatValue(f.aslo) << "," << FormatValue(f.ashi) << "  ALIM " << FormatValue(f.falo) << "," << FormatValue(f.fahi) << "\n";
 			out << "NBC " << f.nbc << "  WOOD " << (f.wood ? "ON" : "OFF") << "  " << (f.fixedbkg ? "FB" : "VB") << "  DPX " << FormatValue(f.xstep) << "," << FormatValue(f.dxmax) << "  DEL " << FormatValue(f.del) << "\n";
 			out << "VX " << VaryName(f.vx) << "  VW " << VaryName(f.vw) << "  VALO " << VaryName(f.valo) << "  VAHI " << VaryName(f.vahi) << "  RELI " << (f.relion ? "ON" : "OFF") << "\n";
+			out << (f.dispmode == 0 ? "DFI" : f.dispmode == 1 ? "DPK" : "DPPB") << "  PKBASE " << (f.peaklow ? "LOW" : "ZERO") << "\n";
 			out << f.peaks.size() << " peaks, " << f.bkgpoints.size() << " background points, " << f.skip.size() << " skip regions";
 			if (f.fitlo and f.fithi) {
 				out << ", fit region " << FormatValue(*f.fitlo) << " to " << FormatValue(*f.fithi);
