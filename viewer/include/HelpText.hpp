@@ -1,0 +1,140 @@
+#ifndef __GENVIEWER_HELPTEXT_HPP__
+#define __GENVIEWER_HELPTEXT_HPP__
+
+#include <map>
+#include <string>
+
+namespace Viewer {
+	/// the text of H ITEM, the list of items for H alone
+	inline std::string HelpFor(const std::string& item) {
+		static const std::map<std::string, std::string> help = {
+			{"FILE", R"(FILE - sources and files
+IN   file.root      open the IN source (code N), its rollover files file_N.root are read with it
+IN   host:port      a live GenScanor (IN 9090 is localhost:9090), when the scan ends GenViewer opens its output by itself
+QF / RF / SF ...    the same for the sources Q, R, S (for display)
+OU   file.root      output file (code O) for O1, O2, IO ... and the projections
+BAN  prefix         banana file, the bananas are prefix_B<ID>.Cut.cxx (the format CutRegistry reads)
+CLO  F              close F = N, O, P, Q, R, S or BAN
+DFIL                the open sources
+DIR  KF             the plots of KF (default N) and their ID numbers, LDIR logs them
+DDIR KF             with class, bins and axis ranges, DSUM KF with the count sums
+LON / LOF           log everything to genviewer.log (damm.log), some commands always log
+CMD  file           run the commands of file (or file.cmd)
+PRINT file.pdf      the canvas to a pdf, png, svg ... file
+END                 quit
+file codes : N IN, O OU file, P projections, Q R S, M memory buffers (M 1 = B1, M 2 = B2))"},
+			{"LIVE", R"(LIVE - watching a running scan
+IN host:port        connect, GenScanor listens on --port (default 9090)
+LIVE N              read the live plots on the screen again every N seconds
+LIVE OFF            stop
+U                   read every plot on the screen again now
+When the scan ends GenViewer waits for GenScanor to write its output (the pid of the scan on this
+computer, a file that stops growing on another) and then shows the same plots from the .root file.)"},
+			{"DISP", R"(DISP - 1D display
+FIG  N              screen configuration 1-20 (damm's layouts), WIN N the window for the next display
+D    IDLST          display, IDLST is [KF] [C] ID [C] ID ... or IDA TO IDB [INC], names and globs (Raw_*) work
+DX   IDLST          display the expand region
+LIN / LOG           y scale            ST / OV   several plots stacked or overlaid
+DL   LO,HI          x limits (DL alone resets)      DMM LO,HI   y limits (X is automatic)
+CAL  A,B,C          E = A + B x + C x^2, the energy axis is drawn on top when C = 0
+COL  I,J,K          colours 1 white(black) 2 red 3 green 4 blue 5 yellow 6 magenta 7 cyan
+DNOR LO,HI          normalise the plots to the counts of the first between LO and HI
+SUML LO,HI / SUM IDLST   sums            GWID WID   the width of the G cursor key
+FIND BIAS,FWHM      mark the peaks found on each display (NOFI off), PLON / PLOF log them
+C                   cursor mode in the canvas window (H CURS)
+SSI                 erase the windows)"},
+			{"2D", R"(2D - 2D display
+DD   [KF] ID        display a 2D plot, DDX the expand region
+XC LO,HI / YC LO,HI ranges          ZMM LO,HI   counts range (ZMM alone automatic)
+ZLEV N              number of colour levels          ZINT COLR / GREY
+ZLIN / ZLOG         counts scale (default log)        ZSON / ZSOF   colour scale on/off
+DDID                what the window shows
+Large plots are shown with bins summed (the title says so), the cursor reads the real bins.)"},
+			{"CURS", R"(CURS - cursor mode (C), type the keys in the canvas window, the mouse is the cursor, Q leaves
+1D (D) : , or LEFT  expand lo       . or RIGHT  expand hi     E expand    UP/DOWN (PgUp/PgDn) pan
+         L H        sum region      G  sum region of GWID     S sum, centroid, fwhm (data bgd)
+         A          same with the cursor height at L and H as background
+         V          markers on/off  M markers on    J delete markers
+         C / P      mark the x / the energy      / ?  readout     '  readout to the log
+2D (DD): , .        expand corners  E expand    1 2 3 4  move the corner lo-left hi-left hi-right lo-right to the cursor
+         Z A D M I  zero, add, delete, move, insert points of the active list      L list it
+         S          store the active list as a banana (asks the ID)     R store it again with its ID
+         G          read a banana from the BAN file (asks the ID)       O open the nearest banana
+         F          remove the nearest banana from memory    K and from the BAN file
+         B          show all bananas    T counts in the banana    P counts and x, y projections (to P)
+fit (DS): P / UP    add / delete a peak      M move the nearest peak      O / UO peak off / on
+         X W L H    fix position, width, lo or hi asymmetry, UX UW UL UH free them
+         B / UB     add / delete a background point          [ ]  fit region      S A sums of the fit region)"},
+			{"BAN", R"(BAN - bananas (2D gates), saved as prefix_B<ID>.Cut.cxx for CutRegistry and GenTCutManipulator
+BAN prefix          the banana file         ZBL  clear the bananas in memory        LBL  list them
+the cursor keys of H CURS, or the same as commands on the active window :
+BNZ                 zero the active list    BNA X,Y  add    BNI X,Y insert    BND X,Y delete    BNM X,Y move
+BNL                 list the active list    BNS ID   store it    BNR  store it again with its ID
+BNG ID              read from the BAN file  BNO ID   open into the active list
+BNF ID              remove from memory      BNK ID   and from the BAN file
+BNT [ID]            counts inside (no ID : the active list)     BNP [ID]  and the x, y projections
+BNDEG ID,DEGR       the projection angle PJAL uses             BNB  show every banana)"},
+			{"BUF", R"(BUF - buffers B1 and B2 (display them with D1 LO,HI or D M 1)
+I    kf ID          input to B1          IS  and gain shift      IA kf ID,FAC  B2 = B2 + FAC B1
+IO   kf ID / IDA,IDB  input and output    ISA, ISO  the combinations
+O1 [name] / O2      output to the OU file (name h<NUID> without one), NUID IV, IDST N
+M1 / M2 XM          multiply             C1 / C2 N  crunch      CRUN N  crunch at input
+S1 / S2 [spec]      gain shift            GASP XI1,XI2,XF1,XF2,NCF  the standard gain shift
+Z1 / Z2             zero                  A12 FAC  B2 = B2 + FAC B1    A21 FAC   SWAP
+M2D1 FAC            B2 = FAC B2 / B1      MX12 MX21 MN12 MN21  channel by channel max / min
+PR1 / PR2           list the channels     SUM1 / SUM2 LO,HI      COMP NCH  compare B1 and B2
+GEN ID,KO,KX,NCH    test spectrum         SET1 / ADD1 ICN,YV | LO,HI,YV | LO,HI,YA,YB    MSK1 LO,HI,MSK
+channels count from 0, as in damm)"},
+			{"PROJ", R"(PROJ - gates and projections of 2D plots, into B1 (S O A suffixes as for I)
+GX   kf ID,LO,HI    gate on x, the y spectrum      GY  gate on y, the x spectrum
+GXO  kf IDA,IDB,LO,HI  for every ID       GXS GXA GXSO GXSA GY...  shift, add, output
+PJ   kf ID,BID,DEGR projection of the counts in banana BID on the axis at DEGR degrees (0 x, 90 y)
+PJO  kf IDA,IDB,BIDA,BIDB,DEGR  every banana and ID     PJS PJA PJSO PJSA
+PJAL                every banana of the BAN file on its plot and angle, to P and OU)"},
+			{"FIT", R"(FIT - peak fitting as in damm : gaussians with lo and hi side tails on a power series background
+DS ID [ILO,IHI] / DSX ID   display for fitting (cursor keys of H CURS)
+PK X,W,ASLO,ASHI    add peaks           PZOT  clear the library      PRP [XLO,XHI]  list it
+BACK X1,Y1 ...      fixed background    BZOT  clear it   PRB  list it    FB / VB  fixed / variable bgd
+SKIP I1,I2 ...      up to 4 regions left out     NBC N  background terms    WOOD ON/OFF  step under peaks
+FW FWA,FWB,FWC      FWHM = FWA + FWB sqrt(x) + FWC x      WLIM FWLO,FWHI   width limits (factors)
+ASYM ASLO,ASHI      standard asymmetries          ALIM FALO,FAHI  their limits     ECAL ECO,ECA,ECB
+VX VW VALO VAHI K   K = UIND CIND ULOC CLOC FIX (default VX CIND, VW CLOC, VALO VAHI FIX)
+DPX XSTEP,DXMAX     position step and limit       DEL DEL  first width step
+RELI X,R            fixed relative intensity of the peak nearest X     RELI ZOT / ON / OFF
+FIT ID,ILO,IHI      fit (FIT ID X : the [ ] region)    GFIT  gaussians, linear bgd, at most 5 peaks
+RFIT                start from the last fit           LFIT  only the linear parameters
+DF [ILO,IHI]        show the fit          DC NPK  peak NPK with its residual
+DFI / DPK / DPPB    show data+fit+bgd / +peaks / +peaks on bgd      MON / MOF  peak markers
+DR                  the results           PR  the results to genviewer.log (KPPL ALL adds the channels)
+FSTAT               the fit setup         SAV SAX SAW SAL SAH I,J  last fit values to the library
+SET- SETW SETL SETH X1,X2 [values]       set width / asymmetries of the peaks in X1..X2
+Intensities and background are linear, positions, widths and tails are searched with Minuit2.)"},
+			{"SYM", R"(SYM - symbols and loops
+SYM=EXPR            define a symbol (+ - * / and parentheses), DSYM shows them, LSYM logs, ZSYM clears
+LOOP N ... ENDL     repeat the lines N times (nested loops work), KILL stops
+FIL"I".root         the value of I in a file name
+WAIT MS             wait (at most 60000 ms)    WO  wait for RETURN)"},
+		};
+		if (item.empty()) {
+			return "GenViewer, damm for genScan. H ITEM for the commands of\n"
+			       "  FILE  sources, output, directories     LIVE  watching a scan\n"
+			       "  DISP  1D display                       2D    2D display\n"
+			       "  CURS  cursor mode keys                 BAN   bananas\n"
+			       "  BUF   buffers B1 and B2                PROJ  gates and projections\n"
+			       "  FIT   peak fitting                     SYM   symbols, loops, command files\n"
+			       "Commands and lists are split at blanks , ( and ), ; starts a comment, case does not matter.";
+		}
+		auto it = help.find(item);
+		if (it == help.end()) {
+			for (const auto& [key, text] : help) {
+				if (key.rfind(item, 0) == 0) {
+					return text;
+				}
+			}
+			return "no help on " + item + ", H lists the items";
+		}
+		return it->second;
+	}
+} // namespace Viewer
+
+#endif

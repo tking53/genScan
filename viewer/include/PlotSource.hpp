@@ -1,0 +1,125 @@
+#ifndef __GENVIEWER_PLOTSOURCE_HPP__
+#define __GENVIEWER_PLOTSOURCE_HPP__
+
+#include <atomic>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <vector>
+
+#include "TFile.h"
+#include "TH1.h"
+#include "TSocket.h"
+
+namespace Viewer {
+	/// what GenViewer knows about a plot before reading it
+	struct PlotInfo {
+		std::string name;
+		std::string classname;
+		std::string title;
+		int nbinsx = 0;
+		int nbinsy = 0;
+		bool Is2D() const;
+	};
+
+	/// a place plots come from, a live GenScanor or a ROOT file
+	class PlotSource {
+	public:
+		virtual ~PlotSource() = default;
+		/// every plot, sorted by name, the ID of a plot is its index + 1
+		virtual const std::vector<PlotInfo>& List() = 0;
+		/// a copy of the plot, nullptr if there is no such plot, the copy belongs to the caller and to no directory
+		virtual std::unique_ptr<TH1> Get(const std::string& name) = 0;
+		/// what the source is, for DFIL and the status line
+		virtual std::string Describe() const = 0;
+		virtual bool IsLive() const = 0;
+		/// the index + 1 of name in List(), 0 if there is none
+		int FindID(const std::string& name);
+	};
+
+	/// the histograms of one genScan output, prefix.root and the files the trees rolled over into (prefix_N.root)
+	class FileSource : public PlotSource {
+	public:
+		/// path is a .root file, its rollover files prefix_N.root are read with it
+		explicit FileSource(const std::string& path);
+		const std::vector<PlotInfo>& List() override;
+		std::unique_ptr<TH1> Get(const std::string& name) override;
+		std::string Describe() const override;
+		bool IsLive() const override { return false; }
+		/// the files read, the first is path
+		const std::vector<std::string>& GetFiles() const { return this->FileNames; }
+		/// prefix.root and prefix_N.root that exist, sorted by N
+		static std::vector<std::string> FindFiles(const std::string& path);
+
+	private:
+		void Walk(TDirectory* dir, const std::string& path, size_t fileidx);
+		std::vector<std::string> FileNames;
+		std::vector<std::unique_ptr<TFile>> Files;
+		std::vector<PlotInfo> Plots;
+		/// the file each plot is read from, the last one that has it
+		std::vector<size_t> PlotFile;
+	};
+
+	/// a running GenScanor, through the port of its plot server
+	class LiveSource : public PlotSource {
+	public:
+		LiveSource(const std::string& host, int port);
+		~LiveSource() override;
+		const std::vector<PlotInfo>& List() override;
+		std::unique_ptr<TH1> Get(const std::string& name) override;
+		std::string Describe() const override;
+		bool IsLive() const override { return true; }
+
+		/// the scan closed the connection, usually because it ended
+		bool Closed() const { return this->IsClosed.load(); }
+		/// the output prefix of the scan (absolute), its pid and its host, from __GENVIEWER_INFO__
+		const std::string& GetPrefix() const { return this->Prefix; }
+		int GetPid() const { return this->Pid; }
+		const std::string& GetScanHost() const { return this->ScanHost; }
+		/// the scan runs on this computer, so its pid can be watched
+		bool SameHost() const;
+		/// refresh the list of plots
+		void Reload();
+		/// asks the scan whether it is still there when nothing else uses the connection, false once it is closed
+		bool Ping();
+
+	private:
+		/// sends a request and reads the answer, nullptr and Closed() when the connection is gone
+		std::unique_ptr<TObject> Request(const std::string& request);
+		std::string Host;
+		int Port;
+		std::unique_ptr<TSocket> Socket;
+		std::mutex SocketMutex;
+		std::atomic<bool> IsClosed;
+		std::vector<PlotInfo> Plots;
+		bool Listed;
+		std::string Prefix;
+		int Pid;
+		std::string ScanHost;
+	};
+
+	/// histograms held in memory : the buffers (file code M) and the projections (file code P)
+	class MemorySource : public PlotSource {
+	public:
+		explicit MemorySource(const std::string& what);
+		const std::vector<PlotInfo>& List() override;
+		std::unique_ptr<TH1> Get(const std::string& name) override;
+		std::string Describe() const override;
+		bool IsLive() const override { return false; }
+		/// keeps a copy of his under name, replacing one with the same name
+		void Put(const std::string& name, const TH1& his);
+		void Clear();
+		size_t Size() const { return this->Hists.size(); }
+
+	private:
+		std::string What;
+		std::vector<std::unique_ptr<TH1>> Hists;
+		std::vector<PlotInfo> Plots;
+		bool Dirty;
+	};
+
+	/// a copy of his that belongs to no directory
+	std::unique_ptr<TH1> DetachedClone(const TH1& his, const std::string& name = "");
+} // namespace Viewer
+
+#endif

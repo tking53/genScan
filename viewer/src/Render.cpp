@@ -1,0 +1,639 @@
+#include <algorithm>
+#include <cmath>
+#include <stdexcept>
+
+#include "TColor.h"
+#include "TGaxis.h"
+#include "TGraph.h"
+#include "TH2Poly.h"
+#include "TLatex.h"
+#include "TLine.h"
+#include "TList.h"
+#include "TMarker.h"
+#include "TROOT.h"
+#include "TStyle.h"
+
+#include "Render.hpp"
+#include "ViewerCommand.hpp"
+
+namespace Viewer {
+	std::vector<std::array<double, 4>> FigLayout(int fig) {
+		// damm's screen configurations, one entry per row from the top :
+		// n > 0 n windows across the row, -1 one window on the left half
+		std::vector<int> rows;
+		switch (fig) {
+		case 2:
+			rows = {2};
+			break;
+		case 3:
+			rows = {2, -1};
+			break;
+		case 4:
+			rows = {2, 2};
+			break;
+		case 5:
+			rows = {2, -1, -1};
+			break;
+		case 6:
+			rows = {2, 2, 2};
+			break;
+		case 7:
+			rows = {2, -1, -1, -1};
+			break;
+		case 8:
+			rows = {2, 2, 2, 2};
+			break;
+		case 9:
+			rows = {2, -1, -1, -1, -1};
+			break;
+		case 10:
+			rows = {2, 2, 2, 2, 2};
+			break;
+		case 11:
+			rows = {1};
+			break;
+		case 12:
+			rows = {1, 1};
+			break;
+		case 13:
+			rows = {1, 1, 1};
+			break;
+		case 14:
+			rows = {1, 1, 1, 1};
+			break;
+		case 15:
+			rows = {3, 3, 3, 3, 3};
+			break;
+		case 20:
+			rows = {4, 4, 4, 4, 4};
+			break;
+		default:
+			// 1 and the 2D configurations 16-19
+			rows = {1};
+			break;
+		}
+		std::vector<std::array<double, 4>> rects;
+		const double nrows = static_cast<double>(rows.size());
+		for (size_t r = 0; r < rows.size(); ++r) {
+			const double y2 = 1.0 - r / nrows;
+			const double y1 = 1.0 - (r + 1) / nrows;
+			if (rows[r] < 0) {
+				rects.push_back({0.0, y1, 0.5, y2});
+				continue;
+			}
+			for (int c = 0; c < rows[r]; ++c) {
+				rects.push_back({c / static_cast<double>(rows[r]), y1, (c + 1) / static_cast<double>(rows[r]), y2});
+			}
+		}
+		return rects;
+	}
+
+	int DammColor(int c) {
+		switch (c) {
+		case 2:
+			return kRed;
+		case 3:
+			return kGreen + 2;
+		case 4:
+			return kBlue;
+		case 5:
+			return kOrange - 3;
+		case 6:
+			return kMagenta;
+		case 7:
+			return kCyan + 2;
+		default:
+			return kBlack;
+		}
+	}
+
+	std::unique_ptr<TH2> DisplayCopy(const TH2& his, double xlo, double xhi, double ylo, double yhi, int maxbins, int& groupx, int& groupy) {
+		groupx = 1;
+		groupy = 1;
+		const TAxis* ax = his.GetXaxis();
+		const TAxis* ay = his.GetYaxis();
+		if (ax->GetXbins()->GetSize() > 0 or ay->GetXbins()->GetSize() > 0 or his.InheritsFrom(TH2Poly::Class())) {
+			auto* copy = static_cast<TH2*>(his.Clone());
+			copy->SetDirectory(nullptr);
+			return std::unique_ptr<TH2>(copy);
+		}
+		const int bx1 = std::clamp(ax->FindFixBin(xlo), 1, ax->GetNbins());
+		const int bx2 = std::clamp(ax->FindFixBin(xhi), bx1, ax->GetNbins());
+		const int by1 = std::clamp(ay->FindFixBin(ylo), 1, ay->GetNbins());
+		const int by2 = std::clamp(ay->FindFixBin(yhi), by1, ay->GetNbins());
+		const int nx = bx2 - bx1 + 1;
+		const int ny = by2 - by1 + 1;
+		groupx = std::max(1, (nx + maxbins - 1) / maxbins);
+		groupy = std::max(1, (ny + maxbins - 1) / maxbins);
+		const int nxo = (nx + groupx - 1) / groupx;
+		const int nyo = (ny + groupy - 1) / groupy;
+		const double x0 = ax->GetBinLowEdge(bx1);
+		const double y0 = ay->GetBinLowEdge(by1);
+		const double wx = ax->GetBinWidth(bx1) * groupx;
+		const double wy = ay->GetBinWidth(by1) * groupy;
+		auto out = std::make_unique<TH2D>("", his.GetTitle(), nxo, x0, x0 + nxo * wx, nyo, y0, y0 + nyo * wy);
+		out->SetDirectory(nullptr);
+		out->GetXaxis()->SetTitle(ax->GetTitle());
+		out->GetYaxis()->SetTitle(ay->GetTitle());
+		for (int jj = by1; jj <= by2; ++jj) {
+			const int oj = 1 + (jj - by1) / groupy;
+			for (int ii = bx1; ii <= bx2; ++ii) {
+				const double v = his.GetBinContent(ii, jj);
+				if (v != 0.0) {
+					const int oi = 1 + (ii - bx1) / groupx;
+					const int bin = out->GetBin(oi, oj);
+					out->SetBinContent(bin, out->GetBinContent(bin) + v);
+				}
+			}
+		}
+		out->SetEntries(his.GetEntries());
+		return out;
+	}
+
+	Render::Render(bool batch, GenViewerCanvas::Handler handler) :
+		Batch(batch),
+		Handler(std::move(handler)),
+		Canvas(nullptr),
+		Fig(1),
+		Counter(0) {
+		gStyle->SetOptStat(0);
+		gStyle->SetOptTitle(1);
+		gStyle->SetTitleFontSize(0.045);
+		gStyle->SetPadRightMargin(0.12);
+	}
+
+	Render::~Render() {
+		if (this->CanvasAlive()) {
+			delete this->Canvas;
+		}
+	}
+
+	bool Render::CanvasAlive() const {
+		if (this->Canvas == nullptr) {
+			return false;
+		}
+		// the canvas is gone when its window was closed
+		TIter next(gROOT->GetListOfCanvases());
+		while (TObject* obj = next()) {
+			if (obj == this->Canvas) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	TCanvas* Render::GetCanvas() {
+		if (not this->CanvasAlive()) {
+			this->Make();
+		}
+		return this->Canvas;
+	}
+
+	void Render::Make() {
+		if (not this->CanvasAlive()) {
+			this->Canvas = new GenViewerCanvas("GenViewer", "GenViewer", 1100, 800, this->Handler);
+			this->Pads.clear();
+		}
+		for (auto* p : this->Pads) {
+			delete p;
+		}
+		this->Pads.clear();
+		this->Canvas->cd();
+		auto rects = FigLayout(this->Fig);
+		for (size_t ii = 0; ii < rects.size(); ++ii) {
+			this->Canvas->cd();
+			std::string name = "window" + std::to_string(ii + 1);
+			auto* pad = new TPad(name.c_str(), name.c_str(), rects[ii][0], rects[ii][1], rects[ii][2], rects[ii][3]);
+			pad->SetLeftMargin(0.11);
+			pad->SetBottomMargin(0.11);
+			pad->Draw();
+			this->Pads.push_back(pad);
+		}
+		this->Canvas->Modified();
+		this->Canvas->Update();
+	}
+
+	void Render::SetFig(int fig) {
+		this->Fig = fig;
+		this->Make();
+	}
+
+	TPad* Render::GetPad(size_t ii) {
+		if (not this->CanvasAlive()) {
+			this->Make();
+		}
+		return ii < this->Pads.size() ? this->Pads[ii] : nullptr;
+	}
+
+	void Render::ClearWindow(size_t ii) {
+		TPad* pad = this->GetPad(ii);
+		if (pad == nullptr) {
+			return;
+		}
+		pad->Clear();
+		pad->Modified();
+		this->Canvas->Update();
+	}
+
+	void Render::ClearAll() {
+		for (size_t ii = 0; ii < this->Pads.size(); ++ii) {
+			this->ClearWindow(ii);
+		}
+	}
+
+	bool Render::Print(const std::string& file) {
+		TCanvas* c = this->GetCanvas();
+		c->Modified();
+		c->Update();
+		c->SaveAs(file.c_str());
+		return true;
+	}
+
+	void Render::Crosshair(bool on) {
+		if (this->CanvasAlive()) {
+			this->Canvas->SetCrosshair(on ? 1 : 0);
+		}
+	}
+
+	int Render::WindowAt(int px, int py, TPad*& pad) {
+		pad = nullptr;
+		if (not this->CanvasAlive()) {
+			return -1;
+		}
+		TPad* picked = this->Canvas->Pick(px, py, nullptr);
+		pad = picked;
+		for (TVirtualPad* p = picked; p != nullptr and p != this->Canvas; p = p->GetMother()) {
+			for (size_t ii = 0; ii < this->Pads.size(); ++ii) {
+				if (p == this->Pads[ii]) {
+					return static_cast<int>(ii);
+				}
+			}
+			if (p == p->GetMother()) {
+				break;
+			}
+		}
+		return -1;
+	}
+
+	void Render::DrawWindow(size_t ii, const Window& w, const DisplaySettings& s, const std::map<int, Banana>& bananas, const FitSetup& fit) {
+		TPad* pad = this->GetPad(ii);
+		if (pad == nullptr) {
+			throw std::runtime_error("FIG " + std::to_string(this->Fig) + " has no window " + std::to_string(ii + 1));
+		}
+		pad->cd();
+		pad->Clear();
+		pad->SetLogx(0);
+		pad->SetLogy(0);
+		pad->SetLogz(0);
+		if (w.layers.empty() or not w.layers.front().hist) {
+			if (not w.message.empty()) {
+				auto* text = new TLatex(0.5, 0.5, w.message.c_str());
+				text->SetNDC();
+				text->SetTextAlign(22);
+				text->SetTextSize(0.05);
+				text->SetBit(kCanDelete);
+				text->Draw();
+			}
+		} else if (w.is2d) {
+			this->Draw2D(pad, ii, w, s, bananas);
+		} else {
+			this->Draw1D(pad, ii, w, s, fit);
+		}
+		pad->Modified();
+		pad->Update();
+		this->Canvas->Modified();
+		this->Canvas->Update();
+	}
+
+	void Render::Draw1D(TPad* pad, size_t ii, const Window& w, const DisplaySettings& s, const FitSetup& fit) {
+		std::vector<const Layer*> layers;
+		for (const auto& l : w.layers) {
+			if (l.hist) {
+				layers.push_back(&l);
+			}
+		}
+		const bool stack = s.stacked and layers.size() > 1;
+		if (stack) {
+			pad->Divide(1, static_cast<int>(layers.size()), 0.0, 0.0);
+		}
+		double ref = 0.0;
+		for (size_t k = 0; k < layers.size(); ++k) {
+			TPad* target = stack ? static_cast<TPad*>(pad->cd(static_cast<int>(k) + 1)) : pad;
+			target->cd();
+			target->SetLogy(s.log ? 1 : 0);
+			const TH1& src = *layers[k]->hist;
+			std::string name = "gv" + std::to_string(++this->Counter);
+			auto* his = static_cast<TH1*>(src.Clone(name.c_str()));
+			his->SetDirectory(nullptr);
+			his->SetBit(kCanDelete);
+			his->SetStats(false);
+			if (layers[k]->coef != 1.0) {
+				his->Scale(layers[k]->coef);
+			}
+			if (s.dnor) {
+				const TAxis* ax = his->GetXaxis();
+				const double sum = his->Integral(std::max(1, ax->FindFixBin(s.dnor->first)), std::min(ax->GetNbins(), ax->FindFixBin(s.dnor->second)));
+				if (k == 0) {
+					ref = sum;
+				} else if (sum > 0.0) {
+					his->Scale(ref / sum);
+				}
+			}
+			if (w.hasview) {
+				his->GetXaxis()->SetRangeUser(w.xlo, w.xhi);
+			}
+			if (s.dmmlo) {
+				his->SetMinimum(*s.dmmlo);
+			} else if (s.log) {
+				his->SetMinimum(0.5);
+			}
+			if (s.dmmhi) {
+				his->SetMaximum(*s.dmmhi);
+			}
+			const int color = DammColor(s.colors[k % s.colors.size()]);
+			his->SetLineColor(color);
+			his->SetMarkerColor(color);
+			if (k == 0 or stack) {
+				his->SetTitle((stack ? std::string(1, layers[k]->code) + " " + layers[k]->name : w.title).c_str());
+				his->Draw("hist");
+			} else {
+				his->Draw("hist same");
+			}
+			if (k == 0 or stack) {
+				target->Update();
+				double ymin = target->GetUymin();
+				double ymax = target->GetUymax();
+				if (s.log) {
+					ymin = std::pow(10.0, ymin);
+					ymax = std::pow(10.0, ymax);
+				}
+				if (k == 0) {
+					this->DrawMarkers1D(target, w, s, fit, ymin, ymax);
+					if (w.showfit) {
+						this->DrawFit(target, w, fit, ymin);
+					}
+				}
+				if (s.hascal and s.cal[2] == 0.0 and s.cal[1] != 0.0) {
+					// the energy axis on top
+					const double x1 = target->GetUxmin();
+					const double x2 = target->GetUxmax();
+					auto* axis = new TGaxis(x1, ymax, x2, ymax, s.cal[0] + s.cal[1] * x1, s.cal[0] + s.cal[1] * x2, 510, "-");
+					axis->SetLabelSize(0.03);
+					axis->SetLabelColor(kGray + 2);
+					axis->SetLineColor(kGray + 2);
+					axis->SetBit(kCanDelete);
+					axis->Draw();
+				}
+			}
+		}
+	}
+
+	void Render::DrawMarkers1D(TPad* pad, const Window& w, const DisplaySettings& s, const FitSetup& fit, double ymin, double ymax) {
+		pad->cd();
+		auto vline = [&](double x, int color, int style) {
+			if (x < pad->GetUxmin() or x > pad->GetUxmax()) {
+				return;
+			}
+			auto* line = new TLine(x, ymin, x, ymax);
+			line->SetLineColor(color);
+			line->SetLineStyle(style);
+			line->SetLineWidth(2);
+			line->SetBit(kCanDelete);
+			line->Draw();
+		};
+		auto label = [&](double x, double y, const std::string& text, int color) {
+			auto* t = new TLatex(x, y, text.c_str());
+			t->SetTextSize(0.035);
+			t->SetTextAlign(21);
+			t->SetTextColor(color);
+			t->SetBit(kCanDelete);
+			t->Draw();
+		};
+		auto marker = [&](double x, double y, int style, int color) {
+			auto* m = new TMarker(x, y, style);
+			m->SetMarkerColor(color);
+			m->SetMarkerSize(1.2);
+			m->SetBit(kCanDelete);
+			m->Draw();
+		};
+		const TH1* his = w.layers.front().hist.get();
+		const double vlo = pad->GetUxmin(), vhi = pad->GetUxmax();
+		auto inside = [&](double x) { return x >= vlo and x <= vhi; };
+		auto top = [&](double x) {
+			int bin = his->GetXaxis()->FindFixBin(x);
+			double y = his->GetBinContent(bin) * w.layers.front().coef;
+			return std::clamp(y, ymin, ymax);
+		};
+		auto energy = [&](double x) {
+			return s.cal[0] + s.cal[1] * x + s.cal[2] * x * x;
+		};
+		if (w.markers) {
+			if (w.explo) {
+				vline(*w.explo, kGreen + 2, 2);
+			}
+			if (w.exphi) {
+				vline(*w.exphi, kGreen + 2, 2);
+			}
+			if (w.sumlo) {
+				vline(*w.sumlo, kRed, 3);
+			}
+			if (w.sumhi) {
+				vline(*w.sumhi, kRed, 3);
+			}
+			if (w.fitdisplay and fit.fitlo) {
+				vline(*fit.fitlo, kBlue, 9);
+			}
+			if (w.fitdisplay and fit.fithi) {
+				vline(*fit.fithi, kBlue, 9);
+			}
+		}
+		for (const auto& m : w.marks) {
+			if (not inside(m.x)) {
+				continue;
+			}
+			marker(m.x, top(m.x), 23, kRed);
+			label(m.x, top(m.x) * (s.log ? 1.4 : 1.0) + (s.log ? 0.0 : 0.03 * (ymax - ymin)), FormatValue(m.energy ? energy(m.x) : m.x, 6), kRed);
+		}
+		for (double x : w.found) {
+			if (not inside(x)) {
+				continue;
+			}
+			marker(x, top(x), 23, kBlue);
+			label(x, top(x) * (s.log ? 1.4 : 1.0) + (s.log ? 0.0 : 0.03 * (ymax - ymin)), FormatValue(std::round(energy(x))), kBlue);
+		}
+		if (w.fitdisplay and fit.markers) {
+			for (size_t k = 0; k < fit.peaks.size(); ++k) {
+				const auto& p = fit.peaks[k];
+				if (not inside(p.x)) {
+					continue;
+				}
+				const int color = p.on ? kMagenta : kGray;
+				const double y = top(p.x);
+				auto* line = new TLine(p.x, y, p.x, s.log ? y * 3.0 : y + 0.08 * (ymax - ymin));
+				line->SetLineColor(color);
+				line->SetLineWidth(2);
+				line->SetBit(kCanDelete);
+				line->Draw();
+				std::string flags = std::to_string(k + 1);
+				if (p.fixx) {
+					flags += "x";
+				}
+				if (p.fixw) {
+					flags += "w";
+				}
+				label(p.x, s.log ? y * 3.3 : y + 0.09 * (ymax - ymin), flags, color);
+			}
+			for (const auto& b : fit.bkgpoints) {
+				if (inside(b.first)) {
+					marker(b.first, b.second, 20, kBlue);
+				}
+			}
+		}
+	}
+
+	void Render::DrawFit(TPad* pad, const Window& w, const FitSetup& fit, double ymin) {
+		const FitResult& r = fit.last;
+		if (not r.valid) {
+			return;
+		}
+		pad->cd();
+		const int nsteps = std::max(50, static_cast<int>(4.0 * (r.hi - r.lo) / r.binwidth));
+		auto curve = [&](auto value, int color, int style, int width) {
+			auto* g = new TGraph(nsteps + 1);
+			for (int ii = 0; ii <= nsteps; ++ii) {
+				const double x = r.lo + (r.hi - r.lo) * ii / nsteps;
+				g->SetPoint(ii, x, std::max(value(x), ymin));
+			}
+			g->SetLineColor(color);
+			g->SetLineStyle(style);
+			g->SetLineWidth(width);
+			g->SetBit(kCanDelete);
+			g->Draw("L same");
+		};
+		if (w.showpeak > 0) {
+			const size_t k = static_cast<size_t>(w.showpeak - 1);
+			if (k < r.peaks.size()) {
+				curve([&](double x) { return r.Peak(k, x); }, kRed, 1, 2);
+			}
+			return;
+		}
+		curve([&](double x) { return r.Background(x) + r.Wood(x); }, kBlue, 2, 2);
+		if (fit.dispmode >= 1) {
+			for (size_t k = 0; k < r.peaks.size(); ++k) {
+				if (fit.dispmode == 1) {
+					curve([&](double x) { return r.Peak(k, x); }, kGreen + 2, 1, 1);
+				} else {
+					curve([&](double x) { return r.Peak(k, x) + r.Background(x) + r.Wood(x); }, kGreen + 2, 1, 1);
+				}
+			}
+		}
+		curve([&](double x) { return r.Total(x); }, kRed, 1, 2);
+	}
+
+	void Render::Draw2D(TPad* pad, size_t ii, const Window& w, const DisplaySettings& s, const std::map<int, Banana>& bananas) {
+		const auto& layer = w.layers.front();
+		const TH2* his = static_cast<const TH2*>(layer.hist.get());
+		pad->cd();
+		pad->SetLogz(s.zlog ? 1 : 0);
+		if (s.grey) {
+			gStyle->SetPalette(kGreyScale);
+			TColor::InvertPalette();
+		} else {
+			gStyle->SetPalette(kBird);
+		}
+		double xlo = his->GetXaxis()->GetXmin(), xhi = his->GetXaxis()->GetXmax();
+		double ylo = his->GetYaxis()->GetXmin(), yhi = his->GetYaxis()->GetXmax();
+		if (w.hasview) {
+			xlo = w.xlo;
+			xhi = w.xhi;
+			ylo = w.ylo;
+			yhi = w.yhi;
+		}
+		int gx = 1, gy = 1;
+		auto copy = DisplayCopy(*his, xlo, xhi, ylo, yhi, 1000, gx, gy);
+		TH2* show = copy.release();
+		show->SetName(("gv" + std::to_string(++this->Counter)).c_str());
+		show->SetBit(kCanDelete);
+		show->SetStats(false);
+		show->SetContour(s.zlev);
+		std::string title = w.title;
+		if (gx > 1 or gy > 1) {
+			title += " (shown " + std::to_string(gx) + "x" + std::to_string(gy) + " bins summed)";
+		}
+		show->SetTitle(title.c_str());
+		if (layer.coef != 1.0) {
+			show->Scale(layer.coef);
+		}
+		if (s.zmmlo) {
+			show->SetMinimum(*s.zmmlo * gx * gy);
+		}
+		if (s.zmmhi) {
+			show->SetMaximum(*s.zmmhi * gx * gy);
+		}
+		show->GetXaxis()->SetRangeUser(xlo, xhi);
+		show->GetYaxis()->SetRangeUser(ylo, yhi);
+		show->Draw(s.zscale ? "colz" : "col");
+		pad->Update();
+		auto polyline = [&](const std::vector<std::pair<double, double>>& pts, bool closed, int color, bool markers) {
+			if (pts.empty()) {
+				return;
+			}
+			auto* g = new TGraph();
+			for (const auto& p : pts) {
+				g->AddPoint(p.first, p.second);
+			}
+			if (closed and pts.size() > 2) {
+				g->AddPoint(pts.front().first, pts.front().second);
+			}
+			g->SetLineColor(color);
+			g->SetLineWidth(2);
+			g->SetMarkerColor(color);
+			g->SetMarkerStyle(20);
+			g->SetMarkerSize(0.7);
+			g->SetBit(kCanDelete);
+			g->Draw(markers ? "LP same" : "L same");
+		};
+		for (const auto& [id, b] : bananas) {
+			if (b.hist != layer.name and not w.showbananas) {
+				continue;
+			}
+			polyline(b.points, true, (id == w.activeid) ? kGray : kRed, false);
+			auto* t = new TLatex(b.points.front().first, b.points.front().second, std::to_string(id).c_str());
+			t->SetTextColor(kRed);
+			t->SetTextSize(0.035);
+			t->SetBit(kCanDelete);
+			t->Draw();
+		}
+		polyline(w.active, false, kMagenta, true);
+		if (w.markers) {
+			auto line = [&](double x1, double y1, double x2, double y2) {
+				auto* l = new TLine(x1, y1, x2, y2);
+				l->SetLineColor(kGreen + 2);
+				l->SetLineStyle(2);
+				l->SetLineWidth(2);
+				l->SetBit(kCanDelete);
+				l->Draw();
+			};
+			if (w.explo) {
+				line(*w.explo, ylo, *w.explo, yhi);
+			}
+			if (w.exphi) {
+				line(*w.exphi, ylo, *w.exphi, yhi);
+			}
+			if (w.expylo) {
+				line(xlo, *w.expylo, xhi, *w.expylo);
+			}
+			if (w.expyhi) {
+				line(xlo, *w.expyhi, xhi, *w.expyhi);
+			}
+		}
+		for (const auto& m : w.marks) {
+			auto* mk = new TMarker(m.x, m.y, 29);
+			mk->SetMarkerColor(kRed);
+			mk->SetMarkerSize(1.5);
+			mk->SetBit(kCanDelete);
+			mk->Draw();
+		}
+		(void)ii;
+	}
+} // namespace Viewer

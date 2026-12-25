@@ -444,6 +444,40 @@ else()
 	list(APPEND EXTERNAL_DEPS spectraProject)
 endif()
 
+# FTXUI : terminal user interface library, used by the console of GenViewer (viewer/)
+option(USE_SYSTEM_FTXUI "Use the system FTXUI, if not then we will download it" OFF)
+if( USE_SYSTEM_FTXUI )
+	find_package(ftxui REQUIRED
+		HINTS
+		/opt/ftxui/
+		PATH_SUFFIXES
+			lib/cmake/ftxui
+			lib64/cmake/ftxui
+	)
+	message(STATUS "Found FTXUI at ${ftxui_DIR}")
+	set(FTXUI_LIBRARIES ftxui::component ftxui::dom ftxui::screen)
+else()
+	set(FTXUI_EXTERNAL_INSTALL_LOCATION ${CMAKE_INSTALL_PREFIX}/external)
+	set(FTXUI_VERSION v7.0.3 CACHE STRING "Version of FTXUI you want to get from git" )
+	mark_as_advanced(FTXUI_VERSION)
+	ExternalProject_Add(ftxuiProject
+		GIT_REPOSITORY https://github.com/ArthurSonzogni/FTXUI
+		GIT_TAG ${FTXUI_VERSION}
+		CMAKE_ARGS -DCMAKE_INSTALL_PREFIX=${FTXUI_EXTERNAL_INSTALL_LOCATION} -DCMAKE_INSTALL_LIBDIR=${CMAKE_INSTALL_LIBDIR} -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE} -DFTXUI_BUILD_EXAMPLES=OFF -DFTXUI_BUILD_DOCS=OFF -DFTXUI_BUILD_TESTS=OFF -DFTXUI_ENABLE_INSTALL=ON -DFTXUI_QUIET=ON
+		BUILD_COMMAND make -s
+		INSTALL_COMMAND make -s install
+		${_LOG_OPTIONS}
+	)
+	include_directories(${FTXUI_EXTERNAL_INSTALL_LOCATION}/include)
+	# component needs dom, dom needs screen, so they are linked in this order
+	set(FTXUI_LIBRARIES
+		${FTXUI_EXTERNAL_INSTALL_LOCATION}/${CMAKE_INSTALL_LIBDIR}/libftxui-component.a
+		${FTXUI_EXTERNAL_INSTALL_LOCATION}/${CMAKE_INSTALL_LIBDIR}/libftxui-dom.a
+		${FTXUI_EXTERNAL_INSTALL_LOCATION}/${CMAKE_INSTALL_LIBDIR}/libftxui-screen.a
+	)
+	list(APPEND EXTERNAL_DEPS ftxuiProject)
+endif()
+
 find_package(Python3)
 find_package(Doxygen)
 
@@ -461,6 +495,7 @@ add_subdirectory(core)
 add_subdirectory(translators)
 add_subdirectory(fitters)
 add_subdirectory(tools)
+add_subdirectory(viewer)
 add_subdirectory(scripts)
 add_subdirectory(merger)
 add_subdirectory(generated)

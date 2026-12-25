@@ -1,0 +1,374 @@
+// tests of GenViewer without a terminal or windows : the parser, buffers, bananas, the fit, the sources and the switch at the end of a scan
+#include <chrono>
+#include <cmath>
+#include <csignal>
+#include <cstdio>
+#include <filesystem>
+#include <iostream>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include <sys/wait.h>
+#include <unistd.h>
+
+#include <spdlog/sinks/null_sink.h>
+#include <spdlog/spdlog.h>
+
+#include "TCutG.h"
+#include "TFile.h"
+#include "TH1D.h"
+#include "TH2D.h"
+#include "TMessage.h"
+#include "TNamed.h"
+#include "TObjArray.h"
+#include "TROOT.h"
+#include "TRandom3.h"
+#include "TServerSocket.h"
+#include "TSocket.h"
+
+#include "CutManager.hpp"
+#include "Render.hpp"
+#include "Session.hpp"
+#include "ViewerCommand.hpp"
+#include "ViewerFit.hpp"
+
+namespace {
+	int failures = 0;
+
+	void Check(bool ok, const std::string& what) {
+		if (not ok) {
+			++failures;
+			std::cerr << "FAILED : " << what << std::endl;
+		} else {
+			std::cout << "ok : " << what << std::endl;
+		}
+	}
+
+	bool Near(double a, double b, double tol) {
+		return std::fabs(a - b) <= tol;
+	}
+
+	std::vector<std::string> Run(Viewer::Session& s, const std::vector<std::string>& lines, std::vector<std::string>& out) {
+		out.clear();
+		for (const auto& l : lines) {
+			s.Execute(l);
+		}
+		s.Flush();
+		return out;
+	}
+
+	bool Contains(const std::vector<std::string>& out, const std::string& text) {
+		for (const auto& l : out) {
+			if (l.find(text) != std::string::npos) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	void TestParser() {
+		auto cmd = Viewer::ParseLine("d  n 3,(4) /path/to/x Raw_* ; comment");
+		Check(cmd.verb == "D" and cmd.args.size() == 5 and cmd.args[0] == "n" and cmd.args[1] == "3" and cmd.args[2] == "4" and cmd.args[3] == "/path/to/x" and cmd.args[4] == "Raw_*", "ParseLine splits at blanks , ( ) and keeps paths");
+		std::string name, expr;
+		Check(Viewer::IsAssignment("I=I+1", name, expr) and name == "I" and expr == "I+1", "SYM=EXPR is an assignment");
+		Check(not Viewer::IsAssignment("DL 1,2", name, expr), "a command is not an assignment");
+		Viewer::Symbols syms;
+		syms.Set("i", 3);
+		Check(Near(syms.Evaluate("(I+1)*2-6/3"), 6.0, 1e-12), "expressions with symbols and parentheses");
+		Check(syms.Substitute("FIL\"I\".root") == "FIL3.root", "\"SYM\" in file names");
+		Check(Viewer::GlobMatch("Raw_*", "Raw_12") and not Viewer::GlobMatch("Raw_?", "Raw_12"), "glob matching");
+		Check(Viewer::IsFloatLiteral("0.5") and not Viewer::IsFloatLiteral("5"), "norm factors need a decimal point");
+	}
+
+	void TestBuffers() {
+		TH1D h("h", "h", 100, 0, 100);
+		for (int ii = 1; ii <= 100; ++ii) {
+			h.SetBinContent(ii, ii);
+		}
+		Viewer::GainShift g;
+		g.xi1 = 0;
+		g.xi2 = 100;
+		g.xf1 = 0;
+		g.xf2 = 50;
+		g.ncf = -1;
+		auto s = Viewer::ShiftGain(h, g);
+		Check(Near(s->Integral(), h.Integral(), 1e-6), "gain shift by 0.5 keeps the counts");
+		Check(Near(s->GetBinContent(1), 1 + 2, 1e-9), "gain shift by 0.5 adds channels 0 and 1 into channel 0");
+		g.xf2 = 150;
+		auto t = Viewer::ShiftGain(h, g);
+		Check(Near(t->Integral(), (1 + 66) * 66 / 2.0 + 67.0 * 2.0 / 3.0, 1e-6), "a stretch by 1.5 loses the counts shifted past the last channel");
+		auto c = Viewer::CrunchHist(h, 3);
+		Check(c->GetNbinsX() == 33 and Near(c->GetBinContent(1), 6, 1e-12) and Near(c->Integral(), h.Integral() - 100, 1e-9), "crunch 3 sums channels and drops the one left over");
+	}
+
+	void TestFit() {
+		TRandom3 rnd(12345);
+		TH1D h("spec", "spec", 400, 0, 400);
+		const double a1 = 20000, a2 = 8000;
+		for (int ii = 0; ii < 50000; ++ii) {
+			h.Fill(rnd.Uniform(0, 400));
+		}
+		for (int ii = 0; ii < a1; ++ii) {
+			h.Fill(rnd.Gaus(150, 6));
+		}
+		for (int ii = 0; ii < a2; ++ii) {
+			h.Fill(rnd.Gaus(175, 6));
+		}
+		Viewer::FitSetup setup;
+		setup.fwa = 12.0;
+		setup.AddPeak(148);
+		setup.AddPeak(178);
+		std::string message;
+		auto r = Viewer::DoFit(h, 110, 215, setup, Viewer::FitMethod::FIT, message);
+		Check(r.valid and r.peaks.size() == 2, "the two peak fit ran " + message);
+		if (r.valid and r.peaks.size() == 2) {
+			std::cout << "   areas " << r.peaks[0].area << " +- " << r.peaks[0].darea << ", " << r.peaks[1].area << " +- " << r.peaks[1].darea << ", positions " << r.peaks[0].x << " " << r.peaks[1].x << ", fwhm " << r.peaks[0].w << ", qfn " << r.qfn << std::endl;
+			// the area of a peak inside the range is also cut by the range, both peaks are well inside
+			Check(Near(r.peaks[0].area, a1, 4 * r.peaks[0].darea + 0.01 * a1), "area of peak 1 within 4 sigma");
+			Check(Near(r.peaks[1].area, a2, 4 * r.peaks[1].darea + 0.01 * a2), "area of peak 2 within 4 sigma");
+			Check(Near(r.peaks[0].x, 150, 0.5) and Near(r.peaks[1].x, 175, 0.7), "positions");
+			Check(Near(r.peaks[0].w, 6 * 2.3548, 1.0), "the locked widths find the FWHM");
+			Check(r.qfn > 0.7 and r.qfn < 1.4, "QFN near 1");
+		}
+		auto g = Viewer::DoFit(h, 110, 215, setup, Viewer::FitMethod::GFIT, message);
+		Check(g.valid and Near(g.peaks[0].area, a1, 4 * g.peaks[0].darea + 0.01 * a1), "GFIT finds the same area");
+		auto l = Viewer::DoFit(h, 110, 215, setup, Viewer::FitMethod::LFIT, message);
+		Check(l.valid and l.peaks[0].x == 148, "LFIT keeps the positions");
+		Check(Near(Viewer::ShapeIntegral(10, 0, 0), 10 / (2 * std::sqrt(std::log(2.0))) * std::sqrt(M_PI), 1e-9), "gaussian shape integral");
+		Check(Viewer::ShapeIntegral(10, 0.5, 0) > Viewer::ShapeIntegral(10, 0, 0), "a lo side tail adds area");
+	}
+
+	void TestSession(const std::string& dir) {
+		// a file with a 1D and a 2D plot
+		const std::string path = dir + "/scan.root";
+		{
+			TFile f(path.c_str(), "RECREATE");
+			TH1D h1("Energy", "Energy;keV", 1000, 0, 1000);
+			TH2D h2("Matrix", "Matrix;x;y", 100, 0, 100, 100, 0, 100);
+			for (int ii = 1; ii <= 1000; ++ii) {
+				h1.SetBinContent(ii, ii % 7);
+			}
+			for (int ii = 1; ii <= 100; ++ii) {
+				for (int jj = 1; jj <= 100; ++jj) {
+					h2.SetBinContent(ii, jj, ii + 100 * jj);
+				}
+			}
+			h2.SetBinContent(0, 5, 11);
+			h2.SetBinContent(101, 101, 13);
+			h1.Write();
+			h2.Write();
+		}
+		// a rollover file has the plots, the first only the start of a tree
+		{
+			TFile f((dir + "/scan_1.root").c_str(), "RECREATE");
+			TH1D h1("Energy", "Energy;keV", 1000, 0, 1000);
+			h1.SetBinContent(5, 1234);
+			h1.SetBinContent(0, 3);
+			h1.SetBinContent(1001, 5);
+			TH1D h3("Late", "Late", 10, 0, 10);
+			h1.Write();
+			h3.Write();
+		}
+		std::vector<std::string> out;
+		Viewer::Session s([&out](const std::string& l) { out.push_back(l); }, true);
+		Run(s, {"IN " + path, "DIR"}, out);
+		Check(Contains(out, "3 plots"), "rollover files are read with the file");
+		auto src = s.GetSource('N');
+		auto e = src->Get("Energy");
+		Check(e and Near(e->GetBinContent(5), 1234, 0), "a plot comes from the last file that has it");
+
+		// the sums leave out the bins past the axes and give them separately
+		Run(s, {"SUML -100,5000", "SUM Energy", "DSUM"}, out);
+		Check(Contains(out, "= " + Viewer::FormatValue(e->Integral(), 12) + " | underflow 3, overflow 5"), "SUM gives the underflow and overflow apart from the sum");
+		Check(Contains(out, "x underflow 11, x overflow 13, y underflow 0, y overflow 13"), "DSUM gives the 2D counts outside each axis");
+
+		// loops and symbols
+		Run(s, {"I=0", "LOOP 3", "I=I+1", "ENDL", "DSYM"}, out);
+		Check(Contains(out, "I = 3"), "LOOP 3 runs the body three times");
+		Run(s, {"N=0", "LOOP 2", "LOOP 3", "N=N+1", "ENDL", "ENDL", "DSYM"}, out);
+		Check(Contains(out, "N = 6"), "nested loops");
+
+		// displays, IDs and sums
+		Run(s, {"D 1", "SUML 10,19.9", "SUM 1"}, out);
+		double expect = 0;
+		for (int ii = 11; ii <= 20; ++ii) {
+			expect += (ii) % 7;
+		}
+		Check(s.GetWindows()[0].layers.size() == 1 and s.GetWindows()[0].layers[0].name == "Energy", "D 1 is the first plot of DIR");
+		(void)expect;
+		Run(s, {"FIG 4", "WIN 2", "DD Matrix", "WIN 3", "D Ener*"}, out);
+		Check(s.GetWindows()[1].is2d and s.GetWindows()[2].layers.size() == 1, "FIG, WIN, DD and globs");
+		Run(s, {"PRINT " + dir + "/four.png"}, out);
+		Check(std::filesystem::exists(dir + "/four.png"), "PRINT writes the canvas");
+
+		// buffers, gates and output
+		Run(s, {"OU " + dir + "/out.root", "I Energy", "IA Energy,2", "SUM1 0,999", "SUM2 0,999", "GX Matrix,10,19.9", "O1 gate"}, out);
+		auto* b2 = s.GetBuffers().Get(2);
+		Check(b2 != nullptr and Near(b2->Integral(), 2 * e->Integral(), 1e-6), "IA adds FAC times the input to B2");
+		auto* b1 = s.GetBuffers().Get(1);
+		double gate = 0;
+		for (int ii = 11; ii <= 20; ++ii) {
+			for (int jj = 1; jj <= 100; ++jj) {
+				gate += ii + 100 * jj;
+			}
+		}
+		Check(b1 != nullptr and Near(b1->Integral(), gate, 1e-6), "GX gives the y spectrum of the x gate");
+		{
+			std::unique_ptr<TFile> f(TFile::Open((dir + "/out.root").c_str()));
+			Check(f and f->Get<TH1>("gate") != nullptr, "O1 writes to the OU file");
+		}
+
+		// bananas against a TCutG::IsInside loop, and read back by CutRegistry
+		Run(s, {"WIN 2", "BAN " + dir + "/gates", "BNZ", "BNA 10,10", "BNA 60,15", "BNA 70,70", "BNA 20,50", "BNS 3", "BNT 3", "PJ Matrix,3,0", "SUM1 0,99"}, out);
+		TCutG cut("c", 5);
+		cut.SetPoint(0, 10, 10);
+		cut.SetPoint(1, 60, 15);
+		cut.SetPoint(2, 70, 70);
+		cut.SetPoint(3, 20, 50);
+		cut.SetPoint(4, 10, 10);
+		double inside = 0;
+		for (int ii = 1; ii <= 100; ++ii) {
+			for (int jj = 1; jj <= 100; ++jj) {
+				if (cut.IsInside(ii - 0.5, jj - 0.5)) {
+					inside += ii + 100 * jj;
+				}
+			}
+		}
+		Check(Contains(out, "banana 3 : " + Viewer::FormatValue(inside, 12) + " counts"), "BNT counts the bins inside the banana (" + Viewer::FormatValue(inside, 12) + ")");
+		Check(s.GetBuffers().Get(1) and Near(s.GetBuffers().Get(1)->Integral(), inside, 1e-6), "PJ at 0 degrees holds the banana counts");
+		Run(s, {"PJ Matrix,3,90", "PJ Matrix,3,45"}, out);
+		Check(s.GetBuffers().Get(1) and Near(s.GetBuffers().Get(1)->Integral(0, s.GetBuffers().Get(1)->GetNbinsX() + 1), inside, 1e-6), "PJ at 45 degrees keeps the counts");
+		auto logger = spdlog::get("viewertest");
+		if (not logger) {
+			logger = std::make_shared<spdlog::logger>("viewertest", std::make_shared<spdlog::sinks::null_sink_mt>());
+			spdlog::register_logger(logger);
+		}
+		CUTS::CutRegistry registry("viewertest", dir);
+		registry.AddCut("g3", "gates_B03.Cut.cxx");
+		Check(registry.IsWithin("g3", 40, 40) and not registry.IsWithin("g3", 90, 90), "CutRegistry reads the banana GenViewer saved");
+		Run(s, {"ZBL", "BNG 3", "LBL"}, out);
+		Check(s.GetBananas().count(3) == 1 and s.GetBananas()[3].hist == "Matrix" and s.GetBananas()[3].points.size() == 4, "BNG reads the banana back with its plot");
+
+		// cursor keys through the same path as the canvas
+		Run(s, {"WIN 3", "D Energy"}, out);
+		s.CursorKey(2, ',', 100, 0);
+		s.CursorKey(2, '.', 200, 0);
+		s.CursorKey(2, 'E', 0, 0);
+		Check(Near(s.GetWindows()[2].xlo, 100, 1e-9) and Near(s.GetWindows()[2].xhi, 200, 1e-9), "the , . and E keys expand");
+		s.CursorKey(2, 'L', 110, 0);
+		s.CursorKey(2, 'H', 120, 0);
+		out.clear();
+		s.CursorKey(2, 'S', 0, 0);
+		Check(Contains(out, "gross"), "the S key sums the region");
+		Run(s, {"WIN 2"}, out);
+		s.CursorKey(1, 'Z', 0, 0);
+		s.CursorKey(1, 'A', 10, 10);
+		s.CursorKey(1, 'A', 60, 15);
+		s.CursorKey(1, 'A', 70, 70);
+		s.CursorKey(1, 'A', 20, 50);
+		s.CursorKey(1, 'S', 0, 0);
+		Check(s.Prompting(), "the S key asks for the banana ID");
+		Run(s, {"4"}, out);
+		Check(s.GetBananas().count(4) == 1 and std::filesystem::exists(dir + "/gates_B04.Cut.cxx"), "the answer stores banana 4");
+		Check(s.ErrorCount() == 0, "no errors in the session");
+	}
+
+	/// a GenScanor stand in : answers INFO with the pid of a child that ends soon, LIST and one plot, then closes
+	void FakeScan(int port, int pid, const std::string& prefix, std::atomic<bool>& ready) {
+		TServerSocket server(port, true);
+		ready = true;
+		TSocket* sock = server.Accept();
+		if (sock == nullptr or not sock->IsValid()) {
+			return;
+		}
+		TH1D live("Energy", "Energy", 1000, 0, 1000);
+		live.SetBinContent(7, 77);
+		// INFO, LIST and the plot, the scan ends after the first plot request
+		bool sentplot = false;
+		for (int n = 0; n < 8 and not sentplot; ++n) {
+			char request[256];
+			if (sock->Recv(request, sizeof(request)) <= 0) {
+				break;
+			}
+			std::string r(request);
+			TMessage answer(kMESS_OBJECT);
+			if (r == "__GENVIEWER_INFO__") {
+				char host[256] = {0};
+				gethostname(host, sizeof(host) - 1);
+				TNamed info("__GENVIEWER_INFO__", (prefix + "\n" + std::to_string(pid) + "\n" + host).c_str());
+				answer.WriteObject(&info);
+			} else if (r == "__GENVIEWER_LIST__") {
+				TObjArray list;
+				list.SetOwner(true);
+				list.Add(new TNamed("Energy", "TH1D\n1000\n0\nEnergy"));
+				answer.WriteObject(&list);
+			} else {
+				answer.WriteObject(&live);
+				sentplot = true;
+			}
+			sock->Send(answer);
+		}
+		sock->Close();
+		delete sock;
+	}
+
+	void TestScanEnd(const std::string& dir) {
+		const int port = 39000 + (getpid() % 1000);
+		const std::string prefix = dir + "/livescan";
+		// the scan process : it writes its output and ends
+		pid_t child = fork();
+		if (child == 0) {
+			std::this_thread::sleep_for(std::chrono::milliseconds(1500));
+			{
+				TFile f((prefix + ".root").c_str(), "RECREATE");
+				TH1D h("Energy", "Energy", 1000, 0, 1000);
+				h.SetBinContent(7, 700);
+				h.Write();
+			}
+			_exit(0);
+		}
+		std::atomic<bool> ready(false);
+		std::thread server(FakeScan, port, static_cast<int>(child), prefix, std::ref(ready));
+		while (not ready) {
+			std::this_thread::sleep_for(std::chrono::milliseconds(10));
+		}
+		std::vector<std::string> out;
+		Viewer::Session s([&out](const std::string& l) { out.push_back(l); }, true);
+		Run(s, {"IN localhost:" + std::to_string(port), "D Energy"}, out);
+		Check(Contains(out, "livescan.root"), "the scan says where it writes");
+		Check(s.GetWindows()[0].layers.size() == 1 and s.GetWindows()[0].layers[0].hist and Near(s.GetWindows()[0].layers[0].hist->GetBinContent(7), 77, 0), "the live plot is shown");
+		server.join();
+		int status = 0;
+		auto start = std::chrono::steady_clock::now();
+		bool switched = false;
+		while (std::chrono::steady_clock::now() - start < std::chrono::seconds(20)) {
+			s.Poll();
+			if (not s.GetSource('N')->IsLive()) {
+				switched = true;
+				break;
+			}
+			waitpid(child, &status, WNOHANG);
+			std::this_thread::sleep_for(std::chrono::milliseconds(50));
+		}
+		waitpid(child, &status, 0);
+		Check(switched, "GenViewer opens the output when the scan ends");
+		Check(switched and Near(s.GetWindows()[0].layers[0].hist->GetBinContent(7), 700, 0), "the window shows the plot from the file");
+	}
+} // namespace
+
+int main() {
+	TH1::AddDirectory(false);
+	ROOT::EnableThreadSafety();
+	gROOT->SetBatch(true);
+	const std::string dir = (std::filesystem::temp_directory_path() / ("genviewertest_" + std::to_string(getpid()))).string();
+	std::filesystem::create_directories(dir);
+	TestParser();
+	TestBuffers();
+	TestFit();
+	TestSession(dir);
+	TestScanEnd(dir);
+	std::filesystem::remove_all(dir);
+	std::cout << (failures == 0 ? "all GenViewer tests passed" : std::to_string(failures) + " GenViewer tests failed") << std::endl;
+	return failures == 0 ? 0 : 1;
+}

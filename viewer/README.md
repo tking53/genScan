@@ -1,0 +1,66 @@
+# GenViewer
+
+GenViewer is damm for genScan. It shows the plots of a running GenScanor or of genScan ROOT files.
+You type damm's commands in a terminal console, and the plots open in ROOT canvases.
+It replaces `scripts/spy.cxx` for watching scans. spy.cxx still works.
+
+## Running
+
+```
+GenViewer                                 the console, then IN file.root or IN host:port
+GenViewer -i run.root                     open run.root (and run_1.root, run_2.root ... from the tree rollover)
+GenViewer -i localhost:9090               watch the GenScanor listening on --port 9090 (the default)
+GenViewer -i run.root -b cmds.cmd         no windows or console: run cmds.cmd, PRINT writes the plots
+GenViewer -i run.root -b -e "DD Cal" -e "PRINT cal.png"
+```
+
+Like damm with X11, interactive use needs a display (X forwarding over ssh on Linux).
+
+## Live scans
+- `IN host:port` connects to the scan. The scan tells GenViewer its output file and its pid.
+- `LIVE 2` reads the plots on screen again every 2 s, and `U` reads them once.
+- When the scan ends, GenViewer waits for GenScanor to write `<prefix>.root`, then shows the same plots from the file and keeps the windows as they were.
+- GenViewer never changes or zeroes the plots of a scan.
+
+## Commands
+`H` lists the help items, and `H FILE`, `H DISP`, `H 2D`, `H CURS`, `H BAN`, `H BUF`, `H PROJ`, `H FIT`, `H SYM`, `H LIVE` show the commands.
+They follow damm: the same names, the same lists (`D 3 TO 9`, `D 0.5 12` normalises by 0.5), symbols, `LOOP N ... ENDL` and command files (`CMD file`).
+
+genScan names its plots, and damm numbered them:
+- `DIR` gives every plot a number, and a command takes the number, the name or a glob (`D 12`, `D MTAS_3200`, `D Raw_*`).
+- File codes as in damm: N (IN), Q R S (more sources), O (OU output), P (projections), and M (the buffers B1 and B2, `D M 1`).
+
+Sums (`SUM`, `SUM1`, `DSUM`, the `S` and `A` cursor keys) count only the real bins, as damm does.
+Each sum also shows the underflow and overflow counts separately (per axis for 2D, outside the polygons for TH2Poly).
+
+## Cursor mode
+`C` gives the keys to the canvas window. The mouse is the cursor, the keys are damm's one-key commands, and `Q` gives the keys back to the console.
+- Damm's arrow-key functions are on `,` `.` (or left/right: expand lo/hi). Up/down (PgUp/PgDn) pan.
+- `H CURS` lists the keys for 1D, 2D (bananas) and fit displays (`DS`).
+- The status line shows the cursor x, y and the counts under it.
+
+## Bananas
+Bananas are saved as `<prefix>_B<ID>.Cut.cxx`. That is the TCutG macro format `CUTS::CutRegistry` and GenTCutManipulator read, so a gate drawn in GenViewer can go straight into a config.
+
+## Fitting
+The fit is damm's FIT and GFIT, with the same peak shape:
+- Gaussian with lo and hi side tails, on a power series background.
+- Linear intensities, and Minuit2 for positions, widths and tails, with damm's VX VW VALO VAHI kinds.
+- RELI groups and the WOOD step under the peaks are supported.
+
+## Not included
+- Zeroing.
+- damm's .his file editing (HOU, HGEN, HCOP, HADD, SHIF): use GenHMerge or ROOT macros.
+- XY-line overlays and labels.
+- Printer plots: PRINT writes pdf, png and svg files instead.
+- Text plots in the terminal.
+
+## Code
+- `PlotSource`: file, live and memory sources.
+- `ViewerCommand`: the parser, symbols and expressions.
+- `Buffers`: B1/B2, gain shift and crunch.
+- `ViewerFit`: the damm fit.
+- `Render`, `GenViewerCanvas`: the canvases and their key events.
+- `Session` and `Commands*.cpp`, `Cursor.cpp`: the commands.
+- `Console`: the FTXUI terminal and the main loop.
+- `test/viewer_test.cpp`: ctest `GenViewer`. It runs without a terminal or display, including a stand-in GenScanor for the switch at the end of a scan.

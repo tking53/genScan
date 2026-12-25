@@ -1,0 +1,60 @@
+#ifndef __GENVIEWER_VIEWERCOMMAND_HPP__
+#define __GENVIEWER_VIEWERCOMMAND_HPP__
+
+#include <map>
+#include <string>
+#include <vector>
+
+namespace Viewer {
+	/// one command line split the damm way
+	///   the verb is upper case, the arguments are split at blanks , ( and )
+	///   ; starts a comment, / is not a delimiter so paths and directory/name plot names stay whole
+	struct CommandLine {
+		std::string verb;
+		std::vector<std::string> args;
+		/// the text after the verb as typed, for file names and text
+		std::string rest;
+		/// the line as typed
+		std::string raw;
+		bool Empty() const { return this->verb.empty(); }
+		/// argument ii in upper case, "" past the end
+		std::string Upper(size_t ii) const;
+	};
+
+	/// the symbols of SYM=EXPR, LOOP counts and "SYM" in file names
+	class Symbols {
+	public:
+		Symbols();
+		void Set(const std::string& name, double value);
+		bool Has(const std::string& name) const;
+		double Get(const std::string& name) const;
+		void Clear();
+		const std::map<std::string, double>& All() const { return this->Values; }
+		/// + - * / ( ) unary minus, numbers and symbols, throws std::runtime_error on a bad expression
+		double Evaluate(const std::string& expr) const;
+		/// replaces "SYM" by the value of SYM, as in damm's FIL"I".SPK
+		std::string Substitute(const std::string& text) const;
+		/// a number or a symbol, false if text is neither
+		bool Number(const std::string& text, double& value) const;
+
+	private:
+		std::map<std::string, double> Values;
+	};
+
+	/// splits a line, the ; comment is removed
+	CommandLine ParseLine(const std::string& line);
+	/// SYM=EXPR, true with the name and the expression
+	bool IsAssignment(const std::string& line, std::string& name, std::string& expr);
+	/// a plain number (no symbols)
+	bool ParseNumber(const std::string& text, double& value);
+	/// a number written with a decimal point or exponent, damm's norm factor in ID lists
+	bool IsFloatLiteral(const std::string& text);
+	std::string ToUpper(std::string text);
+	/// shell style * and ? match
+	bool GlobMatch(const std::string& pattern, const std::string& text);
+	bool HasGlob(const std::string& text);
+	/// a value without trailing zeros, 12 for 12.0
+	std::string FormatValue(double value, int precision = 6);
+} // namespace Viewer
+
+#endif

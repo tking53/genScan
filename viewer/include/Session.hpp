@@ -1,0 +1,302 @@
+#ifndef __GENVIEWER_SESSION_HPP__
+#define __GENVIEWER_SESSION_HPP__
+
+#include <chrono>
+#include <cmath>
+#include <deque>
+#include <functional>
+#include <future>
+#include <map>
+#include <memory>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include <spdlog/spdlog.h>
+
+#include "TCutG.h"
+#include "TFile.h"
+#include "TH1.h"
+#include "TH2.h"
+
+#include "Buffers.hpp"
+#include "PlotSource.hpp"
+#include "ViewerCommand.hpp"
+#include "ViewerFit.hpp"
+
+class TPad;
+
+namespace Viewer {
+	class Render;
+
+	/// one plot in a window, from file code + name, times the norm factor of the ID list
+	struct Layer {
+		char code = 'N';
+		std::string name;
+		double coef = 1.0;
+		std::unique_ptr<TH1> hist;
+	};
+
+	/// a peak marked with the C or P cursor key
+	struct Mark {
+		double x;
+		double y;
+		bool energy;
+	};
+
+	/// one window of the FIG layout and what is shown in it
+	struct Window {
+		std::vector<Layer> layers;
+		/// shown above the plot, file code, ID and name
+		std::string title;
+		bool is2d = false;
+		/// shown with DS/DSX, the cursor keys are the fit keys
+		bool fitdisplay = false;
+		/// shown with DF/DC, the fit curves are drawn
+		bool showfit = false;
+		int showpeak = 0;
+		/// the part of the plot shown
+		double xlo = 0, xhi = 0, ylo = 0, yhi = 0;
+		bool hasview = false;
+		/// region markers
+		std::optional<double> explo, exphi, sumlo, sumhi;
+		/// the cursor y when the sum region limits were set (A key), and when the fit region limits were set
+		double sumylo = 0, sumyhi = 0;
+		std::optional<double> expylo, expyhi;
+		bool markers = true;
+		std::vector<Mark> marks;
+		std::vector<double> found;
+		/// the 2D cursor list being built (damm's active X,Y-list) and the banana it was opened from
+		std::vector<std::pair<double, double>> active;
+		int activeid = 0;
+		bool showbananas = false;
+		std::chrono::steady_clock::time_point updated;
+		std::string message;
+	};
+
+	/// settings that apply to the next displays, as in damm they are global
+	struct DisplaySettings {
+		bool log = false;
+		bool stacked = false;
+		double cal[3] = {0.0, 1.0, 0.0};
+		bool hascal = false;
+		std::vector<int> colors = {1, 2, 3, 4, 5, 6, 7};
+		double gwid = 5.0;
+		std::optional<std::pair<double, double>> dl;
+		std::optional<double> dmmlo, dmmhi;
+		std::optional<std::pair<double, double>> dnor;
+		std::optional<std::pair<double, double>> suml;
+		bool find = false;
+		double findbias = 5.0;
+		double findfwhm = 5.0;
+		bool peaklog = false;
+		int zlev = 10;
+		bool grey = false;
+		bool zlog = true;
+		bool zscale = true;
+		std::optional<std::pair<double, double>> xc, yc;
+		std::optional<double> zmmlo, zmmhi;
+	};
+
+	/// a banana : a TCutG on a 2D plot, with the plot and the projection angle it was made for
+	struct Banana {
+		int id = 0;
+		std::string hist;
+		double degr = 0.0;
+		std::vector<std::pair<double, double>> points;
+		/// a closed TCutG of the points
+		std::unique_ptr<TCutG> MakeCut() const;
+	};
+
+	/// a plot asked for and the window it goes into, the live plots come in the background
+	struct PendingFetch {
+		size_t window;
+		std::future<std::vector<std::unique_ptr<TH1>>> result;
+		bool keepview;
+	};
+
+	/// the state of a live source after its scan closed the connection
+	struct ScanEnd {
+		char code;
+		std::shared_ptr<LiveSource> live;
+		std::chrono::steady_clock::time_point since;
+		long long lastsize = -1;
+		std::chrono::steady_clock::time_point sizesince;
+		bool told = false;
+	};
+
+	/// the cursor readout shown in the status line
+	struct CursorInfo {
+		bool valid = false;
+		size_t window = 0;
+		double x = 0, y = 0, counts = 0;
+	};
+
+	/// everything GenViewer knows, the commands and the cursor keys
+	class Session {
+	public:
+		using Output = std::function<void(const std::string&)>;
+		/// out gets every line of text, batch says ROOT runs without windows and nothing waits for a key
+		Session(Output out, bool batch);
+		~Session();
+
+		/// a command line, LOOP bodies are gathered until ENDL
+		void Execute(const std::string& line);
+		/// reads and runs a command file
+		void RunFile(const std::string& path);
+		/// background work : live plots that came in, LIVE refresh, the switch to the output file at the end of a scan
+		void Poll();
+		/// a key or a mouse event on the canvas (EEventType, px, py as in TCanvas::HandleInput), true if it was used
+		bool CanvasEvent(int event, int px, int py);
+		bool WantsQuit() const { return this->Quit; }
+		/// the errors so far, the exit code of batch mode
+		int ErrorCount() const { return this->Errors; }
+		/// a command or key that waits for one more line (the banana ID of S and G), shown in the console
+		bool Prompting() const { return static_cast<bool>(this->PromptAction); }
+		const std::string& PromptText() const { return this->PromptLabel; }
+		/// plot names that start with prefix in the IN source, for tab completion
+		std::vector<std::string> Complete(const std::string& prefix);
+		std::string StatusLine();
+		const CursorInfo& GetCursor() const { return this->Cursor; }
+		bool CursorMode() const { return this->CursorOn; }
+		/// waits for every live plot asked for, batch mode and tests
+		void Flush();
+
+		/// the parts the tests look at
+		Buffers& GetBuffers() { return this->Buf; }
+		FitSetup& GetFit() { return this->Fit; }
+		std::map<int, Banana>& GetBananas() { return this->Bananas; }
+		std::vector<Window>& GetWindows() { return this->Windows; }
+		DisplaySettings& GetSettings() { return this->Settings; }
+		Render* GetRender() { return this->Draw.get(); }
+		std::shared_ptr<PlotSource> GetSource(char code);
+		/// the window of a 2D cursor event in tests, the event goes to window ii at x,y
+		bool CursorKey(size_t ii, char key, double x, double y);
+
+	private:
+		struct Ref {
+			char code;
+			std::string name;
+			double coef;
+		};
+
+		void Out(const std::string& text);
+		void Error(const std::string& text);
+		/// to genviewer.log whatever LON says
+		void ToLog(const std::string& text);
+		void RunQueue();
+		void ExecuteOne(const std::string& line);
+		bool MiscCommand(const CommandLine& cmd);
+		void Dispatch(const CommandLine& cmd);
+		void Prompt(const std::string& label, std::function<void(const std::string&)> action);
+
+		// files and sources, CommandsFiles.cpp
+		bool FileCommand(const CommandLine& cmd);
+		void Open(char code, const std::string& what);
+		void OpenOutput(const std::string& path);
+		void Directory(char code, bool detail, bool sums, bool log);
+		std::vector<Ref> ResolveIDs(const CommandLine& cmd, size_t start, char code = 'N', bool allowcoef = true);
+		std::unique_ptr<TH1> Fetch(char code, const std::string& name);
+		std::unique_ptr<TH1> FetchRef(const Ref& ref);
+		std::string Describe(const Ref& ref);
+		void WriteOutput(const TH1& his, const std::string& name);
+		void CheckScanEnd();
+		void Refresh(bool all);
+
+		// display, CommandsDisplay.cpp
+		bool DisplayCommand(const CommandLine& cmd);
+		void Display(const std::vector<Ref>& refs, bool is2d, bool expand, bool fitdisplay);
+		void ShowWindow(size_t ii, bool keepview);
+		void SetView(Window& w, bool keepview);
+		void FindPeaks(Window& w);
+		void SumRegion(Window& w, double lo, double hi, bool cursorbgd, double ylo, double yhi);
+		std::vector<std::string> NamesOf(char code);
+		double Energy(double x) const;
+
+		// buffers, gates and projections, CommandsBuffers.cpp
+		bool BufferCommand(const CommandLine& cmd);
+		void OutputBuffer(int which, const std::string& name);
+		std::unique_ptr<TH1D> Input1D(const Ref& ref);
+		std::unique_ptr<TH1D> Gate(const Ref& ref, bool onx, double lo, double hi);
+		std::unique_ptr<TH1D> Project(const Ref& ref, int bid, double degr, double& total);
+		void SyncMemory();
+
+		// bananas, CommandsBanana.cpp
+		bool BananaCommand(const CommandLine& cmd);
+		void OpenBananaFile(const std::string& prefix);
+		void SaveBanana(const Banana& b);
+		bool LoadBanana(int id);
+		void DeleteBananaFile(int id);
+		std::string BananaPath(int id) const;
+		int NearestBanana(const Window& w, double x, double y);
+		double Totalize(const Window& w, int id);
+		void BananaProjections(const Window& w, int id);
+		void StoreActive(Window& w, int id);
+
+		// fitting, CommandsFit.cpp
+		bool FitCommand(const CommandLine& cmd);
+		void RunFit(const CommandLine& cmd, FitMethod method);
+		void ShowFit(int peak, std::optional<std::pair<double, double>> range);
+
+		// cursor keys, Cursor.cpp
+		bool Key1D(Window& w, size_t ii, char key, double x, double y);
+		bool Key2D(Window& w, size_t ii, char key, double x, double y);
+		bool KeyFit(Window& w, size_t ii, char key, double x, double y);
+		void Readout(Window& w, double x, double y, bool log);
+		void PanTo(Window& w, double x, bool left);
+		std::pair<double, double> CursorXY(int px, int py, size_t& window, bool& ok);
+
+		Output Print;
+		bool Batch;
+		bool Quit;
+		int Errors;
+		std::map<char, std::shared_ptr<PlotSource>> Sources;
+		std::shared_ptr<MemorySource> Memory;
+		std::shared_ptr<MemorySource> Projections;
+		std::unique_ptr<TFile> OutputFile;
+		std::string OutputPath;
+		std::vector<Window> Windows;
+		size_t ActiveWindow;
+		int Fig;
+		DisplaySettings Settings;
+		std::unique_ptr<Render> Draw;
+		std::vector<PendingFetch> Pending;
+		std::vector<ScanEnd> Ending;
+		double LiveSeconds;
+		std::chrono::steady_clock::time_point LastLive;
+		Symbols Syms;
+		/// the lines waiting to run, LOOP bodies and CMD files go here, WAIT and WO stop it for a while
+		std::deque<std::string> Queue;
+		std::chrono::steady_clock::time_point WaitUntil;
+		bool WaitingForReturn;
+		/// RunQueue is running, the queue is not started again from inside it
+		bool InQueue;
+		/// LOOP gathering
+		int LoopDepth;
+		int LoopCount;
+		std::vector<std::string> LoopBody;
+		/// the log file genviewer.log (damm.log), LON logs everything, some commands always log
+		std::shared_ptr<spdlog::logger> Log;
+		bool LogOn;
+		double FitYLo, FitYHi;
+		std::chrono::steady_clock::time_point LastPing;
+		std::function<void(const std::string&)> PromptAction;
+		std::string PromptLabel;
+		/// the D, DD and DS lists, used again when the command has no list
+		std::vector<Ref> Last1D, Last2D, LastDS;
+		Buffers Buf;
+		int NextID;
+		int IDStep;
+		std::map<int, Banana> Bananas;
+		std::string BananaPrefix;
+		FitSetup Fit;
+		CursorInfo Cursor;
+		bool CursorOn;
+		/// the two key commands UP, UX, UW, UL, UH, UO, UB
+		bool PendingU;
+		int LastPx, LastPy;
+	};
+} // namespace Viewer
+
+#endif

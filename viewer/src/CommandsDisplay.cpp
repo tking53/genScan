@@ -1,0 +1,482 @@
+#include <algorithm>
+#include <cmath>
+#include <iomanip>
+#include <sstream>
+#include <stdexcept>
+
+#include "PeakLocator.hpp"
+
+#include "Render.hpp"
+#include "Session.hpp"
+
+namespace Viewer {
+	double Session::Energy(double x) const {
+		return this->Settings.cal[0] + this->Settings.cal[1] * x + this->Settings.cal[2] * x * x;
+	}
+
+	bool Session::DisplayCommand(const CommandLine& cmd) {
+		const std::string& v = cmd.verb;
+		DisplaySettings& s = this->Settings;
+		auto number = [&](size_t ii) {
+			double value = 0.0;
+			if (ii >= cmd.args.size() or not this->Syms.Number(cmd.args[ii], value)) {
+				throw std::runtime_error(v + " needs a number as argument " + std::to_string(ii + 1));
+			}
+			return value;
+		};
+		auto range = [&]() -> std::optional<std::pair<double, double>> {
+			if (cmd.args.empty()) {
+				return std::nullopt;
+			}
+			double a = number(0), b = number(1);
+			return std::make_pair(std::min(a, b), std::max(a, b));
+		};
+		if (v == "FIG") {
+			int fig = cmd.args.empty() ? 1 : static_cast<int>(number(0));
+			if (fig < 1 or fig > 20) {
+				throw std::runtime_error("FIG goes from 1 to 20");
+			}
+			this->Fig = fig;
+			this->Draw->SetFig(fig);
+			this->Windows.clear();
+			this->Windows.resize(this->Draw->NumWindows());
+			this->ActiveWindow = 0;
+			this->Pending.clear();
+		} else if (v == "WIN") {
+			int win = cmd.args.empty() ? 1 : static_cast<int>(number(0));
+			if (win < 1 or win > static_cast<int>(this->Windows.size())) {
+				throw std::runtime_error("FIG " + std::to_string(this->Fig) + " has windows 1 to " + std::to_string(this->Windows.size()));
+			}
+			this->ActiveWindow = static_cast<size_t>(win - 1);
+		} else if (v == "LIN") {
+			s.log = false;
+		} else if (v == "LOG") {
+			s.log = true;
+		} else if (v == "ST") {
+			s.stacked = true;
+		} else if (v == "OV") {
+			s.stacked = false;
+		} else if (v == "CAL") {
+			if (cmd.args.empty()) {
+				s.hascal = false;
+				s.cal[0] = 0.0;
+				s.cal[1] = 1.0;
+				s.cal[2] = 0.0;
+			} else {
+				s.cal[0] = number(0);
+				s.cal[1] = cmd.args.size() > 1 ? number(1) : 1.0;
+				s.cal[2] = cmd.args.size() > 2 ? number(2) : 0.0;
+				s.hascal = true;
+			}
+		} else if (v == "COL") {
+			std::vector<int> colors;
+			for (size_t ii = 0; ii < cmd.args.size(); ++ii) {
+				colors.push_back(std::clamp(static_cast<int>(number(ii)), 1, 7));
+			}
+			if (colors.empty()) {
+				colors = {1, 2, 3, 4, 5, 6, 7};
+			}
+			s.colors = colors;
+		} else if (v == "GWID") {
+			s.gwid = std::max(1.0, number(0));
+		} else if (v == "DNOR") {
+			s.dnor = range();
+		} else if (v == "DL") {
+			s.dl = range();
+		} else if (v == "DMM") {
+			s.dmmlo.reset();
+			s.dmmhi.reset();
+			double value = 0.0;
+			if (cmd.args.size() > 0 and cmd.Upper(0) != "X" and this->Syms.Number(cmd.args[0], value)) {
+				s.dmmlo = value;
+			}
+			if (cmd.args.size() > 1 and cmd.Upper(1) != "X" and this->Syms.Number(cmd.args[1], value)) {
+				s.dmmhi = value;
+			}
+		} else if (v == "SUML") {
+			s.suml = range();
+		} else if (v == "SUM") {
+			if (not s.suml) {
+				throw std::runtime_error("set the sum region first, SUML LO,HI");
+			}
+			auto refs = this->ResolveIDs(cmd, 0, 'N', false);
+			if (refs.empty()) {
+				refs = this->Last1D;
+			}
+			for (const auto& r : refs) {
+				auto his = this->FetchRef(r);
+				const TAxis* ax = his->GetXaxis();
+				double sum = 0.0;
+				if (his->GetDimension() == 1) {
+					sum = his->Integral(std::max(1, ax->FindFixBin(s.suml->first)), std::min(ax->GetNbins(), ax->FindFixBin(s.suml->second)));
+				} else {
+					throw std::runtime_error(r.name + " is not 1D");
+				}
+				this->Out(this->Describe(r) + " : sum " + FormatValue(s.suml->first) + " to " + FormatValue(s.suml->second) + " = " + FormatValue(sum, 12) + " | " + FlowText(*his));
+			}
+		} else if (v == "D" or v == "DX") {
+			auto refs = this->ResolveIDs(cmd, 0);
+			if (refs.empty()) {
+				refs = this->Last1D;
+			}
+			if (refs.empty()) {
+				throw std::runtime_error(v + " needs an ID list");
+			}
+			this->Last1D = refs;
+			this->Display(refs, false, v == "DX", false);
+		} else if (v == "DS" or v == "DSX") {
+			auto refs = this->ResolveIDs(cmd, 0, 'N', false);
+			if (refs.empty()) {
+				refs = this->LastDS;
+			}
+			if (refs.empty()) {
+				throw std::runtime_error(v + " needs an ID");
+			}
+			refs.resize(1);
+			// DS ID,ILO,IHI replaces the DL limits for this display
+			if (v == "DS" and cmd.args.size() >= 3) {
+				double lo = 0.0, hi = 0.0;
+				if (this->Syms.Number(cmd.args[cmd.args.size() - 2], lo) and this->Syms.Number(cmd.args.back(), hi)) {
+					auto saved = s.dl;
+					s.dl = std::make_pair(std::min(lo, hi), std::max(lo, hi));
+					this->LastDS = refs;
+					this->Display(refs, false, false, true);
+					s.dl = saved;
+					return true;
+				}
+			}
+			this->LastDS = refs;
+			this->Display(refs, false, v == "DSX", true);
+		} else if (v == "DD" or v == "DDX") {
+			auto refs = this->ResolveIDs(cmd, 0, 'N', false);
+			if (refs.empty()) {
+				refs = this->Last2D;
+			}
+			if (refs.empty()) {
+				throw std::runtime_error(v + " needs an ID");
+			}
+			refs.resize(1);
+			this->Last2D = refs;
+			this->Display(refs, true, v == "DDX", false);
+		} else if (v == "DDID") {
+			const Window& w = this->Windows[this->ActiveWindow];
+			if (w.layers.empty() or not w.is2d) {
+				this->Out("window " + std::to_string(this->ActiveWindow + 1) + " has no 2D display");
+			} else {
+				auto src = this->GetSource(w.layers.front().code);
+				this->Out(w.title + " from " + (src ? src->Describe() : std::string("?")));
+			}
+		} else if (v == "XC") {
+			s.xc = range();
+		} else if (v == "YC") {
+			s.yc = range();
+		} else if (v == "ZMM") {
+			s.zmmlo.reset();
+			s.zmmhi.reset();
+			if (cmd.args.size() > 0) {
+				s.zmmlo = number(0);
+			}
+			if (cmd.args.size() > 1) {
+				s.zmmhi = number(1);
+			}
+		} else if (v == "ZLEV") {
+			s.zlev = cmd.args.empty() ? 10 : std::clamp(static_cast<int>(number(0)), 2, 255);
+		} else if (v == "ZINT") {
+			std::string kind = cmd.Upper(0);
+			if (kind == "COLR" or kind.empty()) {
+				s.grey = false;
+			} else if (kind == "GREY" or kind == "GRAY") {
+				s.grey = true;
+			} else if (kind == "DOTS") {
+				throw std::runtime_error("ZINT DOTS is not available, use COLR or GREY");
+			} else {
+				throw std::runtime_error("ZINT takes COLR or GREY");
+			}
+		} else if (v == "ZSON") {
+			s.zscale = true;
+		} else if (v == "ZSOF") {
+			s.zscale = false;
+		} else if (v == "ZLIN") {
+			s.zlog = false;
+		} else if (v == "ZLOG") {
+			s.zlog = true;
+		} else if (v == "SSI") {
+			this->Pending.clear();
+			for (auto& w : this->Windows) {
+				w = Window();
+			}
+			this->Draw->ClearAll();
+		} else if (v == "FIND") {
+			s.find = true;
+			if (cmd.args.size() > 0) {
+				s.findbias = number(0);
+			}
+			if (cmd.args.size() > 1) {
+				s.findfwhm = number(1);
+			}
+		} else if (v == "NOFI") {
+			s.find = false;
+		} else if (v == "PLON") {
+			s.peaklog = true;
+		} else if (v == "PLOF") {
+			s.peaklog = false;
+		} else if (v == "C") {
+			if (this->Batch) {
+				throw std::runtime_error("cursor mode needs the canvas window, it is not available in batch mode");
+			}
+			this->CursorOn = true;
+			this->PendingU = false;
+			this->Draw->Crosshair(true);
+			this->Out("cursor mode : the keys typed in the canvas window are cursor commands, Q leaves (H CURS lists them)");
+		} else {
+			return false;
+		}
+		return true;
+	}
+
+	void Session::Display(const std::vector<Ref>& refs, bool is2d, bool expand, bool fitdisplay) {
+		if (this->Windows.empty()) {
+			this->Windows.resize(this->Draw->NumWindows() == 0 ? 1 : this->Draw->NumWindows());
+		}
+		const size_t ii = this->ActiveWindow;
+		Window& w = this->Windows[ii];
+		if (expand) {
+			if (not w.explo or not w.exphi) {
+				throw std::runtime_error("set the expand region first with the , and . (or arrow) cursor keys");
+			}
+		}
+		w.layers.clear();
+		w.is2d = is2d;
+		w.fitdisplay = fitdisplay;
+		w.showfit = false;
+		w.showpeak = 0;
+		w.marks.clear();
+		w.found.clear();
+		w.message.clear();
+		std::string title;
+		for (const auto& r : refs) {
+			Layer l;
+			l.code = r.code;
+			l.name = r.name;
+			l.coef = r.coef;
+			w.layers.push_back(std::move(l));
+			title += (title.empty() ? "" : ", ") + this->Describe(r);
+		}
+		w.title = title;
+		bool live = false;
+		std::vector<std::pair<std::shared_ptr<PlotSource>, std::string>> what;
+		for (const auto& r : refs) {
+			auto src = this->GetSource(r.code);
+			if (auto ls = std::dynamic_pointer_cast<LiveSource>(src); ls and not ls->Closed()) {
+				live = true;
+			}
+			what.emplace_back(src, r.name);
+		}
+		auto check = [&](const TH1& his, const std::string& name) {
+			if (is2d and his.GetDimension() != 2) {
+				throw std::runtime_error(name + " is 1D, show it with D");
+			}
+			if (not is2d and his.GetDimension() != 1) {
+				throw std::runtime_error(name + " is 2D, show it with DD");
+			}
+		};
+		if (live and not this->Batch) {
+			// the live plots come in the background, Poll draws them
+			for (const auto& [src, name] : what) {
+				if (not src) {
+					throw std::runtime_error("a file of the list is not open");
+				}
+			}
+			w.message = "reading " + title + " ...";
+			this->Draw->DrawWindow(ii, w, this->Settings, this->Bananas, this->Fit);
+			w.hasview = false;
+			PendingFetch p;
+			p.window = ii;
+			p.keepview = expand;
+			p.result = std::async(std::launch::async, [what]() {
+				std::vector<std::unique_ptr<TH1>> out;
+				for (const auto& [src, name] : what) {
+					out.push_back(src->Get(name));
+				}
+				return out;
+			});
+			if (expand) {
+				w.hasview = true;
+				w.xlo = *w.explo;
+				w.xhi = *w.exphi;
+				if (is2d and w.expylo and w.expyhi) {
+					w.ylo = *w.expylo;
+					w.yhi = *w.expyhi;
+				}
+			}
+			this->Pending.push_back(std::move(p));
+			return;
+		}
+		for (auto& l : w.layers) {
+			l.hist = this->Fetch(l.code, l.name);
+			check(*l.hist, l.name);
+		}
+		w.updated = std::chrono::steady_clock::now();
+		if (expand) {
+			w.hasview = true;
+			w.xlo = std::min(*w.explo, *w.exphi);
+			w.xhi = std::max(*w.explo, *w.exphi);
+			if (is2d) {
+				const TH1* h = w.layers.front().hist.get();
+				w.ylo = w.expylo ? std::min(*w.expylo, *w.expyhi) : h->GetYaxis()->GetXmin();
+				w.yhi = w.expyhi ? std::max(*w.expylo, *w.expyhi) : h->GetYaxis()->GetXmax();
+			}
+			this->ShowWindow(ii, true);
+		} else {
+			this->ShowWindow(ii, false);
+		}
+	}
+
+	void Session::SetView(Window& w, bool keepview) {
+		if (w.layers.empty() or not w.layers.front().hist) {
+			return;
+		}
+		const TH1* h = w.layers.front().hist.get();
+		if (keepview and w.hasview) {
+			return;
+		}
+		const DisplaySettings& s = this->Settings;
+		w.xlo = h->GetXaxis()->GetXmin();
+		w.xhi = h->GetXaxis()->GetXmax();
+		if (w.is2d) {
+			w.ylo = h->GetYaxis()->GetXmin();
+			w.yhi = h->GetYaxis()->GetXmax();
+			if (s.xc) {
+				w.xlo = s.xc->first;
+				w.xhi = s.xc->second;
+			}
+			if (s.yc) {
+				w.ylo = s.yc->first;
+				w.yhi = s.yc->second;
+			}
+		} else if (s.dl) {
+			w.xlo = s.dl->first;
+			w.xhi = s.dl->second;
+		}
+		w.hasview = true;
+	}
+
+	void Session::ShowWindow(size_t ii, bool keepview) {
+		if (ii >= this->Windows.size()) {
+			return;
+		}
+		Window& w = this->Windows[ii];
+		if (not w.layers.empty() and w.layers.front().hist) {
+			// the live copies of a display that was asked for by type check here
+			const TH1* h = w.layers.front().hist.get();
+			if (w.is2d != (h->GetDimension() == 2)) {
+				std::string name = w.layers.front().name;
+				w.layers.clear();
+				w.message.clear();
+				this->Draw->DrawWindow(ii, w, this->Settings, this->Bananas, this->Fit);
+				throw std::runtime_error(name + (w.is2d ? " is 1D, show it with D" : " is 2D, show it with DD"));
+			}
+			w.message.clear();
+		}
+		this->SetView(w, keepview);
+		if (not w.is2d and this->Settings.find and not w.layers.empty() and w.layers.front().hist) {
+			this->FindPeaks(w);
+		}
+		this->Draw->DrawWindow(ii, w, this->Settings, this->Bananas, this->Fit);
+	}
+
+	void Session::FindPeaks(Window& w) {
+		const TH1* h = w.layers.front().hist.get();
+		const TAxis* ax = h->GetXaxis();
+		const int b1 = std::max(1, ax->FindFixBin(w.xlo));
+		const int b2 = std::min(ax->GetNbins(), ax->FindFixBin(w.xhi));
+		std::vector<double> x, y;
+		for (int ii = b1; ii <= b2; ++ii) {
+			x.push_back(ax->GetBinCenter(ii));
+			y.push_back(h->GetBinContent(ii));
+		}
+		PeakFinding::Parameters p;
+		const double width = ax->GetBinWidth(std::max(1, b1));
+		p.sigma = std::max(2, static_cast<int>(std::lround(this->Settings.findfwhm / width)));
+		p.length = std::max(4, 2 * p.sigma);
+		p.significance = this->Settings.findbias;
+		PeakFinding::PeakLocator locator(x, y, p);
+		w.found.clear();
+		for (const auto& pk : locator.peaks) {
+			w.found.push_back(pk.centroid);
+			if (this->Settings.peaklog) {
+				std::ostringstream line;
+				line << "PEAK " << std::setw(10) << w.layers.front().name << " " << std::setw(10) << pk.centroid << " " << std::setw(10) << pk.significance;
+				this->ToLog(line.str());
+			}
+		}
+		// on a DS display the found peaks join the fit library unless one is within FWHM / 2
+		if (w.fitdisplay) {
+			int added = 0;
+			for (const auto& pk : locator.peaks) {
+				const double c = pk.centroid;
+				int near = this->Fit.Nearest(c);
+				if (near >= 0 and std::fabs(this->Fit.peaks[static_cast<size_t>(near)].x - c) < 0.5 * std::max(this->Fit.StdWidth(c), pk.fwhm)) {
+					continue;
+				}
+				this->Fit.AddPeak(c);
+				// the width the peak finder measured is a better start than the standard width
+				if (pk.fwhm > 0.0) {
+					for (auto& p : this->Fit.peaks) {
+						if (p.x == c) {
+							p.w = pk.fwhm;
+						}
+					}
+				}
+				++added;
+			}
+			if (added > 0) {
+				this->Out(std::to_string(added) + " found peaks added to the peak library");
+			}
+		}
+	}
+
+	void Session::SumRegion(Window& w, double lo, double hi, bool cursorbgd, double ylo, double yhi) {
+		if (w.layers.empty() or not w.layers.front().hist) {
+			return;
+		}
+		if (hi < lo) {
+			std::swap(lo, hi);
+			std::swap(ylo, yhi);
+		}
+		const TH1* h = w.layers.front().hist.get();
+		const TAxis* ax = h->GetXaxis();
+		const int b1 = std::max(1, ax->FindFixBin(lo));
+		const int b2 = std::min(ax->GetNbins(), ax->FindFixBin(hi));
+		const double coef = w.layers.front().coef;
+		// the background is a line between the data (S) or the cursor (A) at the two limits
+		const double x1 = ax->GetBinCenter(b1), x2 = ax->GetBinCenter(b2);
+		const double y1 = cursorbgd ? ylo : h->GetBinContent(b1) * coef;
+		const double y2 = cursorbgd ? yhi : h->GetBinContent(b2) * coef;
+		double gross = 0.0, net = 0.0, first = 0.0;
+		for (int ii = b1; ii <= b2; ++ii) {
+			const double x = ax->GetBinCenter(ii);
+			const double y = h->GetBinContent(ii) * coef;
+			const double b = (x2 > x1) ? y1 + (y2 - y1) * (x - x1) / (x2 - x1) : y1;
+			gross += y;
+			net += y - b;
+			first += (y - b) * x;
+		}
+		const double centroid = net != 0.0 ? first / net : 0.5 * (lo + hi);
+		double second = 0.0;
+		for (int ii = b1; ii <= b2; ++ii) {
+			const double x = ax->GetBinCenter(ii);
+			const double y = h->GetBinContent(ii) * coef;
+			const double b = (x2 > x1) ? y1 + (y2 - y1) * (x - x1) / (x2 - x1) : y1;
+			second += (y - b) * (x - centroid) * (x - centroid);
+		}
+		const double fwhm = (net > 0.0 and second > 0.0) ? 2.354 * std::sqrt(second / net) : 0.0;
+		std::ostringstream out;
+		out << "sum " << FormatValue(x1) << " to " << FormatValue(x2) << " : gross " << FormatValue(gross, 10) << ", net " << FormatValue(net, 10) << ", centroid " << FormatValue(centroid, 7) << ", fwhm " << FormatValue(fwhm, 5);
+		if (this->Settings.hascal) {
+			out << ", energy " << FormatValue(this->Energy(centroid), 7);
+		}
+		out << " | " << FlowText(*h, coef);
+		this->Out(out.str());
+	}
+} // namespace Viewer

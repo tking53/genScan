@@ -9,6 +9,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <filesystem>
 #include <fstream>
 #include <thread>
 #include <type_traits>
@@ -45,6 +46,8 @@
 #include "TServerSocket.h"
 #include "TMonitor.h"
 #include "TMessage.h"
+#include "TNamed.h"
+#include "TObjArray.h"
 #include "TList.h"
 #include "TError.h"
 #include "TROOT.h"
@@ -198,8 +201,8 @@ class PlotRegistry {
 				fSockets->Add(sock);
 				spdlog::get(this->LogName)->info("Accepted Connection from {}", sock->GetInetAddress().GetHostName());
 			} else {
-				// we only get string based requests from the spy
-				char request[64];
+				// we only get string based requests from the spy and GenViewer
+				char request[256];
 				if (s->Recv(request, sizeof(request)) <= 0) {
 					fMon->Remove(s);
 					fSockets->Remove(s);
@@ -211,15 +214,55 @@ class PlotRegistry {
 				// send requested object back
 				TMessage answer(kMESS_OBJECT);
 				std::string hisname(request);
-				if (Plot1DExist(hisname)) {
+				if (hisname == "__GENVIEWER_LIST__") {
+					TObjArray list = this->ListForViewer();
+					answer.WriteObject(&list);
+				} else if (hisname == "__GENVIEWER_INFO__") {
+					TNamed info = this->InfoForViewer();
+					answer.WriteObject(&info);
+				} else if (Plot1DExist(hisname)) {
 					answer.WriteObject(this->Plots_1D[hisname]);
 				} else if (auto it = this->Plots_2D.find(hisname); it != this->Plots_2D.end()) {
 					answer.WriteObject(it->second.MakeLiveCopy().get());
+				} else if (auto pit = this->Plots_2DPoly.find(hisname); pit != this->Plots_2DPoly.end()) {
+					answer.WriteObject(pit->second);
 				} else {
-					Error("SpyServ::HandleSocket", "unexpected message");
+					// GenViewer reads this as "no such plot", the spy ignores it as it is not a TH1
+					TNamed unknown("__GENVIEWER_UNKNOWN__", hisname.c_str());
+					answer.WriteObject(&unknown);
 				}
 				s->Send(answer);
 			}
+		}
+
+		/// every plot for GenViewer : the name, and the title "class\nnbinsx\nnbinsy\ntitle"
+		TObjArray ListForViewer() {
+			TObjArray list;
+			list.SetOwner(true);
+			auto add = [&list](const std::string& name, const char* classname, int nx, int ny, const std::string& title) {
+				std::string desc = std::string(classname) + "\n" + std::to_string(nx) + "\n" + std::to_string(ny) + "\n" + title;
+				list.Add(new TNamed(name.c_str(), desc.c_str()));
+			};
+			for (const auto& [name, his] : this->Plots_1D) {
+				add(name, his->ClassName(), his->GetNbinsX(), 0, his->GetTitle());
+			}
+			for (const auto& [name, plot] : this->Plots_2D) {
+				add(name, plot.ClassName(), plot.GetNbinsX(), plot.GetNbinsY(), plot.GetTitle());
+			}
+			for (const auto& [name, his] : this->Plots_2DPoly) {
+				add(name, his->ClassName(), his->GetNumberOfBins(), 0, his->GetTitle());
+			}
+			return list;
+		}
+
+		/// what GenViewer needs to open the output when the scan ends : "absolute output prefix\npid\nhost"
+		/// the pid is this process, the one that owns the port GenViewer is connected to
+		TNamed InfoForViewer() const {
+			std::string prefix = std::filesystem::absolute(this->outputprefix).string();
+			char host[256] = {0};
+			gethostname(host, sizeof(host) - 1);
+			std::string desc = prefix + "\n" + std::to_string(getpid()) + "\n" + host;
+			return TNamed("__GENVIEWER_INFO__", desc.c_str());
 		}
 
 		void KillListen() {
