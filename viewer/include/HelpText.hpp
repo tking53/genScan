@@ -143,7 +143,8 @@ WAIT MS             wait (at most 60000 ms)    WO  wait for RETURN)"},
 			       "  BUF   buffers B1 and B2                PROJ  gates and projections\n"
 			       "  FIT   peak fitting                     SYM   symbols, loops, command files\n"
 			       "Commands and lists are split at blanks , ( and ), ; starts a comment, case does not matter.\n"
-			       "Tab completes commands, file paths (IN QF RF SF OU BAN CMD PRINT) and plot names, UP and DOWN step through the history, ctrl-r searches it.";
+			       "Tab completes commands, file paths (IN QF RF SF OU BAN CMD PRINT) and plot names, UP and DOWN step through the history, ctrl-r searches it.\n"
+			       "Option (alt) or ctrl + LEFT / RIGHT skip a word, option (alt) + BACKSPACE or ctrl-w delete the word before the cursor, alt-d the one after it.";
 		}
 		auto it = help.find(item);
 		if (it != help.end()) {

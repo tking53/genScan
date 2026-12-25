@@ -103,6 +103,36 @@ namespace Viewer {
 	}
 
 	namespace {
+		/// a word of a command line : letters, digits, _ and the bytes of UTF-8 characters ;
+		/// blanks , ( ) ; = and the like are between words, as the parser splits there
+		bool WordByte(char c) {
+			const unsigned char u = static_cast<unsigned char>(c);
+			return std::isalnum(u) or c == '_' or c == '.' or c == '-' or c == '*' or c == '?' or c == '[' or c == ']' or c == '/' or c == '~' or u >= 0x80;
+		}
+
+		/// the start of the word before the cursor (over the gap first)
+		int WordLeft(const std::string& text, int at) {
+			while (at > 0 and not WordByte(text[static_cast<size_t>(at - 1)])) {
+				--at;
+			}
+			while (at > 0 and WordByte(text[static_cast<size_t>(at - 1)])) {
+				--at;
+			}
+			return at;
+		}
+
+		/// the end of the word after the cursor (over the gap first)
+		int WordRight(const std::string& text, int at) {
+			const int size = static_cast<int>(text.size());
+			while (at < size and not WordByte(text[static_cast<size_t>(at)])) {
+				++at;
+			}
+			while (at < size and WordByte(text[static_cast<size_t>(at)])) {
+				++at;
+			}
+			return at;
+		}
+
 		/// the command line with a solid white block for the cursor, FTXUI's own cursor is a blinking bar
 		ftxui::Element DrawCommand(const std::string& command, int cursor) {
 			using namespace ftxui;
@@ -312,6 +342,33 @@ namespace Viewer {
 					this->Add(list);
 				}
 				return true;
+			}
+			// words : option / alt + arrows (ESC b / ESC f on macOS Terminal, ESC[1;3D / C on iTerm2 and Linux,
+			// ESC[1;5D / C ctrl + arrows, ESC[1;9D / C older iTerm2) move over a word, option / alt + backspace
+			// and ctrl-w delete the word before the cursor, alt-d the word after it
+			{
+				const std::string& in = event.input();
+				const int size = static_cast<int>(command.size());
+				cursor = std::clamp(cursor, 0, size);
+				if (in == "\x1b" "b" or in == "\x1b[1;3D" or in == "\x1b[1;5D" or in == "\x1b[1;9D" or in == "\x1bOd") {
+					cursor = WordLeft(command, cursor);
+					return true;
+				}
+				if (in == "\x1b" "f" or in == "\x1b[1;3C" or in == "\x1b[1;5C" or in == "\x1b[1;9C" or in == "\x1bOc") {
+					cursor = WordRight(command, cursor);
+					return true;
+				}
+				if (in == "\x1b\x7f" or in == "\x1b\x08" or in == "\x17") {
+					const int from = WordLeft(command, cursor);
+					command.erase(static_cast<size_t>(from), static_cast<size_t>(cursor - from));
+					cursor = from;
+					return true;
+				}
+				if (in == "\x1b" "d") {
+					const int to = WordRight(command, cursor);
+					command.erase(static_cast<size_t>(cursor), static_cast<size_t>(to - cursor));
+					return true;
+				}
 			}
 			// escape and ctrl-u clear the line, as in a shell
 			if (event == Event::Escape or event == Event::Special("\x15")) {

@@ -29,6 +29,7 @@ In the console:
 - Tab completes the command name, a file path after `IN QF RF SF OU BAN CMD PRINT`, or a plot name of the file code given in the line (N without one).
 - Up and Down step through the history, and Escape or Ctrl-U clears the line.
 - Ctrl-R searches the history backwards as in bash, case blind: type part of a command, Ctrl-R again for older ones, Enter runs the one shown, Escape or Ctrl-G puts the line back, any other key (arrows, Tab) leaves it on the line to edit.
+- Option+Left / Option+Right on macOS (Alt or Ctrl + arrows on Linux) skip a word on the command line, Option/Alt+Backspace or Ctrl-W delete the word before the cursor, Alt-D the word after it. A word ends at blanks, `,`, `(`, `)`, `;` and `=`, so `MTAS_3300,MTAS_3310` is two words and a path is one. The codes of macOS Terminal (`ESC b` / `ESC f`), iTerm2 and Linux terminals (`ESC[1;3D` / `C`, `ESC[1;5D` / `C`) all work.
 - The mouse wheel or trackpad, and PgUp and PgDn, scroll the output.
 - The commands typed are kept in `~/.genviewer_history` across sessions. `GENVIEWER_HISTSIZE` sets how many, as a shell's `HISTSIZE` does: unset 1000, 0 no history (an old file is left alone), negative no limit. The genScan modulefile sets it to the cmake option `GENVIEWER_HISTSIZE` (default 1000, `cmake -DGENVIEWER_HISTSIZE=5000`).
 - GenViewer takes the mouse for the wheel, so the terminal's own text selection needs a modifier:
