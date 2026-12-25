@@ -18,6 +18,8 @@
 #include "TCanvas.h"
 #include "TCutG.h"
 #include "TLine.h"
+#include "TApplication.h"
+#include "TSystem.h"
 #include "TH3D.h"
 #include "THn.h"
 #include "TList.h"
@@ -394,9 +396,14 @@ namespace {
 		Viewer::Render& r = *s.GetRender();
 		TCanvas* c = r.GetCanvas();
 		TPad* pad = nullptr;
-		auto lines = [&](TPad* p) {
+		// the crosshair is drawn in a transparent pad over the window
+		auto lines = [&](TPad*) {
 			std::vector<TLine*> found;
-			TIter next(p->GetListOfPrimitives());
+			auto* overlay = dynamic_cast<TPad*>(c->GetListOfPrimitives()->FindObject("GenViewerCrosshair"));
+			if (overlay == nullptr) {
+				return found;
+			}
+			TIter next(overlay->GetListOfPrimitives());
 			while (TObject* o = next()) {
 				if (o->IsA() == TLine::Class()) {
 					found.push_back(static_cast<TLine*>(o));
@@ -409,7 +416,10 @@ namespace {
 		r.Crosshair(true);
 		r.MoveCrosshair(px, py);
 		r.FlushCrosshair();
-		Check(r.WindowAt(px, py, pad) == 1 and pad != nullptr and lines(pad).size() == 2, "the crosshair is two lines in the window under the mouse");
+		Check(r.WindowAt(px, py, pad) == 1 and pad != nullptr and lines(pad).size() == 2, "the crosshair is two lines over the window under the mouse, the window can still be picked");
+		auto* overlay = dynamic_cast<TPad*>(c->GetListOfPrimitives()->FindObject("GenViewerCrosshair"));
+		Check(overlay != nullptr and Near(overlay->GetAbsXlowNDC(), pad->GetAbsXlowNDC(), 1e-9) and Near(overlay->GetAbsWNDC(), pad->GetAbsWNDC(), 1e-9), "the crosshair pad covers that window");
+		Check(not pad->IsModified() and c->GetListOfPrimitives()->Last() == overlay, "moving the crosshair leaves the plot unpainted, the crosshair pad on top");
 		auto l = lines(pad);
 		Check(l.size() == 2 and l[0]->GetLineColor() == kViolet + 1 and l[1]->GetLineColor() == kViolet + 1, "the crosshair is purple in dark mode");
 		r.Print(dir + "/cross.png");
@@ -479,6 +489,37 @@ namespace {
 		Run(s, {"PZOT"}, out);
 		s.CursorKey(0, 'P', 4.25, 5.0);
 		Check(s.GetFit().peaks.size() == 1 and Near(s.GetFit().peaks.front().x, 4.25, 1e-12) and Near(s.GetFit().peaks.front().w, s.GetFit().StdWidth(4.25), 1e-12), "P adds the peak to the fit library as PK x");
+	}
+
+	/// GENVIEWER_TEST_BIG=file.root : how long the crosshair repaint of its plot Big takes
+	void TimeBigCrosshair(const std::string& path, bool screen) {
+		std::vector<std::string> out;
+		Viewer::Session s([&out](const std::string& l) { out.push_back(l); }, not screen);
+		Run(s, {"IN " + path, "FIG 1", "DD Big"}, out);
+		Viewer::Render& r = *s.GetRender();
+		TCanvas* c = r.GetCanvas();
+		r.Crosshair(true);
+		for (int k = 0; k < 10; ++k) {
+			const auto t0 = std::chrono::steady_clock::now();
+			r.MoveCrosshair(static_cast<int>(c->GetWw() * (0.3 + 0.04 * k)), static_cast<int>(c->GetWh() * 0.5));
+			r.FlushCrosshair();
+			if (screen) {
+				gSystem->ProcessEvents();
+			}
+			const auto t1 = std::chrono::steady_clock::now();
+			std::cout << "crosshair repaint " << std::chrono::duration<double, std::milli>(t1 - t0).count() << " ms" << std::endl;
+		}
+		if (screen) {
+			// a full repaint of the plot, to compare
+			const auto t0 = std::chrono::steady_clock::now();
+			c->GetPad(0);
+			r.GetPad(0)->Modified();
+			c->Update();
+			gSystem->ProcessEvents();
+			const auto t1 = std::chrono::steady_clock::now();
+			std::cout << "full repaint " << std::chrono::duration<double, std::milli>(t1 - t0).count() << " ms" << std::endl;
+			c->SaveAs((path + ".png").c_str());
+		}
 	}
 
 	/// a GenScanor stand in : answers INFO with the pid of a child that ends soon, LIST and one plot, then closes
@@ -567,9 +608,22 @@ namespace {
 int main() {
 	TH1::AddDirectory(false);
 	ROOT::EnableThreadSafety();
+	if (const char* big = std::getenv("GENVIEWER_TEST_SCREEN")) {
+		// on screen, needs a display
+		int argc = 1;
+		char name[] = "GenViewerTest";
+		char* argv[] = {name, nullptr};
+		TApplication app("GenViewerTest", &argc, argv);
+		TimeBigCrosshair(big, true);
+		return 0;
+	}
 	gROOT->SetBatch(true);
 	const std::string dir = (std::filesystem::temp_directory_path() / ("genviewertest_" + std::to_string(getpid()))).string();
 	std::filesystem::create_directories(dir);
+	if (const char* big = std::getenv("GENVIEWER_TEST_BIG")) {
+		TimeBigCrosshair(big, false);
+		return 0;
+	}
 	TestParser();
 	TestBuffers();
 	TestFit();

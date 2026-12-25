@@ -161,6 +161,7 @@ namespace Viewer {
 		Palette(-1),
 		CrossOn(false),
 		CrossPad(nullptr),
+		CrossOverlay(nullptr),
 		CrossPx(0),
 		CrossPy(0),
 		CrossDirty(false) {
@@ -230,7 +231,7 @@ namespace Viewer {
 
 	Render::~Render() {
 		if (this->CanvasAlive()) {
-			this->RemoveCrosshair();
+			this->DropCrosshairOverlay();
 			delete this->Canvas;
 		}
 	}
@@ -260,11 +261,12 @@ namespace Viewer {
 		if (not this->CanvasAlive()) {
 			// the window was closed, its pads and the crosshair's pad went with it
 			this->CrossPad = nullptr;
+			this->CrossOverlay = nullptr;
 			this->Canvas = new GenViewerCanvas("GenViewer", "GenViewer", 1100, 800, this->Handler);
 			this->Pads.clear();
 		}
 		this->Canvas->SetFillColor(this->Dark ? kBlack : kWhite);
-		this->RemoveCrosshair();
+		this->DropCrosshairOverlay();
 		for (auto* p : this->Pads) {
 			delete p;
 		}
@@ -302,7 +304,6 @@ namespace Viewer {
 		if (pad == nullptr) {
 			return;
 		}
-		this->LeaveCrosshair(pad);
 		pad->Clear();
 		this->Theme(pad);
 		pad->Modified();
@@ -331,30 +332,28 @@ namespace Viewer {
 	}
 
 	void Render::RemoveCrosshair() {
-		// the lines are owned here, a pad only lists them
-		if (this->CrossPad != nullptr) {
+		// the lines are owned here, the overlay pad only lists them
+		if (this->CrossOverlay != nullptr) {
 			if (this->CrossX) {
-				this->CrossPad->GetListOfPrimitives()->Remove(this->CrossX.get());
+				this->CrossOverlay->GetListOfPrimitives()->Remove(this->CrossX.get());
 			}
 			if (this->CrossY) {
-				this->CrossPad->GetListOfPrimitives()->Remove(this->CrossY.get());
+				this->CrossOverlay->GetListOfPrimitives()->Remove(this->CrossY.get());
 			}
-			this->CrossPad->Modified();
+			this->CrossOverlay->Modified();
 		}
 		this->CrossPad = nullptr;
 	}
 
-	void Render::LeaveCrosshair(TPad* pad) {
-		// a pad cleared deletes the pads in it (a stacked display), the crosshair may be in one of them
-		for (TVirtualPad* p = this->CrossPad; p != nullptr; p = p->GetMother()) {
-			if (p == pad) {
-				this->RemoveCrosshair();
-				return;
-			}
-			if (p == p->GetMother()) {
-				return;
-			}
+	void Render::DropCrosshairOverlay() {
+		// before the window pads are made again : the overlay must stay above them
+		if (this->CrossOverlay != nullptr and this->CanvasAlive()) {
+			this->RemoveCrosshair();
+			this->Canvas->GetListOfPrimitives()->Remove(this->CrossOverlay);
+			delete this->CrossOverlay;
 		}
+		this->CrossOverlay = nullptr;
+		this->CrossPad = nullptr;
 	}
 
 	void Render::HideCrosshair() {
@@ -385,33 +384,54 @@ namespace Viewer {
 			this->HideCrosshair();
 			return;
 		}
-		// the pad may have been cleared and drawn again, then the lines are no longer in it
-		TList* prims = pad->GetListOfPrimitives();
-		if (pad != this->CrossPad or not this->CrossX or prims->FindObject(this->CrossX.get()) == nullptr) {
-			this->RemoveCrosshair();
-			if (not this->CrossX) {
-				this->CrossX = std::make_unique<TLine>();
-				this->CrossY = std::make_unique<TLine>();
-				for (TLine* l : {this->CrossX.get(), this->CrossY.get()}) {
-					l->SetNDC(true);
-					l->SetLineWidth(1);
-				}
+		// the crosshair is drawn in a transparent pad over the window : moving it repaints only that pad,
+		// the plot under it is copied, not painted again (a full 2D plot takes over 100 ms to paint)
+		const double x1 = pad->GetAbsXlowNDC(), y1 = pad->GetAbsYlowNDC();
+		const double x2 = x1 + pad->GetAbsWNDC(), y2 = y1 + pad->GetAbsHNDC();
+		if (this->CrossOverlay == nullptr) {
+			TVirtualPad* saved = gPad;
+			this->Canvas->cd();
+			this->CrossOverlay = new TPad("GenViewerCrosshair", "", x1, y1, x2, y2);
+			this->CrossOverlay->SetFillStyle(4000);
+			this->CrossOverlay->SetFrameFillStyle(4000);
+			this->CrossOverlay->SetBorderMode(0);
+			this->CrossOverlay->SetBorderSize(0);
+			// clicks and keys go through it to the window and its plot
+			this->CrossOverlay->SetBit(kCannotPick);
+			this->CrossOverlay->Draw();
+			if (saved != nullptr) {
+				saved->cd();
 			}
+		}
+		if (not this->CrossX) {
+			this->CrossX = std::make_unique<TLine>();
+			this->CrossY = std::make_unique<TLine>();
+			for (TLine* l : {this->CrossX.get(), this->CrossY.get()}) {
+				l->SetNDC(true);
+				l->SetLineWidth(1);
+				l->SetBit(kCannotPick);
+			}
+		}
+		if (pad != this->CrossPad) {
+			this->CrossOverlay->SetPad(x1, y1, x2, y2);
+		}
+		TList* prims = this->CrossOverlay->GetListOfPrimitives();
+		if (prims->FindObject(this->CrossX.get()) == nullptr) {
 			prims->Add(this->CrossX.get());
 			prims->Add(this->CrossY.get());
-			this->CrossPad = pad;
 		}
+		this->CrossPad = pad;
 		// purple in dark mode, black in light mode as ROOT's own
 		const int color = this->Dark ? kViolet + 1 : kBlack;
 		this->CrossX->SetLineColor(color);
 		this->CrossY->SetLineColor(color);
-		// across the frame of the pad, in its NDC
+		// across the frame of the window, in its NDC (the overlay has the same)
 		const double u = (pad->AbsPixeltoX(this->CrossPx) - pad->GetX1()) / (pad->GetX2() - pad->GetX1());
 		const double v = (pad->AbsPixeltoY(this->CrossPy) - pad->GetY1()) / (pad->GetY2() - pad->GetY1());
 		const double left = pad->GetLeftMargin(), right = 1.0 - pad->GetRightMargin();
 		const double bottom = pad->GetBottomMargin(), top = 1.0 - pad->GetTopMargin();
 		if (u < left or u > right or v < bottom or v > top) {
-			// outside the frame : no crosshair in this pad
+			// outside the frame : no crosshair
 			this->RemoveCrosshair();
 			this->Canvas->Update();
 			return;
@@ -424,7 +444,7 @@ namespace Viewer {
 		this->CrossY->SetX2(u);
 		this->CrossY->SetY1(bottom);
 		this->CrossY->SetY2(top);
-		pad->Modified();
+		this->CrossOverlay->Modified();
 		this->Canvas->Update();
 	}
 
@@ -454,7 +474,6 @@ namespace Viewer {
 			throw std::runtime_error("FIG " + std::to_string(this->Fig) + " has no window " + std::to_string(ii + 1));
 		}
 		pad->cd();
-		this->LeaveCrosshair(pad);
 		pad->Clear();
 		this->Theme(pad);
 		pad->SetLogx(0);

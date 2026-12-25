@@ -45,7 +45,8 @@ namespace Viewer {
 		/// dark : black background and white axes (the default), else ROOT's white background and black axes
 		void SetDark(bool dark);
 		/// the cursor mode crosshair follows the mouse at px, py (canvas pixels), drawn by the next FlushCrosshair ;
-		/// ROOT's own crosshair is black on macOS whatever the background, so GenViewer draws its own
+		/// ROOT's own crosshair is black on macOS whatever the background, so GenViewer draws its own,
+		/// in a transparent pad over the window so that moving it does not paint the plot again
 		void MoveCrosshair(int px, int py);
 		/// draws the crosshair where the mouse last was, at most once a pass of the event loop
 		void FlushCrosshair();
@@ -65,11 +66,12 @@ namespace Viewer {
 		bool CrossOn;
 		std::unique_ptr<TLine> CrossX, CrossY;
 		TPad* CrossPad;
+		/// the transparent pad over the window the crosshair is drawn in (owned by the canvas)
+		TPad* CrossOverlay;
+		void DropCrosshairOverlay();
 		int CrossPx, CrossPy;
 		bool CrossDirty;
 		void RemoveCrosshair();
-		/// takes the crosshair out when it is in pad or a pad inside it, before pad is cleared
-		void LeaveCrosshair(TPad* pad);
 		/// the palette set : 0 kBird, 1 grey, 2 grey inverted, -1 none yet
 		int Palette;
 		void Draw1D(TPad* pad, size_t ii, const Window& w, const DisplaySettings& s, const FitSetup& fit);
