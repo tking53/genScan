@@ -1,5 +1,7 @@
 #include <algorithm>
 #include <chrono>
+#include <cstdlib>
+#include <fstream>
 #include <thread>
 
 #include <ftxui/component/component.hpp>
@@ -13,9 +15,83 @@
 #include "Console.hpp"
 
 namespace Viewer {
-	Console::Console(size_t keep) :
+	Console::Console(size_t keep, const std::string& history) :
 		Keep(keep),
+		HistoryPath(history),
+		MaxHistory(1000),
 		Changed(true) {
+		std::string problem;
+		this->MaxHistory = HistorySize(problem);
+		if (not problem.empty()) {
+			this->Add(problem);
+		}
+		if (this->MaxHistory == 0) {
+			// no history : the file is neither read nor written, an old one stays as it is
+			this->HistoryPath.clear();
+		}
+		this->LoadHistory();
+	}
+
+	long long Console::HistorySize(std::string& problem) {
+		const long long standard = 1000;
+		const char* value = std::getenv("GENVIEWER_HISTSIZE");
+		if (value == nullptr or *value == '\0') {
+			return standard;
+		}
+		try {
+			size_t used = 0;
+			const long long size = std::stoll(value, &used);
+			if (used == std::string(value).size()) {
+				return size;
+			}
+		} catch (const std::exception&) {
+		}
+		problem = "GENVIEWER_HISTSIZE=" + std::string(value) + " is not a whole number, " + std::to_string(standard) + " commands are kept";
+		return standard;
+	}
+
+	std::string Console::DefaultHistory() {
+		const char* home = std::getenv("HOME");
+		return (home and *home) ? std::string(home) + "/.genviewer_history" : std::string();
+	}
+
+	void Console::LoadHistory() {
+		if (this->HistoryPath.empty()) {
+			return;
+		}
+		std::ifstream in(this->HistoryPath);
+		std::string line;
+		std::vector<std::string> all;
+		while (std::getline(in, line)) {
+			if (not line.empty()) {
+				all.push_back(line);
+			}
+		}
+		in.close();
+		if (this->MaxHistory > 0 and all.size() > static_cast<size_t>(this->MaxHistory)) {
+			all.erase(all.begin(), all.end() - static_cast<long>(this->MaxHistory));
+			// the file is cut back to what is kept, so it does not grow without end
+			std::ofstream out(this->HistoryPath, std::ios::trunc);
+			for (const auto& l : all) {
+				out << l << "\n";
+			}
+		}
+		this->History = std::move(all);
+	}
+
+	void Console::Remember(const std::string& line) {
+		if (line.empty() or (not this->History.empty() and this->History.back() == line)) {
+			return;
+		}
+		this->History.push_back(line);
+		if (this->MaxHistory > 0 and this->History.size() > static_cast<size_t>(this->MaxHistory)) {
+			this->History.erase(this->History.begin());
+		}
+		if (not this->HistoryPath.empty()) {
+			// appended at once, so a crash or ctrl-c keeps it
+			std::ofstream out(this->HistoryPath, std::ios::app);
+			out << line << "\n";
+		}
 	}
 
 	void Console::Add(const std::string& line) {
@@ -78,10 +154,12 @@ namespace Viewer {
 			set("");
 			historypos = -1;
 			scroll = 0;
-			if (not line.empty() and (this->History.empty() or this->History.back() != line)) {
-				this->History.push_back(line);
+			const bool answer = session.Prompting();
+			// the answer to a question of GenViewer (a banana ID ...) is not a command to recall
+			if (not answer) {
+				this->Remember(line);
 			}
-			const std::string prompt = session.Prompting() ? session.PromptText() + " " : std::string("> ");
+			const std::string prompt = answer ? session.PromptText() + " " : std::string("> ");
 			this->Add(prompt + line);
 			session.Execute(line);
 		};

@@ -584,6 +584,8 @@ add_custom_command(
 
 install(TARGETS GenScanor DESTINATION bin)
 #Configure and install the module file
+# the commands GenViewer keeps in ~/.genviewer_history, set in the modulefile (0 none, negative no limit)
+set(GENVIEWER_HISTSIZE "1000" CACHE STRING "commands GenViewer keeps in its history file, the modulefile sets GENVIEWER_HISTSIZE to it")
 configure_file("modulefiles/genScan" modulefiles/genScan @ONLY)
 install(DIRECTORY ${CMAKE_BINARY_DIR}/modulefiles  DESTINATION ${CMAKE_INSTALL_PREFIX})
 

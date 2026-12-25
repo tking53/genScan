@@ -28,6 +28,7 @@ In the console:
 - Tab completes the command name, a file path after `IN QF RF SF OU BAN CMD PRINT`, or a plot name of the file code given in the line (N without one).
 - Up and Down step through the history, and Escape or Ctrl-U clears the line.
 - The mouse wheel or trackpad, and PgUp and PgDn, scroll the output.
+- The commands typed are kept in `~/.genviewer_history` across sessions. `GENVIEWER_HISTSIZE` sets how many, as a shell's `HISTSIZE` does: unset 1000, 0 no history (an old file is left alone), negative no limit. The genScan modulefile sets it to the cmake option `GENVIEWER_HISTSIZE` (default 1000, `cmake -DGENVIEWER_HISTSIZE=5000`).
 - GenViewer takes the mouse for the wheel, so to select text hold Option (macOS Terminal, iTerm2) or Shift (most Linux terminals).
 
 ## Live scans

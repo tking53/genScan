@@ -25,3 +25,5 @@ prepend-path CPLUS_INCLUDE_PATH	$topdir/external/include
 prepend-path LIBRARY_PATH	$topdir/lib
 prepend-path LIBRARY_PATH	$topdir/external/lib
 prepend-path GENSCANOR_DOC $topdir/share/doc/html/index.html
+# the commands GenViewer keeps in ~/.genviewer_history (0 none, negative no limit), cmake -DGENVIEWER_HISTSIZE=N
+setenv GENVIEWER_HISTSIZE @GENVIEWER_HISTSIZE@
