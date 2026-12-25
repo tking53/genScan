@@ -275,15 +275,46 @@ namespace Viewer {
 		} else if (v == "ZLEV") {
 			s.zlev = cmd.args.empty() ? 10 : std::clamp(static_cast<int>(number(0)), 2, 255);
 		} else if (v == "ZINT") {
+			// ZINT COLR / GREY as damm, any ROOT palette by name or number, INV reverses it, alone lists them
 			std::string kind = cmd.Upper(0);
-			if (kind == "COLR" or kind.empty()) {
-				s.grey = false;
-			} else if (kind == "GREY" or kind == "GRAY") {
-				s.grey = true;
-			} else if (kind == "DOTS") {
-				throw std::runtime_error("ZINT DOTS is not available, use COLR or GREY");
+			auto current = [&]() {
+				std::string name = std::to_string(s.palette);
+				for (const auto& [n, number] : PaletteNames()) {
+					if (number == s.palette) {
+						name = n + " (" + std::to_string(number) + ")";
+						break;
+					}
+				}
+				return name + (s.invert ? " reversed" : "");
+			};
+			if (kind.empty()) {
+				std::string list = "palettes (ZINT NAME or NUMBER, ZINT INV reverses, COLR is BIRD, GREY or GRAY is GREYSCALE) :";
+				int k = 0;
+				for (const auto& [n, number] : PaletteNames()) {
+					list += (k++ % 6 == 0 ? "\n  " : "  ") + n + " " + std::to_string(number);
+				}
+				this->Out(list + "\nnow : " + current());
+				return true;
+			}
+			if (kind == "DOTS") {
+				throw std::runtime_error("ZINT DOTS is not available, use COLR, GREY or a palette (ZINT lists them)");
+			}
+			if (kind == "INV") {
+				s.invert = not s.invert;
 			} else {
-				throw std::runtime_error("ZINT takes COLR or GREY");
+				const int number = PaletteNumber(cmd.args[0]);
+				if (number < 0) {
+					throw std::runtime_error("no palette " + cmd.args[0] + ", ZINT alone lists them");
+				}
+				s.palette = number;
+				s.invert = false;
+			}
+			this->Out("palette " + current());
+			// the 2D windows in the new colours at once
+			for (size_t ii = 0; ii < this->Windows.size(); ++ii) {
+				if (this->Windows[ii].is2d and not this->Windows[ii].layers.empty()) {
+					this->ShowWindow(ii, true);
+				}
 			}
 		} else if (v == "ZSON") {
 			s.zscale = true;

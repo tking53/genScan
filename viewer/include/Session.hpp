@@ -101,7 +101,9 @@ namespace Viewer {
 		double findfwhm = 5.0;
 		bool peaklog = false;
 		int zlev = 10;
-		bool grey = false;
+		/// ZINT : the colour palette of the 2D plots, ROOT's number (57 Bird, 52 grey), and reversed
+		int palette = 57;
+		bool invert = false;
 		bool zlog = true;
 		bool zscale = true;
 		std::optional<std::pair<double, double>> xc, yc;

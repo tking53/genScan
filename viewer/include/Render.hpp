@@ -76,7 +76,7 @@ namespace Viewer {
 		int CrossPx, CrossPy;
 		bool CrossDirty;
 		void RemoveCrosshair();
-		/// the palette set : 0 kBird, 1 grey, 2 grey inverted, -1 none yet
+		/// the palette set : ROOT's number times 2, plus 1 when reversed, -1 none yet
 		int Palette;
 		void Draw1D(TPad* pad, size_t ii, const Window& w, const DisplaySettings& s, const FitSetup& fit);
 		void Draw2D(TPad* pad, size_t ii, const Window& w, const DisplaySettings& s, const std::map<int, Banana>& bananas);

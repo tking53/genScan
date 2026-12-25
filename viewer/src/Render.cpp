@@ -807,17 +807,16 @@ namespace Viewer {
 		pad->cd();
 		pad->SetLogz(s.zlog ? 1 : 0);
 		this->Margins(pad, s, true);
-		// light mode : few counts light grey on white, dark mode : few counts dark grey on black.
-		// ROOT keeps a palette that is set again as it is and InvertPalette flips it, so the palette is set
-		// only when it changes, from kBird first so the grey one starts the right way up
-		const int wanted = s.grey ? (this->Dark ? 1 : 2) : 0;
+		// grey in light mode : few counts light grey on white, in dark mode : few counts dark grey on black ;
+		// ZINT INV reverses whichever palette. ROOT keeps a palette that is set again as it is and InvertPalette
+		// flips it, so it is set only when it changes, from another palette first so it starts the right way up
+		const bool reversed = s.invert != (s.palette == kGreyScale and not this->Dark);
+		const int wanted = s.palette * 2 + (reversed ? 1 : 0);
 		if (wanted != this->Palette) {
-			gStyle->SetPalette(kBird);
-			if (wanted > 0) {
-				gStyle->SetPalette(kGreyScale);
-				if (wanted == 2) {
-					TColor::InvertPalette();
-				}
+			gStyle->SetPalette(s.palette == kGreyScale ? kBird : kGreyScale);
+			gStyle->SetPalette(s.palette);
+			if (reversed) {
+				TColor::InvertPalette();
 			}
 			this->Palette = wanted;
 		}

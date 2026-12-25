@@ -19,6 +19,7 @@
 #include <spdlog/spdlog.h>
 
 #include "TCanvas.h"
+#include "TColor.h"
 #include "TCutG.h"
 #include "TLine.h"
 #include "TApplication.h"
@@ -557,6 +558,31 @@ namespace {
 		Check(GlobMatch("a[b", "a[b") and not Viewer::HasGlob("a[b") and Viewer::HasGlob("x[12]") and GlobMatch("[]x]", "]"), "an unclosed [ is a plain character, ] first is a member");
 	}
 
+	/// ZINT names and numbers
+	void TestPalettes(const std::string& dir) {
+		Check(Viewer::PaletteNumber("viridis") == 112 and Viewer::PaletteNumber("COLR") == 57 and Viewer::PaletteNumber("gray") == 52 and Viewer::PaletteNumber("GREY") == 52 and Viewer::PaletteNumber("GREYSCALE") == 52 and Viewer::PaletteNumber("55") == 55, "palette names and numbers");
+		Check(Viewer::PaletteNumber("50") == -1 and Viewer::PaletteNumber("114") == -1 and Viewer::PaletteNumber("57.5") == -1 and Viewer::PaletteNumber("NOPE") == -1, "no such palette");
+		std::vector<std::string> out;
+		Viewer::Session s([&out](const std::string& l) { out.push_back(l); }, true);
+		Run(s, {"IN " + dir + "/scan.root ROLL", "DD Matrix", "ZINT VIRIDIS"}, out);
+		Check(s.GetSettings().palette == 112 and not s.GetSettings().invert, "ZINT VIRIDIS");
+		const int first = TColor::GetColorPalette(0);
+		Run(s, {"ZINT INV"}, out);
+		Check(s.GetSettings().invert and TColor::GetColorPalette(0) != first and TColor::GetColorPalette(TColor::GetNumberOfColors() - 1) == first, "ZINT INV reverses the palette drawn");
+		Run(s, {"ZINT GRAY"}, out);
+		Check(s.GetSettings().palette == 52 and not s.GetSettings().invert, "ZINT GRAY, a new palette starts the right way round");
+		Run(s, {"ZINT"}, out);
+		std::string all;
+		for (const auto& l : out) {
+			all += l + "\n";
+		}
+		const bool listed = all.find("CIVIDIS 113") != std::string::npos and all.find("now : GREYSCALE (52)") != std::string::npos;
+		Check(listed, "ZINT alone lists the palettes and the one set");
+		const int errors = s.ErrorCount();
+		Run(s, {"ZINT NOPE", "ZINT 200"}, out);
+		Check(s.ErrorCount() == errors + 2 and s.GetSettings().palette == 52, "an unknown palette is an error and changes nothing");
+	}
+
 	/// XLAB YLAB ZLAB TLAB
 	void TestLabels(const std::string& dir) {
 		std::vector<std::string> out;
@@ -884,6 +910,7 @@ int main() {
 	TestSingleBins(dir);
 	TestBananaPrefixPrompt(dir);
 	TestLabels(dir);
+	TestPalettes(dir);
 	TestScanEnd(dir);
 	// GENVIEWER_TEST_KEEP keeps the files, to look at the PNGs
 	if (std::getenv("GENVIEWER_TEST_KEEP") == nullptr) {

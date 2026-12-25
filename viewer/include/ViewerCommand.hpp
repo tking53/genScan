@@ -56,6 +56,10 @@ namespace Viewer {
 	bool HasGlob(const std::string& text);
 	/// a value without trailing zeros, 12 for 12.0
 	std::string FormatValue(double value, int precision = 6);
+	/// ROOT's palettes by name (VIRIDIS, BIRD, GREYSCALE ...) and number, 51 to 113
+	const std::vector<std::pair<std::string, int>>& PaletteNames();
+	/// a palette name (any case, COLR and GREY / GRAY too) or number, -1 for none
+	int PaletteNumber(const std::string& text);
 	/// the plot IDs have 4 digits, 0000 to 9999
 	constexpr int IdCount = 10000;
 	constexpr int IdDigits = 4;

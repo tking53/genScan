@@ -372,6 +372,33 @@ namespace Viewer {
 		return out;
 	}
 
+	const std::vector<std::pair<std::string, int>>& PaletteNames() {
+		// TColor.h EColorPalette, ROOT 6
+		static const std::vector<std::pair<std::string, int>> names = {{"DEEPSEA", 51}, {"GREYSCALE", 52}, {"DARKBODYRADIATOR", 53}, {"BLUEYELLOW", 54}, {"RAINBOW", 55}, {"INVERTEDDARKBODYRADIATOR", 56}, {"BIRD", 57}, {"CUBEHELIX", 58}, {"GREENREDVIOLET", 59}, {"BLUEREDYELLOW", 60}, {"OCEAN", 61}, {"COLORPRINTABLEONGREY", 62}, {"ALPINE", 63}, {"AQUAMARINE", 64}, {"ARMY", 65}, {"ATLANTIC", 66}, {"AURORA", 67}, {"AVOCADO", 68}, {"BEACH", 69}, {"BLACKBODY", 70}, {"BLUEGREENYELLOW", 71}, {"BROWNCYAN", 72}, {"CMYK", 73}, {"CANDY", 74}, {"CHERRY", 75}, {"COFFEE", 76}, {"DARKRAINBOW", 77}, {"DARKTERRAIN", 78}, {"FALL", 79}, {"FRUITPUNCH", 80}, {"FUCHSIA", 81}, {"GREYYELLOW", 82}, {"GREENBROWNTERRAIN", 83}, {"GREENPINK", 84}, {"ISLAND", 85}, {"LAKE", 86}, {"LIGHTTEMPERATURE", 87}, {"LIGHTTERRAIN", 88}, {"MINT", 89}, {"NEON", 90}, {"PASTEL", 91}, {"PEARL", 92}, {"PIGEON", 93}, {"PLUM", 94}, {"REDBLUE", 95}, {"ROSE", 96}, {"RUST", 97}, {"SANDYTERRAIN", 98}, {"SIENNA", 99}, {"SOLAR", 100}, {"SOUTHWEST", 101}, {"STARRYNIGHT", 102}, {"SUNSET", 103}, {"TEMPERATUREMAP", 104}, {"THERMOMETER", 105}, {"VALENTINE", 106}, {"VISIBLESPECTRUM", 107}, {"WATERMELON", 108}, {"COOL", 109}, {"COPPER", 110}, {"GISTEARTH", 111}, {"VIRIDIS", 112}, {"CIVIDIS", 113}};
+		return names;
+	}
+
+	int PaletteNumber(const std::string& text) {
+		const std::string up = ToUpper(text);
+		if (up == "COLR") {
+			return 57;
+		}
+		if (up == "GREY" or up == "GRAY") {
+			return 52;
+		}
+		double value = 0.0;
+		if (ParseNumber(text, value)) {
+			const int n = static_cast<int>(value);
+			return (n == value and n >= 51 and n <= 113) ? n : -1;
+		}
+		for (const auto& [name, number] : PaletteNames()) {
+			if (name == up) {
+				return number;
+			}
+		}
+		return -1;
+	}
+
 	int NameHash(const std::string& name) {
 		std::uint32_t h = 2166136261u;
 		for (unsigned char c : name) {
