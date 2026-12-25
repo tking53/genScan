@@ -106,7 +106,7 @@ RELI X,R            fixed relative intensity of the peak nearest X     RELI ZOT 
 FIT ID,ILO,IHI      fit (FIT ID X : the [ ] region)    GFIT  gaussians, linear bgd, at most 5 peaks
 RFIT                start from the last fit           LFIT  only the linear parameters
 DF [ILO,IHI]        show the fit          DC NPK  peak NPK with its residual
-DFI / DPK / DPPB    show data+fit+bgd / +peaks / +peaks on bgd      MON / MOF  peak markers
+DFI / DPK / DPPB    show data+fit+bgd / +peaks / +peaks on bgd (GFIT always shows the peaks)   MON / MOF  peak markers
 DR                  the results           PR  the results to genviewer.log (KPPL ALL adds the channels)
 FSTAT               the fit setup         SAV SAX SAW SAL SAH I,J  last fit values to the library
 SET- SETW SETL SETH X1,X2 [values]       set width / asymmetries of the peaks in X1..X2

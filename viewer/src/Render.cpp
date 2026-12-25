@@ -695,10 +695,12 @@ namespace Viewer {
 			return;
 		}
 		curve([&](double x) { return r.Background(x) + r.Wood(x); }, kBlue, 2, 2);
-		if (fit.dispmode >= 1) {
+		// GFIT always shows each gaussian on its own, apart from the background ; FIT as DFI, DPK or DPPB say
+		const int mode = (r.method == FitMethod::GFIT and fit.dispmode == 0) ? 1 : fit.dispmode;
+		if (mode >= 1) {
 			for (size_t k = 0; k < r.peaks.size(); ++k) {
-				if (fit.dispmode == 1) {
-					curve([&](double x) { return r.Peak(k, x); }, kGreen + 2, 1, 1);
+				if (mode == 1) {
+					curve([&](double x) { return r.Peak(k, x); }, kGreen + 2, 1, 2);
 				} else {
 					curve([&](double x) { return r.Peak(k, x) + r.Background(x) + r.Wood(x); }, kGreen + 2, 1, 1);
 				}
