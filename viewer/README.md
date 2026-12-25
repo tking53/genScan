@@ -48,7 +48,7 @@ In the console:
 They follow damm: the same names, the same lists (`D 3 TO 9`, `D 0.5 12` normalises by 0.5), symbols, `LOOP N ... ENDL` and command files (`CMD file`).
 
 genScan names its plots, and damm numbered them:
-- `DIR` gives every plot a number, and a command takes the number, the name or a glob (`D 12`, `D MTAS_3200`, `D Raw_*`).
+- `DIR` gives every plot a number, and a command takes the number, the name or a glob (`D 12`, `D MTAS_3200`, `D Raw_*`). A glob has `*` (anything), `?` (one character) and `[...]` (one of the characters: `MTAS_33[01234]0` or `MTAS_33[0-4]0` is MTAS_3300 MTAS_3310 MTAS_3320 MTAS_3330 MTAS_3340, `[!5]` or `[^5]` anything but 5). Blanks, `,`, `(` and `)` split the line as in damm, so regex groups like `(a|b)` can't be used.
 - File codes as in damm: N (IN), Q R S (more sources), O (OU output), P (projections), and M (the buffers B1 and B2, `D M 1`).
 
 Sums (`SUM`, `SUM1`, `DSUM`, the `S` and `A` cursor keys) count only the real bins, as damm does.

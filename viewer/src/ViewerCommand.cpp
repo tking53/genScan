@@ -112,14 +112,65 @@ namespace Viewer {
 		return true;
 	}
 
+	namespace {
+		/// a [...] class at pattern[p] : [0-4], [01234], [!5] or [^5] ; true with end past the ] when it is one,
+		/// false when there is no closing ] (the [ is then a plain character)
+		bool ClassAt(const std::string& pattern, size_t p, char c, bool& matched, size_t& end) {
+			size_t q = p + 1;
+			bool negate = false;
+			if (q < pattern.size() and (pattern[q] == '!' or pattern[q] == '^')) {
+				negate = true;
+				++q;
+			}
+			const size_t first = q;
+			matched = false;
+			// a ] right after the [ (or [!) is a member
+			while (q < pattern.size() and (pattern[q] != ']' or q == first)) {
+				if (q + 2 < pattern.size() and pattern[q + 1] == '-' and pattern[q + 2] != ']') {
+					if (pattern[q] <= c and c <= pattern[q + 2]) {
+						matched = true;
+					}
+					q += 3;
+				} else {
+					if (pattern[q] == c) {
+						matched = true;
+					}
+					++q;
+				}
+			}
+			if (q >= pattern.size()) {
+				return false;
+			}
+			matched = matched != negate;
+			end = q + 1;
+			return true;
+		}
+	} // namespace
+
 	bool HasGlob(const std::string& text) {
-		return text.find_first_of("*?") != std::string::npos;
+		if (text.find_first_of("*?") != std::string::npos) {
+			return true;
+		}
+		const size_t open = text.find('[');
+		return open != std::string::npos and text.find(']', open + 2) != std::string::npos;
 	}
 
 	bool GlobMatch(const std::string& pattern, const std::string& text) {
 		size_t p = 0, t = 0, star = std::string::npos, mark = 0;
 		while (t < text.size()) {
-			if (p < pattern.size() and (pattern[p] == '?' or pattern[p] == text[t])) {
+			bool matched = false;
+			size_t end = 0;
+			if (p < pattern.size() and pattern[p] == '[' and ClassAt(pattern, p, text[t], matched, end)) {
+				if (matched) {
+					p = end;
+					++t;
+				} else if (star != std::string::npos) {
+					p = star + 1;
+					t = ++mark;
+				} else {
+					return false;
+				}
+			} else if (p < pattern.size() and (pattern[p] == '?' or pattern[p] == text[t])) {
 				++p;
 				++t;
 			} else if (p < pattern.size() and pattern[p] == '*') {

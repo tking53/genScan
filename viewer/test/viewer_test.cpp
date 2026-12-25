@@ -522,6 +522,16 @@ namespace {
 		}
 	}
 
+	/// [...] in globs
+	void TestGlobClasses() {
+		using Viewer::GlobMatch;
+		Check(GlobMatch("MTAS_33[01234]0", "MTAS_3320") and not GlobMatch("MTAS_33[01234]0", "MTAS_3350") and not GlobMatch("MTAS_33[01234]0", "MTAS_33200"), "a [...] class matches one of its characters");
+		Check(GlobMatch("MTAS_33[0-4]0", "MTAS_3340") and not GlobMatch("MTAS_33[0-4]0", "MTAS_3390"), "a range in a class");
+		Check(GlobMatch("MTAS_33[!5]0", "MTAS_3310") and not GlobMatch("MTAS_33[^5]0", "MTAS_3350"), "a negated class");
+		Check(GlobMatch("*_[0-2]?", "Raw_1a") and GlobMatch("Raw_*[ab]", "Raw_12b") and not GlobMatch("Raw_*[ab]", "Raw_12c"), "classes with * and ?");
+		Check(GlobMatch("a[b", "a[b") and not Viewer::HasGlob("a[b") and Viewer::HasGlob("x[12]") and GlobMatch("[]x]", "]"), "an unclosed [ is a plain character, ] first is a member");
+	}
+
 	/// ctrl-r
 	void TestHistorySearch() {
 		const std::vector<std::string> h = {"d 1", "IN scan.root", "dd Matrix", "D 2", "dd matrix", "gfit 3,10,20"};
@@ -635,6 +645,7 @@ int main() {
 	}
 	TestParser();
 	TestHistorySearch();
+	TestGlobClasses();
 	TestBuffers();
 	TestFit();
 	TestSession(dir);

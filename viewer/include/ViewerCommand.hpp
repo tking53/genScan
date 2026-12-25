@@ -50,7 +50,7 @@ namespace Viewer {
 	/// a number written with a decimal point or exponent, damm's norm factor in ID lists
 	bool IsFloatLiteral(const std::string& text);
 	std::string ToUpper(std::string text);
-	/// shell style * and ? match
+	/// shell style * ? and [...] match : [01234], [0-4], [!5] or [^5] for one character
 	bool GlobMatch(const std::string& pattern, const std::string& text);
 	bool HasGlob(const std::string& text);
 	/// a value without trailing zeros, 12 for 12.0
