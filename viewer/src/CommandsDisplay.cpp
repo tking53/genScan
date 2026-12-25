@@ -120,6 +120,23 @@ namespace Viewer {
 					this->ShowWindow(ii, true);
 				}
 			}
+		} else if (v == "LEG") {
+			// LEG [TL TR BL BR] : the legend of the 1D windows (top right first), LEG OFF : none
+			const std::string where = cmd.args.empty() ? std::string("TR") : cmd.Upper(0);
+			if (where == "OFF") {
+				s.legend.reset();
+				this->Out("no legend");
+			} else if (where == "TL" or where == "TR" or where == "BL" or where == "BR") {
+				s.legend = where;
+				this->Out("legend " + where + " in the 1D windows");
+			} else {
+				throw std::runtime_error("LEG takes TL, TR (the default), BL, BR or OFF");
+			}
+			for (size_t ii = 0; ii < this->Windows.size(); ++ii) {
+				if (not this->Windows[ii].is2d and not this->Windows[ii].layers.empty()) {
+					this->ShowWindow(ii, true);
+				}
+			}
 		} else if (v == "CTIT") {
 			// CTIT X Y, CTIT XY, CTIT Z : those axis titles at the middle of their axis ; CTIT OFF : at the end, as ROOT does
 			std::string axes;

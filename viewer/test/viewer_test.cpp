@@ -23,6 +23,8 @@
 #include "TColor.h"
 #include "TCutG.h"
 #include "TLatex.h"
+#include "TLegend.h"
+#include "TLegendEntry.h"
 #include "TLine.h"
 #include "TApplication.h"
 #include "TSystem.h"
@@ -637,6 +639,54 @@ namespace {
 		Check(all.find("Matrix") != std::string::npos and all.find(" x ") != std::string::npos and all.find("] [") != std::string::npos, "DDIR shows a 2D plot with both axes from its header");
 	}
 
+	/// LEG
+	void TestLegend(const std::string& dir) {
+		std::vector<std::string> out;
+		Viewer::Session s([&out](const std::string& l) { out.push_back(l); }, true);
+		auto legends = [&](TPad* pad) {
+			std::vector<TLegend*> found;
+			TIter next(pad->GetListOfPrimitives());
+			while (TObject* o = next()) {
+				if (o->IsA() == TLegend::Class()) {
+					found.push_back(static_cast<TLegend*>(o));
+				} else if (o->InheritsFrom(TPad::Class())) {
+					TIter inner(static_cast<TPad*>(o)->GetListOfPrimitives());
+					while (TObject* p = inner()) {
+						if (p->IsA() == TLegend::Class()) {
+							found.push_back(static_cast<TLegend*>(p));
+						}
+					}
+				}
+			}
+			return found;
+		};
+		auto labels = [](TLegend* leg) {
+			std::vector<std::string> texts;
+			TIter next(leg->GetListOfPrimitives());
+			while (TObject* o = next()) {
+				texts.push_back(static_cast<TLegendEntry*>(o)->GetLabel());
+			}
+			return texts;
+		};
+		Run(s, {"IN " + dir + "/scan.root ROLL", "QF " + dir + "/scan.root ROLL", "FIG 1", "OV", "D Energy Late", "LEG"}, out);
+		Viewer::Render& r = *s.GetRender();
+		auto l1 = legends(r.GetPad(0));
+		Check(l1.size() == 1 and labels(l1[0]) == std::vector<std::string>({"Energy", "Late"}), "LEG : the names of the overlaid plots");
+		Run(s, {"D Energy 2.0 Late Q Energy"}, out);
+		auto l2 = legends(r.GetPad(0));
+		Check(l2.size() == 1 and labels(l2[0]) == std::vector<std::string>({"N Energy", "Late (x2)", "Q Energy"}), "the file code when two files share a name, the factor of a scaled plot");
+		Run(s, {"ST", "D Energy Late"}, out);
+		Check(legends(r.GetPad(0)).size() == 2, "a legend in each stacked pane");
+		Run(s, {"OV", "LEG BL", "D Energy"}, out);
+		auto l3 = legends(r.GetPad(0));
+		Check(l3.size() == 1 and l3[0]->GetX1NDC() < 0.5 and l3[0]->GetY1NDC() < 0.5, "LEG BL in the bottom left");
+		Run(s, {"LEG OFF"}, out);
+		Check(legends(r.GetPad(0)).empty(), "LEG OFF");
+		const int errors = s.ErrorCount();
+		Run(s, {"LEG MIDDLE"}, out);
+		Check(s.ErrorCount() == errors + 1, "LEG takes a corner or OFF");
+	}
+
 	/// H COMMAND
 	void TestHelp() {
 		Check(Viewer::HelpFor("FIG").find("screen configuration") != std::string::npos and Viewer::HelpFor("FIG").find("[H DISP]") != std::string::npos, "H FIG gives the FIG line and its section");
@@ -1042,6 +1092,7 @@ int main() {
 	TestHelp();
 	TestFitMarkersPlain(dir);
 	TestHeaders(dir);
+	TestLegend(dir);
 	TestScanEnd(dir);
 	// GENVIEWER_TEST_KEEP keeps the files, to look at the PNGs
 	if (std::getenv("GENVIEWER_TEST_KEEP") == nullptr) {

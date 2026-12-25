@@ -4,6 +4,8 @@
 #include <stdexcept>
 
 #include "TColor.h"
+#include "TLegend.h"
+#include "TLegendEntry.h"
 #include "TGaxis.h"
 #include "TGraph.h"
 #include "TH2Poly.h"
@@ -548,6 +550,49 @@ namespace Viewer {
 			pad->Divide(1, static_cast<int>(layers.size()), 0.0, 0.0);
 		}
 		double ref = 0.0;
+		// LEG : the name of each plot (with its file code when another file has a plot of the same name, its factor when scaled)
+		std::vector<std::pair<TH1*, std::string>> entries;
+		auto entry = [&](size_t k) {
+			std::string text = layers[k]->name;
+			for (const Layer* other : layers) {
+				if (other != layers[k] and other->name == layers[k]->name and other->code != layers[k]->code) {
+					text = std::string(1, layers[k]->code) + " " + text;
+					break;
+				}
+			}
+			if (layers[k]->coef != 1.0) {
+				text += " (x" + FormatValue(layers[k]->coef, 6) + ")";
+			}
+			return text;
+		};
+		auto legend = [&](TPad* target) {
+			if (not s.legend or entries.empty()) {
+				return;
+			}
+			target->cd();
+			const std::string& corner = *s.legend;
+			const double left = target->GetLeftMargin(), right = 1.0 - target->GetRightMargin();
+			const double bottom = target->GetBottomMargin(), top = 1.0 - target->GetTopMargin();
+			const double height = std::min(0.06 * entries.size() + 0.02, top - bottom);
+			const double width = std::min(0.40, right - left);
+			const bool east = corner[1] == 'R', north = corner[0] == 'T';
+			const double x1 = east ? right - width - 0.01 : left + 0.01;
+			const double y1 = north ? top - height - 0.01 : bottom + 0.01;
+			auto* leg = new TLegend(x1, y1, x1 + width, y1 + height);
+			leg->SetBorderSize(0);
+			leg->SetFillStyle(0);
+			leg->SetTextColor(this->Ink(kBlack));
+			leg->SetTextSize(std::min(0.04, 0.9 * height / entries.size()));
+			for (const auto& [his, text] : entries) {
+				// thicker than the plot, a thin line is hard to see in a legend
+				TLegendEntry* e = leg->AddEntry(static_cast<TObject*>(nullptr), text.c_str(), "l");
+				e->SetLineColor(his->GetLineColor());
+				e->SetLineStyle(his->GetLineStyle());
+				e->SetLineWidth(3);
+			}
+			leg->SetBit(kCanDelete);
+			leg->Draw();
+		};
 		for (size_t k = 0; k < layers.size(); ++k) {
 			TPad* target = stack ? static_cast<TPad*>(pad->cd(static_cast<int>(k) + 1)) : pad;
 			target->cd();
@@ -599,6 +644,12 @@ namespace Viewer {
 			} else {
 				his->Draw("hist same");
 			}
+			entries.push_back({his, entry(k)});
+			if (stack) {
+				// a pane, a legend
+				legend(target);
+				entries.clear();
+			}
 			if (k == 0 or stack) {
 				target->Update();
 				double ymin = target->GetUymin();
@@ -625,6 +676,9 @@ namespace Viewer {
 					axis->Draw();
 				}
 			}
+		}
+		if (not stack) {
+			legend(pad);
 		}
 	}
 

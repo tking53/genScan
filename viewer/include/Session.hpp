@@ -88,6 +88,8 @@ namespace Viewer {
 		/// TOFS : the axis title offsets (ROOT's factors, 1 the usual distance), unset : the histogram's own
 		std::optional<double> xoffset, yoffset, zoffset;
 		bool stacked = false;
+		/// LEG : the legend of the 1D windows in this corner (TL TR BL BR), none when unset
+		std::optional<std::string> legend;
 		double cal[3] = {0.0, 1.0, 0.0};
 		bool hascal = false;
 		std::vector<int> colors = {1, 2, 3, 4, 5, 6, 7};

@@ -40,6 +40,7 @@ FIG  N              screen configuration 1-20 (damm's layouts, H FIG draws them)
 D    IDLST          display, IDLST is [KF] [C] ID [C] ID ... or IDA TO IDB [INC] (the IDs in the range), names and globs (Raw_*, MTAS_33[0-4]0) work, without case (mtas_3300)
 DX   IDLST          display the expand region
 LIN / LOG           y scale            ST / OV   several plots stacked or overlaid
+LEG  [TL TR BL BR]  a legend with the names of the plots in each 1D window, in that corner (TR first), LEG OFF none
 XLAB / YLAB TEXT    the x / y axis title of the active window (ZLAB the 2D colour axis, TLAB the title above),
                     ROOT's #latex works (E_{#gamma}), without TEXT the histogram's own (TLAB alone : no title) ; kept until the window shows another plot
 CTIT X Y Z / OFF    the titles of those axes at the middle of the axis, in every window (OFF : at the end, ROOT's way)
