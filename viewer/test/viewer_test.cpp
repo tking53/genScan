@@ -429,6 +429,11 @@ namespace {
 		r.HideCrosshair();
 		r.Crosshair(false);
 		Check(s.ErrorCount() == 0, "redrawing and FIG with the crosshair on");
+
+		// a fit zooms its window in on the fit range, a tenth of it on each side
+		Run(s, {"FIG 1", "DS Energy", "PK 4.5", "FW 2", "GFIT Energy,2,8"}, out);
+		const auto& fw = s.GetWindows()[0];
+		Check(fw.hasview and Near(fw.xlo, 2 - 0.6, 1e-9) and Near(fw.xhi, 8 + 0.6, 1e-9), "GFIT shows the fit range");
 	}
 
 	/// a GenScanor stand in : answers INFO with the pid of a child that ends soon, LIST and one plot, then closes

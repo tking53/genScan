@@ -359,8 +359,14 @@ namespace Viewer {
 			this->LastDS = {refs.front()};
 			this->Display({refs.front()}, false, false, true);
 		}
-		this->Windows[target].showfit = true;
-		this->Windows[target].showpeak = 0;
+		// zoomed in on the fit range, with a tenth of it on each side as DF does
+		Window& shown = this->Windows[target];
+		shown.showfit = true;
+		shown.showpeak = 0;
+		shown.hasview = true;
+		const double margin = 0.1 * (r.hi - r.lo);
+		shown.xlo = r.lo - margin;
+		shown.xhi = r.hi + margin;
 		this->ShowWindow(target, true);
 	}
 
