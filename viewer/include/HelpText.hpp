@@ -2,7 +2,9 @@
 #define __GENVIEWER_HELPTEXT_HPP__
 
 #include <map>
+#include <sstream>
 #include <string>
+#include <vector>
 
 namespace Viewer {
 	/// the text of H ITEM, the list of items for H alone
@@ -23,7 +25,8 @@ DDIR KF NAMES       with class, bins and axis ranges, DSUM KF NAMES with the cou
 LON / LOF           log everything to genviewer.log (damm.log), some commands always log
 CMD  file           run the commands of file (or file.cmd)
 PRINT file.pdf      the canvas to a pdf, png, svg ... file
-END                 quit
+END / QUIT / EXIT   quit
+H / HELP [ITEM]     H alone the sections, H SECTION its commands, H COMMAND that command
 file codes : N IN, O OU file, P projections, Q R S, M memory buffers (M 1 = B1, M 2 = B2))"},
 			{"LIVE", R"(LIVE - watching a running scan
 IN host:port        connect, GenScanor listens on --port (default 9090)
@@ -93,11 +96,15 @@ S1 / S2 [spec]      gain shift            GASP XI1,XI2,XF1,XF2,NCF  the standard
 Z1 / Z2             zero                  A12 FAC  B2 = B2 + FAC B1    A21 FAC   SWAP
 M2D1 FAC            B2 = FAC B2 / B1      MX12 MX21 MN12 MN21  channel by channel max / min
 PR1 / PR2           list the channels     SUM1 / SUM2 LO,HI      COMP NCH  compare B1 and B2
-GEN ID,KO,KX,NCH    test spectrum         SET1 / ADD1 ICN,YV | LO,HI,YV | LO,HI,YA,YB    MSK1 LO,HI,MSK
+GEN ID,KO,KX,NCH    test spectrum
+SET1 / SET2 ...     set channels, ICN,YV | LO,HI,YV | LO,HI,YA,YB ; ADD1 / ADD2 the same added      MSK1 / MSK2 LO,HI,MSK
+D1 / D2 LO,HI       display B1 / B2 (the same as D M 1, D M 2)
+SIDA / USDA         taken and ignored, ROOT plots keep their own type
 channels count from 0, as in damm)"},
 			{"PROJ", R"(PROJ - gates and projections of 2D plots, into B1 (S O A suffixes as for I)
 GX   kf ID,LO,HI    gate on x, the y spectrum      GY  gate on y, the x spectrum
 GXO  kf IDA,IDB,LO,HI  for every ID       GXS GXA GXSO GXSA GY...  shift, add, output
+GYO GYS GYA GYSO GYSA   the same for gates on y
 PBY  kf ID,B[,B ...]   the x spectrum of each y bin B on its own (PBY Raw,7  PBY Raw,7,12  PBY Raw 7 TO 12 [INC]),
                     to P as ID_yB (and OU), drawn at once (ST stacks them)     PBX  the y spectrum of each x bin, to P as ID_xB
 PJ   kf ID,BID,DEGR projection of the counts in banana BID on the axis at DEGR degrees (0 x, 90 y)
@@ -129,7 +136,7 @@ FIL"I".root         the value of I in a file name
 WAIT MS             wait (at most 60000 ms)    WO  wait for RETURN)"},
 		};
 		if (item.empty()) {
-			return "GenViewer, damm for genScan. H ITEM for the commands of\n"
+			return "GenViewer, damm for genScan. H SECTION for the commands of, H COMMAND (H FIG, H ZC) for one command\n"
 			       "  FILE  sources, output, directories     LIVE  watching a scan\n"
 			       "  DISP  1D display                       2D    2D display\n"
 			       "  CURS  cursor mode keys                 BAN   bananas\n"
@@ -139,15 +146,79 @@ WAIT MS             wait (at most 60000 ms)    WO  wait for RETURN)"},
 			       "Tab completes commands, file paths (IN QF RF SF OU BAN CMD PRINT) and plot names, UP and DOWN step through the history, ctrl-r searches it.";
 		}
 		auto it = help.find(item);
-		if (it == help.end()) {
-			for (const auto& [key, text] : help) {
-				if (key.rfind(item, 0) == 0) {
-					return text;
+		if (it != help.end()) {
+			return it->second;
+		}
+		// a command : the lines that start with it (and the indented lines going on from them),
+		// then the lines that name it further along, each with its section
+		auto words = [](const std::string& text) {
+			std::vector<std::string> out;
+			std::string word;
+			for (char c : text + " ") {
+				if (std::isalnum(static_cast<unsigned char>(c)) or c == '_' or c == '-') {
+					word += c;
+				} else {
+					if (not word.empty()) {
+						out.push_back(word);
+					}
+					word.clear();
 				}
 			}
-			return "no help on " + item + ", H lists the items";
+			return out;
+		};
+		auto has = [&](const std::string& text) {
+			for (const auto& w : words(text)) {
+				if (w == item) {
+					return true;
+				}
+			}
+			return false;
+		};
+		std::string own, also;
+		// the cursor keys are keys, not commands : that section only when no command has the name
+		for (int pass = 0; pass < 2 and own.empty() and also.empty(); ++pass)
+		for (const auto& [key, text] : help) {
+			if ((key == "CURS") != (pass == 1)) {
+				continue;
+			}
+			std::istringstream lines(text);
+			std::string line;
+			bool first = true, going = false;
+			while (std::getline(lines, line)) {
+				if (first) {
+					// the section heading
+					first = false;
+					continue;
+				}
+				const bool indented = not line.empty() and (line[0] == ' ' or line[0] == '\t');
+				if (going and indented) {
+					own += line + "\n";
+					continue;
+				}
+				going = false;
+				// the command column is the first 20 characters
+				if (not indented and has(line.substr(0, 20))) {
+					own += line + "   [H " + key + "]\n";
+					going = true;
+				} else if (has(line)) {
+					also += "  " + line + "   [H " + key + "]\n";
+				}
+			}
 		}
-		return it->second;
+		if (not own.empty() or not also.empty()) {
+			std::string out = own;
+			if (not also.empty()) {
+				out += (own.empty() ? std::string("") : std::string("also in :\n")) + also;
+			}
+			out.pop_back();
+			return out;
+		}
+		for (const auto& [key, text] : help) {
+			if (key.rfind(item, 0) == 0) {
+				return text;
+			}
+		}
+		return "no help on " + item + ", H lists the sections";
 	}
 } // namespace Viewer
 

@@ -44,7 +44,7 @@ In the console:
 - GenViewer never changes or zeroes the plots of a scan.
 
 ## Commands
-`H` lists the help items, and `H FILE`, `H DISP`, `H 2D`, `H CURS`, `H BAN`, `H BUF`, `H PROJ`, `H FIT`, `H SYM`, `H LIVE` show the commands.
+`H` lists the help items, and `H FILE`, `H DISP`, `H 2D`, `H CURS`, `H BAN`, `H BUF`, `H PROJ`, `H FIT`, `H SYM`, `H LIVE` show the commands. `H COMMAND` (`H FIG`, `H ZC`, `H PBY`) shows the help of that one command with its section, and below it the other lines that name it.
 They follow damm: the same names, the same lists (`D 3 TO 9`, `D 0.5 12` normalises by 0.5), symbols, `LOOP N ... ENDL` and command files (`CMD file`).
 
 genScan names its plots, and damm numbered them:

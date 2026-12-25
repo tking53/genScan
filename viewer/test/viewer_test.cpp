@@ -18,6 +18,7 @@
 #include <spdlog/sinks/null_sink.h>
 #include <spdlog/spdlog.h>
 
+#include "HelpText.hpp"
 #include "TCanvas.h"
 #include "TColor.h"
 #include "TCutG.h"
@@ -558,6 +559,24 @@ namespace {
 		Check(GlobMatch("a[b", "a[b") and not Viewer::HasGlob("a[b") and Viewer::HasGlob("x[12]") and GlobMatch("[]x]", "]"), "an unclosed [ is a plain character, ] first is a member");
 	}
 
+	/// H COMMAND
+	void TestHelp() {
+		Check(Viewer::HelpFor("FIG").find("screen configuration") != std::string::npos and Viewer::HelpFor("FIG").find("[H DISP]") != std::string::npos, "H FIG gives the FIG line and its section");
+		const std::string zc = Viewer::HelpFor("ZC");
+		Check(zc.find("ZC LO,HI") != std::string::npos and zc.find("X keeps a side automatic") != std::string::npos, "H ZC with the line that goes on from it");
+		Check(Viewer::HelpFor("D").find("(D)") == std::string::npos and Viewer::HelpFor("D").find("IDLST") != std::string::npos, "H D is the command, not the cursor keys");
+		Check(Viewer::HelpFor("DISP").rfind("DISP - 1D display", 0) == 0 and Viewer::HelpFor("NOPE").rfind("no help", 0) == 0, "sections still work, an unknown name says so");
+		std::vector<std::string> out;
+		Viewer::Session s([&out](const std::string& l) { out.push_back(l); }, true);
+		std::string missing;
+		for (const auto& name : s.CompleteLine("").options) {
+			if (Viewer::HelpFor(name).rfind("no help", 0) == 0) {
+				missing += " " + name;
+			}
+		}
+		Check(missing.empty(), "every command has help" + (missing.empty() ? std::string() : " (none for" + missing + ")"));
+	}
+
 	/// ZC on a 1D and a 2D window
 	void TestZC(const std::string& dir) {
 		std::vector<std::string> out;
@@ -941,6 +960,7 @@ int main() {
 	TestLabels(dir);
 	TestPalettes(dir);
 	TestZC(dir);
+	TestHelp();
 	TestScanEnd(dir);
 	// GENVIEWER_TEST_KEEP keeps the files, to look at the PNGs
 	if (std::getenv("GENVIEWER_TEST_KEEP") == nullptr) {
