@@ -73,12 +73,42 @@ namespace Viewer {
 			Window& w = this->Windows[this->ActiveWindow];
 			std::optional<std::string>& label = v == "XLAB" ? w.xlab : v == "YLAB" ? w.ylab : v == "ZLAB" ? w.zlab : w.tlab;
 			if (cmd.rest.empty()) {
-				label.reset();
+				// XLAB YLAB ZLAB alone : the histogram's title again ; TLAB alone : no title above the plot at all
+				if (v == "TLAB") {
+					label = std::string();
+				} else {
+					label.reset();
+				}
 			} else {
 				label = cmd.rest;
 			}
 			if (not w.layers.empty()) {
 				this->ShowWindow(this->ActiveWindow, true);
+			}
+		} else if (v == "CTIT") {
+			// CTIT X Y, CTIT XY, CTIT Z : those axis titles at the middle of their axis ; CTIT OFF : at the end, as ROOT does
+			std::string axes;
+			for (const auto& a : cmd.args) {
+				axes += ToUpper(a);
+			}
+			if (axes.empty()) {
+				throw std::runtime_error("CTIT X, Y, Z (or XY, XYZ ...) centres those axis titles, CTIT OFF puts them back at the end");
+			}
+			if (axes == "OFF") {
+				s.centerx = s.centery = s.centerz = false;
+			} else {
+				if (axes.find_first_not_of("XYZ") != std::string::npos) {
+					throw std::runtime_error("CTIT takes the axes X, Y and Z, or OFF");
+				}
+				s.centerx = axes.find('X') != std::string::npos;
+				s.centery = axes.find('Y') != std::string::npos;
+				s.centerz = axes.find('Z') != std::string::npos;
+			}
+			this->Out(std::string("centred axis titles :") + (s.centerx ? " x" : "") + (s.centery ? " y" : "") + (s.centerz ? " z" : "") + (s.centerx or s.centery or s.centerz ? "" : " none"));
+			for (size_t ii = 0; ii < this->Windows.size(); ++ii) {
+				if (not this->Windows[ii].layers.empty()) {
+					this->ShowWindow(ii, true);
+				}
 			}
 		} else if (v == "ST") {
 			s.stacked = true;

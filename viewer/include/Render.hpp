@@ -45,7 +45,7 @@ namespace Viewer {
 		/// dark : black background and white axes (the default), else ROOT's white background and black axes
 		void SetDark(bool dark);
 		/// the XLAB YLAB ZLAB axis titles of the window on its histogram
-		void Labels(TH1* his, const Window& w);
+		void Labels(TH1* his, const Window& w, const DisplaySettings& s);
 		/// the cursor mode crosshair follows the mouse at px, py (canvas pixels), drawn by the next FlushCrosshair ;
 		/// ROOT's own crosshair is black on macOS whatever the background, so GenViewer draws its own,
 		/// in a transparent pad over the window so that moving it does not paint the plot again

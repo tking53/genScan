@@ -590,6 +590,25 @@ namespace {
 		h = first(r.GetPad(0));
 		Check(h and std::string(h->GetYaxis()->GetTitle()) != "Counts / keV" and s.GetWindows()[1].zlab, "another plot drops the labels of its window only");
 		Check(s.ErrorCount() == 0, "no errors labelling");
+		Run(s, {"WIN 1", "D Energy", "TLAB"}, out);
+		h = first(r.GetPad(0));
+		Check(h and std::string(h->GetTitle()).empty() and s.GetWindows()[0].tlab and s.GetWindows()[0].tlab->empty(), "TLAB alone hides the title");
+		Run(s, {"LOG", "LIN"}, out);
+		h = first(r.GetPad(0));
+		Check(h and std::string(h->GetTitle()).empty(), "and it stays hidden through redraws");
+		Run(s, {"CTIT X,y"}, out);
+		h = first(r.GetPad(0));
+		m = first(r.GetPad(1));
+		Check(h and m and h->GetXaxis()->GetCenterTitle() and h->GetYaxis()->GetCenterTitle() and not m->GetZaxis()->GetCenterTitle() and m->GetXaxis()->GetCenterTitle(), "CTIT X,Y centres the x and y titles in every window");
+		Run(s, {"CTIT XYZ", "D Energy"}, out);
+		m = first(r.GetPad(1));
+		h = first(r.GetPad(0));
+		Check(m and m->GetZaxis()->GetCenterTitle() and h and h->GetXaxis()->GetCenterTitle(), "CTIT XYZ and the setting stays for new plots");
+		Run(s, {"CTIT OFF"}, out);
+		h = first(r.GetPad(0));
+		Check(h and not h->GetXaxis()->GetCenterTitle() and not h->GetYaxis()->GetCenterTitle(), "CTIT OFF");
+		Run(s, {"CTIT", "CTIT W"}, out);
+		Check(s.ErrorCount() == 2, "CTIT needs X, Y, Z or OFF");
 	}
 
 	/// storing a banana with no BAN file open asks for the prefix in the console, a batch run says so

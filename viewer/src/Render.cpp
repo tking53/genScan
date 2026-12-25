@@ -468,7 +468,11 @@ namespace Viewer {
 		return -1;
 	}
 
-	void Render::Labels(TH1* his, const Window& w) {
+	void Render::Labels(TH1* his, const Window& w, const DisplaySettings& s) {
+		// CTIT : the titles at the middle of the axes asked for
+		his->GetXaxis()->CenterTitle(s.centerx);
+		his->GetYaxis()->CenterTitle(s.centery);
+		his->GetZaxis()->CenterTitle(s.centerz);
 		if (w.xlab) {
 			his->GetXaxis()->SetTitle(w.xlab->c_str());
 		}
@@ -569,7 +573,7 @@ namespace Viewer {
 				}
 				// SetTitle reads title;x;y, the labels go on after it
 				his->SetTitle(title.c_str());
-				this->Labels(his, w);
+				this->Labels(his, w, s);
 				his->Draw("hist");
 			} else {
 				his->Draw("hist same");
@@ -816,7 +820,7 @@ namespace Viewer {
 			title += " (shown " + std::to_string(gx) + "x" + std::to_string(gy) + " bins summed)";
 		}
 		show->SetTitle((w.tlab ? *w.tlab : title).c_str());
-		this->Labels(show, w);
+		this->Labels(show, w, s);
 		if (layer.coef != 1.0) {
 			show->Scale(layer.coef);
 		}

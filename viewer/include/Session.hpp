@@ -83,6 +83,8 @@ namespace Viewer {
 	/// settings that apply to the next displays, as in damm they are global
 	struct DisplaySettings {
 		bool log = false;
+		/// CTIT : the axis titles drawn at the middle of their axis, x y z
+		bool centerx = false, centery = false, centerz = false;
 		bool stacked = false;
 		double cal[3] = {0.0, 1.0, 0.0};
 		bool hascal = false;
