@@ -13,6 +13,8 @@
 #include "GenViewerCanvas.hpp"
 #include "Session.hpp"
 
+class TLine;
+
 namespace Viewer {
 	/// the windows of a FIG configuration, x1 y1 x2 y2 in canvas NDC
 	std::vector<std::array<double, 4>> FigLayout(int fig);
@@ -42,6 +44,13 @@ namespace Viewer {
 		bool CanvasAlive() const;
 		/// dark : black background and white axes (the default), else ROOT's white background and black axes
 		void SetDark(bool dark);
+		/// the cursor mode crosshair follows the mouse at px, py (canvas pixels), drawn by the next FlushCrosshair ;
+		/// ROOT's own crosshair is black on macOS whatever the background, so GenViewer draws its own
+		void MoveCrosshair(int px, int py);
+		/// draws the crosshair where the mouse last was, at most once a pass of the event loop
+		void FlushCrosshair();
+		/// takes the crosshair off the canvas (mouse left the canvas)
+		void HideCrosshair();
 		bool IsDark() const { return this->Dark; }
 
 	private:
@@ -52,6 +61,15 @@ namespace Viewer {
 		void Theme(TPad* pad) const;
 		void Theme(TH1* his) const;
 		bool Dark;
+		/// the crosshair : on in cursor mode, its two lines (owned here), the pad they are in, where the mouse is
+		bool CrossOn;
+		std::unique_ptr<TLine> CrossX, CrossY;
+		TPad* CrossPad;
+		int CrossPx, CrossPy;
+		bool CrossDirty;
+		void RemoveCrosshair();
+		/// takes the crosshair out when it is in pad or a pad inside it, before pad is cleared
+		void LeaveCrosshair(TPad* pad);
 		/// the palette set : 0 kBird, 1 grey, 2 grey inverted, -1 none yet
 		int Palette;
 		void Draw1D(TPad* pad, size_t ii, const Window& w, const DisplaySettings& s, const FitSetup& fit);

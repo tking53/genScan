@@ -17,6 +17,7 @@
 
 #include "TCanvas.h"
 #include "TCutG.h"
+#include "TLine.h"
 #include "TH3D.h"
 #include "THn.h"
 #include "TList.h"
@@ -385,6 +386,51 @@ namespace {
 		Check(s.ErrorCount() == 0, "no errors with the other files");
 	}
 
+	/// the cursor mode crosshair : purple lines in dark mode, black in light, gone when the window is drawn again
+	void TestCrosshair(const std::string& dir) {
+		std::vector<std::string> out;
+		Viewer::Session s([&out](const std::string& l) { out.push_back(l); }, true);
+		Run(s, {"IN " + dir + "/scan.root ROLL", "FIG 2", "WIN 1", "D Energy", "WIN 2", "DD Matrix"}, out);
+		Viewer::Render& r = *s.GetRender();
+		TCanvas* c = r.GetCanvas();
+		TPad* pad = nullptr;
+		auto lines = [&](TPad* p) {
+			std::vector<TLine*> found;
+			TIter next(p->GetListOfPrimitives());
+			while (TObject* o = next()) {
+				if (o->IsA() == TLine::Class()) {
+					found.push_back(static_cast<TLine*>(o));
+				}
+			}
+			return found;
+		};
+		// the middle of window 2 in canvas pixels
+		const int px = static_cast<int>(c->GetWw() * 0.75), py = static_cast<int>(c->GetWh() * 0.5);
+		r.Crosshair(true);
+		r.MoveCrosshair(px, py);
+		r.FlushCrosshair();
+		Check(r.WindowAt(px, py, pad) == 1 and pad != nullptr and lines(pad).size() == 2, "the crosshair is two lines in the window under the mouse");
+		auto l = lines(pad);
+		Check(l.size() == 2 and l[0]->GetLineColor() == kViolet + 1 and l[1]->GetLineColor() == kViolet + 1, "the crosshair is purple in dark mode");
+		r.Print(dir + "/cross.png");
+		Run(s, {"LIGHT"}, out);
+		r.MoveCrosshair(px + 5, py);
+		r.FlushCrosshair();
+		l = lines(pad);
+		Check(l.size() == 2 and l[0]->GetLineColor() == kBlack, "black in light mode, after the windows were drawn again");
+		// a stacked display clears window 1 and deletes its sub pads, the crosshair in one of them must go first
+		Run(s, {"DARK", "WIN 1", "ST", "D Energy Late"}, out);
+		const int qx = static_cast<int>(c->GetWw() * 0.25), qy = static_cast<int>(c->GetWh() * 0.3);
+		r.MoveCrosshair(qx, qy);
+		r.FlushCrosshair();
+		Run(s, {"D Energy Late", "OV", "D Energy", "FIG 4", "D Energy"}, out);
+		r.MoveCrosshair(qx, qy);
+		r.FlushCrosshair();
+		r.HideCrosshair();
+		r.Crosshair(false);
+		Check(s.ErrorCount() == 0, "redrawing and FIG with the crosshair on");
+	}
+
 	/// a GenScanor stand in : answers INFO with the pid of a child that ends soon, LIST and one plot, then closes
 	void FakeScan(int port, int pid, const std::string& prefix, std::atomic<bool>& ready) {
 		TServerSocket server(port, true);
@@ -479,8 +525,14 @@ int main() {
 	TestFit();
 	TestSession(dir);
 	TestOtherFiles(dir);
+	TestCrosshair(dir);
 	TestScanEnd(dir);
-	std::filesystem::remove_all(dir);
+	// GENVIEWER_TEST_KEEP keeps the files, to look at the PNGs
+	if (std::getenv("GENVIEWER_TEST_KEEP") == nullptr) {
+		std::filesystem::remove_all(dir);
+	} else {
+		std::cout << "the test files are kept in " << dir << std::endl;
+	}
 	std::cout << (failures == 0 ? "all GenViewer tests passed" : std::to_string(failures) + " GenViewer tests failed") << std::endl;
 	return failures == 0 ? 0 : 1;
 }

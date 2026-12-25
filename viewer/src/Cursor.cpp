@@ -34,9 +34,14 @@ namespace Viewer {
 	}
 
 	bool Session::CanvasEvent(int event, int px, int py) {
+		if (event == kMouseLeave) {
+			this->Draw->HideCrosshair();
+			return false;
+		}
 		if (event == kMouseMotion or event == kButton1Motion or event == kButton1Down) {
 			this->LastPx = px;
 			this->LastPy = py;
+			this->Draw->MoveCrosshair(px, py);
 			size_t win = 0;
 			bool ok = false;
 			auto [x, y] = this->CursorXY(px, py, win, ok);

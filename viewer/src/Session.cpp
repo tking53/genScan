@@ -308,6 +308,8 @@ namespace Viewer {
 
 	void Session::Poll() {
 		this->RunQueue();
+		// the crosshair follows the mouse once a pass, however many motion events came
+		this->Draw->FlushCrosshair();
 		// the live plots that came in
 		for (auto it = this->Pending.begin(); it != this->Pending.end();) {
 			if (it->result.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {

@@ -157,7 +157,12 @@ namespace Viewer {
 		Fig(1),
 		Counter(0),
 		Dark(true),
-		Palette(-1) {
+		Palette(-1),
+		CrossOn(false),
+		CrossPad(nullptr),
+		CrossPx(0),
+		CrossPy(0),
+		CrossDirty(false) {
 		gStyle->SetOptStat(0);
 		gStyle->SetOptTitle(1);
 		gStyle->SetTitleFontSize(0.045);
@@ -224,6 +229,7 @@ namespace Viewer {
 
 	Render::~Render() {
 		if (this->CanvasAlive()) {
+			this->RemoveCrosshair();
 			delete this->Canvas;
 		}
 	}
@@ -251,10 +257,13 @@ namespace Viewer {
 
 	void Render::Make() {
 		if (not this->CanvasAlive()) {
+			// the window was closed, its pads and the crosshair's pad went with it
+			this->CrossPad = nullptr;
 			this->Canvas = new GenViewerCanvas("GenViewer", "GenViewer", 1100, 800, this->Handler);
 			this->Pads.clear();
 		}
 		this->Canvas->SetFillColor(this->Dark ? kBlack : kWhite);
+		this->RemoveCrosshair();
 		for (auto* p : this->Pads) {
 			delete p;
 		}
@@ -292,6 +301,7 @@ namespace Viewer {
 		if (pad == nullptr) {
 			return;
 		}
+		this->LeaveCrosshair(pad);
 		pad->Clear();
 		this->Theme(pad);
 		pad->Modified();
@@ -313,9 +323,108 @@ namespace Viewer {
 	}
 
 	void Render::Crosshair(bool on) {
-		if (this->CanvasAlive()) {
-			this->Canvas->SetCrosshair(on ? 1 : 0);
+		this->CrossOn = on;
+		if (not on) {
+			this->HideCrosshair();
 		}
+	}
+
+	void Render::RemoveCrosshair() {
+		// the lines are owned here, a pad only lists them
+		if (this->CrossPad != nullptr) {
+			if (this->CrossX) {
+				this->CrossPad->GetListOfPrimitives()->Remove(this->CrossX.get());
+			}
+			if (this->CrossY) {
+				this->CrossPad->GetListOfPrimitives()->Remove(this->CrossY.get());
+			}
+			this->CrossPad->Modified();
+		}
+		this->CrossPad = nullptr;
+	}
+
+	void Render::LeaveCrosshair(TPad* pad) {
+		// a pad cleared deletes the pads in it (a stacked display), the crosshair may be in one of them
+		for (TVirtualPad* p = this->CrossPad; p != nullptr; p = p->GetMother()) {
+			if (p == pad) {
+				this->RemoveCrosshair();
+				return;
+			}
+			if (p == p->GetMother()) {
+				return;
+			}
+		}
+	}
+
+	void Render::HideCrosshair() {
+		this->CrossDirty = false;
+		if (this->CrossPad != nullptr and this->CanvasAlive()) {
+			this->RemoveCrosshair();
+			this->Canvas->Update();
+		}
+		this->CrossPad = nullptr;
+	}
+
+	void Render::MoveCrosshair(int px, int py) {
+		if (not this->CrossOn) {
+			return;
+		}
+		this->CrossPx = px;
+		this->CrossPy = py;
+		this->CrossDirty = true;
+	}
+
+	void Render::FlushCrosshair() {
+		if (not this->CrossDirty or not this->CrossOn or not this->CanvasAlive()) {
+			return;
+		}
+		this->CrossDirty = false;
+		TPad* pad = nullptr;
+		if (this->WindowAt(this->CrossPx, this->CrossPy, pad) < 0 or pad == nullptr) {
+			this->HideCrosshair();
+			return;
+		}
+		// the pad may have been cleared and drawn again, then the lines are no longer in it
+		TList* prims = pad->GetListOfPrimitives();
+		if (pad != this->CrossPad or not this->CrossX or prims->FindObject(this->CrossX.get()) == nullptr) {
+			this->RemoveCrosshair();
+			if (not this->CrossX) {
+				this->CrossX = std::make_unique<TLine>();
+				this->CrossY = std::make_unique<TLine>();
+				for (TLine* l : {this->CrossX.get(), this->CrossY.get()}) {
+					l->SetNDC(true);
+					l->SetLineWidth(1);
+				}
+			}
+			prims->Add(this->CrossX.get());
+			prims->Add(this->CrossY.get());
+			this->CrossPad = pad;
+		}
+		// purple in dark mode, black in light mode as ROOT's own
+		const int color = this->Dark ? kViolet + 1 : kBlack;
+		this->CrossX->SetLineColor(color);
+		this->CrossY->SetLineColor(color);
+		// across the frame of the pad, in its NDC
+		const double u = (pad->AbsPixeltoX(this->CrossPx) - pad->GetX1()) / (pad->GetX2() - pad->GetX1());
+		const double v = (pad->AbsPixeltoY(this->CrossPy) - pad->GetY1()) / (pad->GetY2() - pad->GetY1());
+		const double left = pad->GetLeftMargin(), right = 1.0 - pad->GetRightMargin();
+		const double bottom = pad->GetBottomMargin(), top = 1.0 - pad->GetTopMargin();
+		if (u < left or u > right or v < bottom or v > top) {
+			// outside the frame : no crosshair in this pad
+			this->RemoveCrosshair();
+			this->Canvas->Update();
+			return;
+		}
+		this->CrossX->SetX1(left);
+		this->CrossX->SetX2(right);
+		this->CrossX->SetY1(v);
+		this->CrossX->SetY2(v);
+		this->CrossY->SetX1(u);
+		this->CrossY->SetX2(u);
+		this->CrossY->SetY1(bottom);
+		this->CrossY->SetY2(top);
+		pad->Modified();
+		this->Canvas->Update();
 	}
 
 	int Render::WindowAt(int px, int py, TPad*& pad) {
@@ -344,6 +453,7 @@ namespace Viewer {
 			throw std::runtime_error("FIG " + std::to_string(this->Fig) + " has no window " + std::to_string(ii + 1));
 		}
 		pad->cd();
+		this->LeaveCrosshair(pad);
 		pad->Clear();
 		this->Theme(pad);
 		pad->SetLogx(0);
