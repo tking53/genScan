@@ -56,8 +56,13 @@ namespace Viewer {
 	bool HasGlob(const std::string& text);
 	/// a value without trailing zeros, 12 for 12.0
 	std::string FormatValue(double value, int precision = 6);
-	/// the stable ID of a plot : FNV-1a of its exact name, mod 100000 (5 digits), the same in every file and scan
+	/// the plot IDs have 4 digits, 0000 to 9999
+	constexpr int IdCount = 10000;
+	constexpr int IdDigits = 4;
+	/// the stable ID of a plot : FNV-1a of its exact name, mod IdCount, the same in every file and scan
 	int NameHash(const std::string& name);
+	/// an ID with its leading zeros, 0042
+	std::string FormatId(int id);
 	/// ctrl-r : the newest history entry before entry 'before' that holds text (case blind), -1 for none ;
 	/// entries equal to 'skip' are passed over, so that ctrl-r again does not show the same command twice
 	int SearchHistory(const std::vector<std::string>& history, const std::string& text, int before, const std::string& skip = std::string());

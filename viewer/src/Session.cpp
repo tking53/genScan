@@ -479,6 +479,15 @@ namespace Viewer {
 		auto src = this->GetSource('N');
 		status += src ? src->Describe() : std::string("no IN source");
 		status += " | FIG " + std::to_string(this->Fig) + " WIN " + std::to_string(this->ActiveWindow + 1);
+		// the plot of the active window with its ID
+		if (this->ActiveWindow < this->Windows.size() and not this->Windows[this->ActiveWindow].layers.empty()) {
+			const auto& layer = this->Windows[this->ActiveWindow].layers.front();
+			const int id = this->IdOf(layer.code, layer.name);
+			status += " : " + std::string(1, layer.code) + " " + (id >= 0 ? FormatId(id) + " " : std::string()) + layer.name;
+			if (this->Windows[this->ActiveWindow].layers.size() > 1) {
+				status += " +" + std::to_string(this->Windows[this->ActiveWindow].layers.size() - 1);
+			}
+		}
 		if (this->LiveSeconds > 0.0) {
 			status += " | LIVE " + FormatValue(this->LiveSeconds) + " s";
 		}

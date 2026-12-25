@@ -254,13 +254,25 @@ namespace Viewer {
 			int id = NameHash(n);
 			bool moved = false;
 			while (taken.count(id) > 0) {
-				id = (id + 1) % 100000;
+				id = (id + 1) % IdCount;
 				moved = true;
 			}
 			taken.insert(id);
 			ids.push_back({id, n, moved});
 		}
 		return ids;
+	}
+
+	int Session::IdOf(char code, const std::string& name) {
+		try {
+			for (const auto& p : this->IdsOf(code)) {
+				if (p.name == name) {
+					return p.id;
+				}
+			}
+		} catch (const std::exception&) {
+		}
+		return -1;
 	}
 
 	void Session::Directory(char code, bool detail, bool sums, bool log, const std::vector<std::string>& patterns) {
@@ -282,11 +294,9 @@ namespace Viewer {
 			joined += (joined.empty() ? "" : " ") + p;
 		}
 		size_t shown = 0;
-		// the 5 digit ID, a * when its hash was taken by another name
+		// the ID with its leading zeros, a * when its hash was taken by another name
 		auto idtext = [](const PlotId& p) {
-			std::ostringstream t;
-			t << " " << std::setw(5) << std::setfill('0') << p.id << (p.moved ? "*" : " ");
-			return t.str();
+			return " " + FormatId(p.id) + (p.moved ? "*" : " ");
 		};
 		if (code == 'O') {
 			for (const auto& p : this->IdsOf('O')) {
@@ -513,17 +523,9 @@ namespace Viewer {
 
 	std::string Session::Describe(const Ref& ref) {
 		std::string text = std::string(1, ref.code) + " ";
-		int id = -1;
-		try {
-			for (const auto& p : this->IdsOf(ref.code)) {
-				if (p.name == ref.name) {
-					id = p.id;
-				}
-			}
-		} catch (const std::exception&) {
-		}
+		const int id = this->IdOf(ref.code, ref.name);
 		if (id >= 0) {
-			text += std::to_string(id) + " ";
+			text += FormatId(id) + " ";
 		}
 		text += ref.name;
 		if (ref.coef != 1.0) {

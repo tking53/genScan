@@ -460,7 +460,7 @@ namespace {
 		Run(s, {"DIR Ener*"}, out);
 		const std::string dirtext = all();
 		std::ostringstream energyid;
-		energyid << std::setw(5) << std::setfill('0') << Viewer::NameHash("Energy") << "   Energy";
+		energyid << Viewer::FormatId(Viewer::NameHash("Energy")) << "   Energy";
 		Check(dirtext.find("1 match Ener*") != std::string::npos and dirtext.find(energyid.str()) != std::string::npos and dirtext.find("Matrix") == std::string::npos, "DIR with a glob lists only the plots that match, with their IDs");
 		out.clear();
 		Run(s, {"DSUM N Mat[r]ix"}, out);
@@ -590,7 +590,7 @@ namespace {
 
 	/// the stable IDs : the hash of the name, the next free number when it is taken
 	void TestPlotIds(const std::string& dir) {
-		Check(Viewer::NameHash("MTAS_3300") == Viewer::NameHash("MTAS_3300") and Viewer::NameHash("MTAS_3300") < 100000 and Viewer::NameHash("MTAS_3300") != Viewer::NameHash("MTAS_3310"), "the ID is a 5 digit hash of the name");
+		Check(Viewer::NameHash("MTAS_3300") == Viewer::NameHash("MTAS_3300") and Viewer::NameHash("MTAS_3300") < Viewer::IdCount and Viewer::FormatId(42) == "0042" and Viewer::NameHash("MTAS_3300") != Viewer::NameHash("MTAS_3310"), "the ID is a 4 digit hash of the name");
 		// two names with the same hash
 		std::map<int, std::string> seen;
 		std::string first, second;
@@ -631,11 +631,11 @@ namespace {
 				movedsecond = p.moved;
 			}
 		}
-		Check(idfirst == h and idsecond == (h + 1) % 100000 and movedsecond, "a shared hash : the first name keeps it, the next takes the next free number");
+		Check(idfirst == h and idsecond == (h + 1) % Viewer::IdCount and movedsecond, "a shared hash : the first name keeps it, the next takes the next free number");
 		out.clear();
 		Run(s, {"DIR"}, out);
 		std::ostringstream star;
-		star << std::setw(5) << std::setfill('0') << idsecond << "*";
+		star << Viewer::FormatId(idsecond) << "*";
 		Check(Contains(out, star.str()), "DIR marks the moved ID with a *");
 		Run(s, {"D " + std::to_string(idsecond)}, out);
 		Check(s.ErrorCount() == 0 and s.GetWindows()[0].layers.front().name == second, "D with the moved ID");
@@ -643,8 +643,10 @@ namespace {
 		const int hi = std::max(idsecond, Viewer::NameHash("Other"));
 		Run(s, {"ST", "D " + std::to_string(lo) + " TO " + std::to_string(hi)}, out);
 		Check(s.ErrorCount() == 0, "IDA TO IDB takes the IDs in the range");
-		Run(s, {"D 100000"}, out);
+		Run(s, {"D 10000"}, out);
 		Check(s.ErrorCount() == 1, "an ID no plot has is an error");
+		Run(s, {"D Other"}, out);
+		Check(s.StatusLine().find("N " + Viewer::FormatId(s.IdOf('N', "Other")) + " Other") != std::string::npos, "the status line shows the plot of the active window with its ID");
 	}
 
 	/// ctrl-r

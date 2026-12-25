@@ -378,7 +378,15 @@ namespace Viewer {
 			h ^= c;
 			h *= 16777619u;
 		}
-		return static_cast<int>(h % 100000u);
+		return static_cast<int>(h % static_cast<std::uint32_t>(IdCount));
+	}
+
+	std::string FormatId(int id) {
+		std::string text = std::to_string(id);
+		if (static_cast<int>(text.size()) < IdDigits) {
+			text.insert(0, static_cast<size_t>(IdDigits) - text.size(), '0');
+		}
+		return text;
 	}
 
 	int SearchHistory(const std::vector<std::string>& history, const std::string& text, int before, const std::string& skip) {

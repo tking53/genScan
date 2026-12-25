@@ -193,6 +193,8 @@ namespace Viewer {
 		};
 		/// the plots of file code in name order with their IDs
 		std::vector<PlotId> IdsOf(char code);
+		/// the ID of one plot, -1 when file code has no such plot
+		int IdOf(char code, const std::string& name);
 
 	private:
 		struct Ref {

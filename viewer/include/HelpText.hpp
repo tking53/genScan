@@ -18,7 +18,7 @@ BAN  prefix         banana file, the bananas are prefix_B<ID>.Cut.cxx (the forma
 CLO  F              close F = N, O, P, Q, R, S or BAN
 DFIL                the open sources
 DIR  KF NAMES       the plots of KF (default N) and their IDs, LDIR logs them ; NAMES : only these, globs work (MTAS_33[0-4]0)
-                    an ID is a 5 digit hash of the name, the same in every file and scan ; * : the hash was taken, the next free number
+                    an ID is a 4 digit hash of the name, the same in every file and scan ; * : the hash was taken, the next free number
 DDIR KF NAMES       with class, bins and axis ranges, DSUM KF NAMES with the count sums
 LON / LOF           log everything to genviewer.log (damm.log), some commands always log
 CMD  file           run the commands of file (or file.cmd)
