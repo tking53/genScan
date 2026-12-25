@@ -66,7 +66,7 @@ The canvas starts in dark mode, black background and white axes. `LIGHT` switche
 - The status line shows the cursor x, y and the counts under it.
 
 ## Bananas
-Bananas are saved as `<prefix>_B<ID>.Cut.cxx`. That is the TCutG macro format `CUTS::CutRegistry` and GenTCutManipulator read, so a gate drawn in GenViewer can go straight into a config.
+Bananas are saved as `<prefix>_B<ID>.Cut.cxx` (`BAN prefix`; storing one with no BAN file open asks for the prefix, a batch run gives an error instead). That is the TCutG macro format `CUTS::CutRegistry` and GenTCutManipulator read, so a gate drawn in GenViewer can go straight into a config.
 
 ## Fitting
 The fit is damm's FIT and GFIT, with the same peak shape:

@@ -557,6 +557,29 @@ namespace {
 		Check(GlobMatch("a[b", "a[b") and not Viewer::HasGlob("a[b") and Viewer::HasGlob("x[12]") and GlobMatch("[]x]", "]"), "an unclosed [ is a plain character, ] first is a member");
 	}
 
+	/// storing a banana with no BAN file open asks for the prefix in the console, a batch run says so
+	void TestBananaPrefixPrompt(const std::string& dir) {
+		std::vector<std::string> out;
+		Viewer::Session s([&out](const std::string& l) { out.push_back(l); }, false);
+		Run(s, {"IN " + dir + "/scan.root ROLL", "DD Matrix", "BNZ", "BNA 10,10", "BNA 60,15", "BNA 70,70", "BNS 5"}, out);
+		Check(s.ErrorCount() == 0 and s.Prompting() and s.PromptText().find("prefix") != std::string::npos and s.GetBananas().count(5) == 1, "BNS with no BAN file asks for the prefix, the banana is in memory");
+		s.Execute(dir + "/asked");
+		Check(s.ErrorCount() == 0 and not s.Prompting() and std::filesystem::exists(dir + "/asked_B05.Cut.cxx"), "the answer opens the BAN file and saves the banana");
+		Run(s, {"CLO BAN", "BNS 6"}, out);
+		s.Execute("");
+		Check(s.ErrorCount() == 0 and not s.Prompting() and s.GetBananas().count(6) == 1 and not std::filesystem::exists(dir + "/asked_B06.Cut.cxx") and Contains(out, "kept in memory only"), "an empty answer keeps it in memory");
+		// the S key : the ID question, then the prefix question
+		Run(s, {"CLO BAN"}, out);
+		s.CursorKey(0, 'S', 0, 0);
+		s.Execute("7");
+		const bool asked = s.Prompting() and s.PromptText().find("prefix") != std::string::npos;
+		s.Execute(dir + "/keyed");
+		Check(asked and s.ErrorCount() == 0 and std::filesystem::exists(dir + "/keyed_B07.Cut.cxx"), "the S key asks for the ID, then for the prefix");
+		Viewer::Session b([&out](const std::string& l) { out.push_back(l); }, true);
+		Run(b, {"IN " + dir + "/scan.root ROLL", "DD Matrix", "BNZ", "BNA 10,10", "BNA 60,15", "BNA 70,70", "BNS 5"}, out);
+		Check(b.ErrorCount() == 1 and not b.Prompting(), "a batch run gives the error instead");
+	}
+
 	/// PBY / PBX : the x spectrum of single y bins, the y spectrum of single x bins
 	void TestSingleBins(const std::string& dir) {
 		std::vector<std::string> out;
@@ -795,6 +818,7 @@ int main() {
 	TestCaseBlind(dir);
 	TestPlotIds(dir);
 	TestSingleBins(dir);
+	TestBananaPrefixPrompt(dir);
 	TestScanEnd(dir);
 	// GENVIEWER_TEST_KEEP keeps the files, to look at the PNGs
 	if (std::getenv("GENVIEWER_TEST_KEEP") == nullptr) {

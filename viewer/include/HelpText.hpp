@@ -70,6 +70,7 @@ fit (DS): P / UP    add / delete a peak      M move the nearest peak      O / UO
          B / UB     add / delete a background point          [ ]  fit region      S A sums of the fit region)"},
 			{"BAN", R"(BAN - bananas (2D gates), saved as prefix_B<ID>.Cut.cxx for CutRegistry and GenTCutManipulator
 BAN prefix          the banana file         ZBL  clear the bananas in memory        LBL  list them
+                    (storing a banana with no BAN file asks for the prefix, an empty answer keeps it in memory)
 the cursor keys of H CURS, or the same as commands on the active window :
 BNZ                 zero the active list    BNA X,Y  add    BNI X,Y insert    BND X,Y delete    BNM X,Y move
 BNL                 list the active list    BNS ID   store it    BNR  store it again with its ID

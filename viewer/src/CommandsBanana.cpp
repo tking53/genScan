@@ -44,7 +44,23 @@ namespace Viewer {
 
 	void Session::SaveBanana(const Banana& b) {
 		if (this->BananaPrefix.empty()) {
-			throw std::runtime_error("open a BAN file first, BAN prefix (the bananas go to prefix_B<ID>.Cut.cxx)");
+			// a batch run would answer with the next line of its command file : there it stays an error ;
+			// in the console a command file waits while the question is open, the answer is typed
+			if (this->Batch) {
+				throw std::runtime_error("open a BAN file first, BAN prefix (the bananas go to prefix_B<ID>.Cut.cxx)");
+			}
+			// typed or a cursor key : ask for the prefix, the banana is in memory meanwhile
+			this->Prompt("no BAN file is open : prefix for the banana files (prefix_B<ID>.Cut.cxx), empty keeps banana " + std::to_string(b.id) + " in memory :", [this, b](const std::string& text) {
+				const auto first = text.find_first_not_of(" \t");
+				if (first == std::string::npos) {
+					this->Out("banana " + std::to_string(b.id) + " is kept in memory only, BAN prefix and then R (or BNR) saves it");
+					return;
+				}
+				const auto last = text.find_last_not_of(" \t\r\n");
+				this->OpenBananaFile(this->Syms.Substitute(text.substr(first, last - first + 1)));
+				this->SaveBanana(b);
+			});
+			return;
 		}
 		const std::string path = this->BananaPath(b.id);
 		std::ofstream out(path);
