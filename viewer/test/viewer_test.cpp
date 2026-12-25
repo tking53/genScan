@@ -434,7 +434,8 @@ namespace {
 		Run(s, {"FIG 1", "DS Energy", "PK 4.5", "FW 2", "GFIT Energy,2,8"}, out);
 		const auto& fw = s.GetWindows()[0];
 		Check(fw.hasview and Near(fw.xlo, 2 - 0.6, 1e-9) and Near(fw.xhi, 8 + 0.6, 1e-9), "GFIT shows the fit range");
-		Run(s, {"PKBASE LOW", "FSTAT", "PKBASE ZERO"}, out);
+		Check(s.GetFit().peaklow, "PKBASE LOW is the default");
+		Run(s, {"PKBASE ZERO", "PKBASE LOW", "FSTAT", "PKBASE ZERO"}, out);
 		Check(Contains(out, "PKBASE LOW") and Contains(out, "drawn from zero"), "PKBASE switches where the peaks drawn start");
 		Run(s, {"PKBASE"}, out);
 		Check(s.ErrorCount() == 1, "PKBASE needs ZERO or LOW");
@@ -463,6 +464,18 @@ namespace {
 		}
 		Check(expand and region, "the cursor lines are purple, up to the cursor");
 		Check(peak, "the fitted centroid is marked with a purple line");
+		Run(s, {"D Energy"}, out);
+		s.CursorKey(0, 'C', 6.5, 5.0);
+		r.WindowAt(static_cast<int>(c->GetWw() * 0.5), static_cast<int>(c->GetWh() * 0.5), fpad);
+		bool mark = false;
+		TIter mnext(fpad->GetListOfPrimitives());
+		while (TObject* o = mnext()) {
+			if (o->IsA() == TLine::Class()) {
+				auto* ln = static_cast<TLine*>(o);
+				mark = mark or (ln->GetLineColor() == kViolet + 1 and Near(ln->GetX1(), 6.5, 1e-12) and Near(ln->GetY2(), 5.0, 1e-9));
+			}
+		}
+		Check(mark, "C marks the cursor with a purple line up to it");
 	}
 
 	/// a GenScanor stand in : answers INFO with the pid of a child that ends soon, LIST and one plot, then closes

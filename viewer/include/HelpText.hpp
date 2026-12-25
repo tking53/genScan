@@ -107,7 +107,7 @@ FIT ID,ILO,IHI      fit (FIT ID X : the [ ] region)    GFIT  gaussians, linear b
 RFIT                start from the last fit           LFIT  only the linear parameters
 DF [ILO,IHI]        show the fit          DC NPK  peak NPK with its residual
 DFI / DPK / DPPB    show data+fit+bgd / +peaks / +peaks on bgd (GFIT always shows the peaks)   MON / MOF  peak markers
-PKBASE ZERO / LOW   the peaks shown on their own start at 0 / at the lowest point of the background
+PKBASE LOW / ZERO   the peaks shown on their own start at the lowest point of the background (default) / at 0
 DR                  the results           PR  the results to genviewer.log (KPPL ALL adds the channels)
 FSTAT               the fit setup         SAV SAX SAW SAL SAH I,J  last fit values to the library
 SET- SETW SETL SETH X1,X2 [values]       set width / asymmetries of the peaks in X1..X2

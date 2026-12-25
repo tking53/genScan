@@ -630,12 +630,14 @@ namespace Viewer {
 				vline(*fit.fithi, fit.fithitop, 9);
 			}
 		}
+		// C and P : a purple line from the bottom of the window up to the cursor, its x or energy on top
 		for (const auto& m : w.marks) {
 			if (not inside(m.x)) {
 				continue;
 			}
-			marker(m.x, top(m.x), 23, kRed);
-			label(m.x, top(m.x) * (s.log ? 1.4 : 1.0) + (s.log ? 0.0 : 0.03 * (ymax - ymin)), FormatValue(m.energy ? energy(m.x) : m.x, 6), kRed);
+			vline(m.x, m.y, 1);
+			const double y = std::clamp(m.y, ymin, ymax);
+			label(m.x, s.log ? y * 1.1 : y + 0.01 * (ymax - ymin), FormatValue(m.energy ? energy(m.x) : m.x, 6), purple);
 		}
 		for (double x : w.found) {
 			if (not inside(x)) {
@@ -662,7 +664,8 @@ namespace Viewer {
 					continue;
 				}
 				const int color = p.on ? purple : this->Ink(kGray);
-				const double y = top(px);
+				// after a fit the height of the fitted function at the centroid, before it the bin
+				const double y = fitted ? std::clamp(r.Total(px) * w.layers.front().coef, ymin, ymax) : top(px);
 				const double above = s.log ? std::min(y * 2.0, ymax) : std::min(y + 0.05 * (ymax - ymin), ymax);
 				auto* line = new TLine(px, ymin, px, above);
 				line->SetLineColor(color);
