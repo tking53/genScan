@@ -61,6 +61,9 @@ namespace Viewer {
 		bool hasview = false;
 		/// region markers
 		std::optional<double> explo, exphi, sumlo, sumhi;
+		/// XLAB YLAB ZLAB TLAB : the axis titles and the title of this window instead of the histogram's,
+		/// kept through redraws, dropped when the window shows another plot
+		std::optional<std::string> xlab, ylab, zlab, tlab;
 		/// the cursor y when , and . set the expand limits, their lines reach up to it
 		std::optional<double> explotop, exphitop;
 		/// the cursor y when the sum region limits were set (A key), and when the fit region limits were set

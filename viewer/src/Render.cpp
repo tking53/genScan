@@ -468,6 +468,18 @@ namespace Viewer {
 		return -1;
 	}
 
+	void Render::Labels(TH1* his, const Window& w) {
+		if (w.xlab) {
+			his->GetXaxis()->SetTitle(w.xlab->c_str());
+		}
+		if (w.ylab) {
+			his->GetYaxis()->SetTitle(w.ylab->c_str());
+		}
+		if (w.zlab) {
+			his->GetZaxis()->SetTitle(w.zlab->c_str());
+		}
+	}
+
 	void Render::DrawWindow(size_t ii, const Window& w, const DisplaySettings& s, const std::map<int, Banana>& bananas, const FitSetup& fit) {
 		TPad* pad = this->GetPad(ii);
 		if (pad == nullptr) {
@@ -551,7 +563,13 @@ namespace Viewer {
 			his->SetLineColor(this->Ink(color));
 			his->SetMarkerColor(this->Ink(color));
 			if (k == 0 or stack) {
-				his->SetTitle((stack ? std::string(1, layers[k]->code) + " " + layers[k]->name : w.title).c_str());
+				std::string title = stack ? std::string(1, layers[k]->code) + " " + layers[k]->name : w.title;
+				if (w.tlab and k == 0) {
+					title = *w.tlab;
+				}
+				// SetTitle reads title;x;y, the labels go on after it
+				his->SetTitle(title.c_str());
+				this->Labels(his, w);
 				his->Draw("hist");
 			} else {
 				his->Draw("hist same");
@@ -797,7 +815,8 @@ namespace Viewer {
 		if (gx > 1 or gy > 1) {
 			title += " (shown " + std::to_string(gx) + "x" + std::to_string(gy) + " bins summed)";
 		}
-		show->SetTitle(title.c_str());
+		show->SetTitle((w.tlab ? *w.tlab : title).c_str());
+		this->Labels(show, w);
 		if (layer.coef != 1.0) {
 			show->Scale(layer.coef);
 		}

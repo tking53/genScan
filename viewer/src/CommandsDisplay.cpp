@@ -65,6 +65,21 @@ namespace Viewer {
 			s.log = false;
 		} else if (v == "LOG") {
 			s.log = true;
+		} else if (v == "XLAB" or v == "YLAB" or v == "ZLAB" or v == "TLAB") {
+			// the rest of the line as typed (case, commas, ROOT's #latex) ; nothing : the histogram's own again
+			if (this->Windows.empty()) {
+				throw std::runtime_error("there is no window to label, display a plot first");
+			}
+			Window& w = this->Windows[this->ActiveWindow];
+			std::optional<std::string>& label = v == "XLAB" ? w.xlab : v == "YLAB" ? w.ylab : v == "ZLAB" ? w.zlab : w.tlab;
+			if (cmd.rest.empty()) {
+				label.reset();
+			} else {
+				label = cmd.rest;
+			}
+			if (not w.layers.empty()) {
+				this->ShowWindow(this->ActiveWindow, true);
+			}
 		} else if (v == "ST") {
 			s.stacked = true;
 		} else if (v == "OV") {
@@ -257,6 +272,13 @@ namespace Viewer {
 			if (not w.explo or not w.exphi) {
 				throw std::runtime_error("set the expand region first with the , and . (or arrow) cursor keys");
 			}
+		}
+		// the labels were for the plot shown before
+		if (w.layers.empty() or refs.empty() or w.layers.front().name != refs.front().name or w.layers.front().code != refs.front().code) {
+			w.xlab.reset();
+			w.ylab.reset();
+			w.zlab.reset();
+			w.tlab.reset();
 		}
 		w.layers.clear();
 		w.is2d = is2d;

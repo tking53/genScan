@@ -37,6 +37,8 @@ FIG  N              screen configuration 1-20 (damm's layouts), WIN N the window
 D    IDLST          display, IDLST is [KF] [C] ID [C] ID ... or IDA TO IDB [INC] (the IDs in the range), names and globs (Raw_*, MTAS_33[0-4]0) work, without case (mtas_3300)
 DX   IDLST          display the expand region
 LIN / LOG           y scale            ST / OV   several plots stacked or overlaid
+XLAB / YLAB TEXT    the x / y axis title of the active window (ZLAB the 2D colour axis, TLAB the title above),
+                    ROOT's #latex works (E_{#gamma}), without TEXT the histogram's own ; kept until the window shows another plot
 DL   LO,HI          x limits (DL alone resets)      DMM LO,HI   y limits (X is automatic)
 CAL  A,B,C          E = A + B x + C x^2, the energy axis is drawn on top when C = 0
 COL  I,J,K          colours 1 white(black) 2 red 3 green 4 blue 5 yellow 6 magenta 7 cyan

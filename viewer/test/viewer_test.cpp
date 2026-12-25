@@ -557,6 +557,41 @@ namespace {
 		Check(GlobMatch("a[b", "a[b") and not Viewer::HasGlob("a[b") and Viewer::HasGlob("x[12]") and GlobMatch("[]x]", "]"), "an unclosed [ is a plain character, ] first is a member");
 	}
 
+	/// XLAB YLAB ZLAB TLAB
+	void TestLabels(const std::string& dir) {
+		std::vector<std::string> out;
+		Viewer::Session s([&out](const std::string& l) { out.push_back(l); }, true);
+		Run(s, {"IN " + dir + "/scan.root ROLL", "FIG 2", "WIN 1", "D Energy", "XLAB E_{#gamma} (keV), calibrated", "YLAB Counts / keV", "TLAB My energy"}, out);
+		Viewer::Render& r = *s.GetRender();
+		auto first = [&](TPad* pad) -> TH1* {
+			TIter next(pad->GetListOfPrimitives());
+			while (TObject* o = next()) {
+				if (o->InheritsFrom(TH1::Class())) {
+					return static_cast<TH1*>(o);
+				}
+			}
+			return nullptr;
+		};
+		TH1* h = first(r.GetPad(0));
+		Check(h and std::string(h->GetXaxis()->GetTitle()) == "E_{#gamma} (keV), calibrated" and std::string(h->GetYaxis()->GetTitle()) == "Counts / keV" and std::string(h->GetTitle()) == "My energy", "XLAB YLAB TLAB label the window, case and commas kept");
+		Run(s, {"LOG", "D Energy"}, out);
+		h = first(r.GetPad(0));
+		Check(h and std::string(h->GetXaxis()->GetTitle()) == "E_{#gamma} (keV), calibrated", "the labels stay through redraws of the same plot");
+		Run(s, {"LIN", "XLAB"}, out);
+		h = first(r.GetPad(0));
+		Check(h and std::string(h->GetXaxis()->GetTitle()) != "E_{#gamma} (keV), calibrated" and std::string(h->GetYaxis()->GetTitle()) == "Counts / keV", "XLAB alone gives back the histogram's title");
+		Run(s, {"WIN 2", "DD Matrix", "ZLAB hits", "XLAB x (mm)"}, out);
+		TH1* m = first(r.GetPad(1));
+		Check(m and std::string(m->GetZaxis()->GetTitle()) == "hits" and std::string(m->GetXaxis()->GetTitle()) == "x (mm)", "ZLAB and XLAB on a 2D window");
+		Run(s, {"WIN 1", "OV", "D Energy Late"}, out);
+		h = first(r.GetPad(0));
+		Check(h and std::string(h->GetYaxis()->GetTitle()) == "Counts / keV", "an overlay on the same first plot keeps the labels");
+		Run(s, {"D Late"}, out);
+		h = first(r.GetPad(0));
+		Check(h and std::string(h->GetYaxis()->GetTitle()) != "Counts / keV" and s.GetWindows()[1].zlab, "another plot drops the labels of its window only");
+		Check(s.ErrorCount() == 0, "no errors labelling");
+	}
+
 	/// storing a banana with no BAN file open asks for the prefix in the console, a batch run says so
 	void TestBananaPrefixPrompt(const std::string& dir) {
 		std::vector<std::string> out;
@@ -819,6 +854,7 @@ int main() {
 	TestPlotIds(dir);
 	TestSingleBins(dir);
 	TestBananaPrefixPrompt(dir);
+	TestLabels(dir);
 	TestScanEnd(dir);
 	// GENVIEWER_TEST_KEEP keeps the files, to look at the PNGs
 	if (std::getenv("GENVIEWER_TEST_KEEP") == nullptr) {
