@@ -127,7 +127,8 @@ namespace Viewer {
 		using namespace ftxui;
 		auto screen = App::Fullscreen();
 		// the wheel and the trackpad scroll the output, without this the terminal sends them as UP and DOWN,
-		// which step through the history ; text is selected with Option (macOS) or Shift (Linux) held down
+		// which step through the history ; to select text hold Option (iTerm2) or Shift (Linux terminals),
+		// or turn off View > Allow Mouse Reporting in macOS Terminal, see the README
 		screen.TrackMouse(true);
 		std::string command;
 		int historypos = -1;

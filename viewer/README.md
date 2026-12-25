@@ -30,7 +30,11 @@ In the console:
 - Up and Down step through the history, and Escape or Ctrl-U clears the line.
 - The mouse wheel or trackpad, and PgUp and PgDn, scroll the output.
 - The commands typed are kept in `~/.genviewer_history` across sessions. `GENVIEWER_HISTSIZE` sets how many, as a shell's `HISTSIZE` does: unset 1000, 0 no history (an old file is left alone), negative no limit. The genScan modulefile sets it to the cmake option `GENVIEWER_HISTSIZE` (default 1000, `cmake -DGENVIEWER_HISTSIZE=5000`).
-- GenViewer takes the mouse for the wheel, so to select text hold Option (macOS Terminal, iTerm2) or Shift (most Linux terminals).
+- GenViewer takes the mouse for the wheel, so the terminal's own text selection needs a modifier:
+  - iTerm2: hold Option while double clicking or dragging, then Cmd-C.
+  - macOS Terminal: View > Allow Mouse Reporting (Cmd-R) turns the mouse back to the terminal for selecting; turn it on again for the wheel.
+  - Linux (GNOME Terminal and other VTE terminals, Konsole, xterm, kitty, Alacritty, WezTerm): hold Shift while double clicking or dragging, then Ctrl-Shift-C, or paste the selection with the middle button.
+  - Over ssh the selection is done by the terminal on your own computer.
 
 ## Live scans
 - `IN host:port` connects to the scan. The scan tells GenViewer its output file and its pid.
