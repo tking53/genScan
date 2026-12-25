@@ -26,6 +26,27 @@ namespace Viewer {
 		this->Changed = true;
 	}
 
+	namespace {
+		/// the command line with a solid white block for the cursor, FTXUI's own cursor is a blinking bar
+		ftxui::Element DrawCommand(const std::string& command, int cursor) {
+			using namespace ftxui;
+			auto block = [](const std::string& glyph) { return text(glyph) | bgcolor(Color::White) | color(Color::Black); };
+			if (command.empty()) {
+				return hbox({block(" "), text("command, H for help") | dim});
+			}
+			const size_t at = static_cast<size_t>(std::clamp(cursor, 0, static_cast<int>(command.size())));
+			if (at >= command.size()) {
+				return hbox({text(command), block(" ")});
+			}
+			// the whole character under the cursor, a UTF-8 character can be several bytes
+			size_t end = at + 1;
+			while (end < command.size() and (static_cast<unsigned char>(command[end]) & 0xC0) == 0x80) {
+				++end;
+			}
+			return hbox({text(command.substr(0, at)), block(command.substr(at, end - at)), text(command.substr(end))});
+		}
+	} // namespace
+
 	int Console::Run(Session& session) {
 		using namespace ftxui;
 		auto screen = App::Fullscreen();
@@ -154,7 +175,7 @@ namespace Viewer {
 				vbox(std::move(lines)) | flex,
 				separator(),
 				text(session.StatusLine() + (scroll > 0 ? "  [scrolled " + std::to_string(scroll) + ", PgDn]" : std::string())) | color(Color::White) | bgcolor(Color::GrayDark),
-				hbox({text(prompt) | bold, root->Render() | flex}),
+				hbox({text(prompt) | bold, DrawCommand(command, cursor) | flex}),
 			}) | color(Color::White) | bgcolor(Color::Black);
 		});
 		Loop loop(&screen, renderer);
