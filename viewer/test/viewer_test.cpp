@@ -445,10 +445,30 @@ namespace {
 		const auto& fw = s.GetWindows()[0];
 		Check(fw.hasview and Near(fw.xlo, 2 - 0.6, 1e-9) and Near(fw.xhi, 8 + 0.6, 1e-9), "GFIT shows the fit range");
 		Check(s.GetFit().peaklow, "PKBASE LOW is the default");
+		out.clear();
+		// the output comes a line at a time
+		auto all = [&]() {
+			std::string text;
+			for (const auto& l : out) {
+				text += l + "\n";
+			}
+			return text;
+		};
+		Run(s, {"DIR Ener*"}, out);
+		const std::string dirtext = all();
+		Check(dirtext.find("1 match Ener*") != std::string::npos and dirtext.find("1  Energy") != std::string::npos and dirtext.find("Matrix") == std::string::npos, "DIR with a glob lists only the plots that match, with their numbers");
+		out.clear();
+		Run(s, {"DSUM N Mat[r]ix"}, out);
+		const std::string sumtext = all();
+		Check(sumtext.find("Matrix") != std::string::npos and sumtext.find("sum") != std::string::npos and sumtext.find("  Energy") == std::string::npos, "DSUM with a file code and a glob");
+		const int errors = s.ErrorCount();
+		Run(s, {"DIR Nothing[0-9]"}, out);
+		Check(s.ErrorCount() == errors + 1, "DIR says when nothing matches");
 		Run(s, {"PKBASE ZERO", "PKBASE LOW", "FSTAT", "PKBASE ZERO"}, out);
 		Check(Contains(out, "PKBASE LOW") and Contains(out, "drawn from zero"), "PKBASE switches where the peaks drawn start");
+		const int before = s.ErrorCount();
 		Run(s, {"PKBASE"}, out);
-		Check(s.ErrorCount() == 1, "PKBASE needs ZERO or LOW");
+		Check(s.ErrorCount() == before + 1, "PKBASE needs ZERO or LOW");
 
 		// the lines the cursor places reach from the bottom of the window to the cursor, the fitted centroids a little above their bin
 		s.CursorKey(0, ',', 1.5, 3.0);

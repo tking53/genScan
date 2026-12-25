@@ -104,10 +104,14 @@ namespace Viewer {
 				this->Out(text);
 				return true;
 			}
-			if (kf.size() == 1) {
+			// DIR [KF] [PATTERN ...] : a one letter file code first, then names or globs (MTAS_33[0-4]0, Raw_*)
+			size_t first = 0;
+			if (kf.size() == 1 and std::string("NOPQRSM").find(kf[0]) != std::string::npos) {
 				code = kf[0];
+				first = 1;
 			}
-			this->Directory(code, v == "DDIR", v == "DSUM", v == "LDIR");
+			std::vector<std::string> patterns(cmd.args.begin() + static_cast<long>(std::min(first, cmd.args.size())), cmd.args.end());
+			this->Directory(code, v == "DDIR", v == "DSUM", v == "LDIR", patterns);
 		} else if (v == "LIVE") {
 			std::string arg = cmd.Upper(0);
 			if (arg == "OFF" or arg == "0") {
@@ -235,12 +239,32 @@ namespace Viewer {
 		return names;
 	}
 
-	void Session::Directory(char code, bool detail, bool sums, bool log) {
+	void Session::Directory(char code, bool detail, bool sums, bool log, const std::vector<std::string>& patterns) {
 		std::ostringstream out;
+		// the plots listed : all, or those matching one of the patterns ; their ID numbers stay those of the whole list
+		auto wanted = [&](const std::string& name) {
+			if (patterns.empty()) {
+				return true;
+			}
+			for (const auto& p : patterns) {
+				if (HasGlob(p) ? GlobMatch(p, name) : p == name) {
+					return true;
+				}
+			}
+			return false;
+		};
+		std::string joined;
+		for (const auto& p : patterns) {
+			joined += (joined.empty() ? "" : " ") + p;
+		}
+		size_t shown = 0;
 		if (code == 'O') {
 			auto names = this->NamesOf('O');
 			for (size_t ii = 0; ii < names.size(); ++ii) {
-				out << std::setw(6) << ii + 1 << "  " << names[ii] << "\n";
+				if (wanted(names[ii])) {
+					out << std::setw(6) << ii + 1 << "  " << names[ii] << "\n";
+					++shown;
+				}
 			}
 		} else {
 			auto src = this->GetSource(code);
@@ -248,9 +272,21 @@ namespace Viewer {
 				throw std::runtime_error(std::string("file ") + code + " is not open");
 			}
 			const auto& plots = src->List();
-			out << std::string(1, code) << " : " << src->Describe() << ", " << plots.size() << " plots\n";
+			out << std::string(1, code) << " : " << src->Describe() << ", " << plots.size() << " plots";
+			size_t matching = 0;
+			for (const auto& p : plots) {
+				matching += wanted(p.name) ? 1 : 0;
+			}
+			if (not patterns.empty()) {
+				out << ", " << matching << " match " << joined;
+			}
+			out << "\n";
 			for (size_t ii = 0; ii < plots.size(); ++ii) {
 				const auto& p = plots[ii];
+				if (not wanted(p.name)) {
+					continue;
+				}
+				++shown;
 				out << std::setw(6) << ii + 1 << "  " << std::left << std::setw(36) << p.name << std::right;
 				if (detail or sums) {
 					auto his = src->Get(p.name);
@@ -283,6 +319,9 @@ namespace Viewer {
 				}
 				out << "\n";
 			}
+		}
+		if (not patterns.empty() and shown == 0) {
+			throw std::runtime_error("no plot in " + std::string(1, code) + " matches " + joined);
 		}
 		if (log) {
 			this->ToLog(out.str());

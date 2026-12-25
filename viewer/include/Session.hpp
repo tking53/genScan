@@ -207,7 +207,7 @@ namespace Viewer {
 		/// what is file.root or host:port, rollover also reads file_1.root, file_2.root ... (IN file.root ROLL)
 		void Open(char code, const std::string& what, bool rollover);
 		void OpenOutput(const std::string& path);
-		void Directory(char code, bool detail, bool sums, bool log);
+		void Directory(char code, bool detail, bool sums, bool log, const std::vector<std::string>& patterns);
 		std::vector<Ref> ResolveIDs(const CommandLine& cmd, size_t start, char code = 'N', bool allowcoef = true);
 		std::unique_ptr<TH1> Fetch(char code, const std::string& name);
 		std::unique_ptr<TH1> FetchRef(const Ref& ref);
