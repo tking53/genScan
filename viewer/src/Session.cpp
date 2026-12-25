@@ -365,18 +365,111 @@ namespace Viewer {
 		this->CheckScanEnd();
 	}
 
-	std::vector<std::string> Session::Complete(const std::string& prefix) {
-		std::vector<std::string> names;
-		auto src = this->GetSource('N');
-		if (not src) {
+	namespace {
+		/// every command GenViewer knows, for completion
+		const std::vector<std::string>& CommandNames() {
+			static const std::vector<std::string> names = {
+				"A12", "A21", "ADD1", "ADD2", "ALIM", "ASYM", "BACK", "BAN", "BNA", "BNB", "BND", "BNDEG", "BNF", "BNG", "BNI", "BNK",
+				"BNL", "BNM", "BNO", "BNP", "BNR", "BNS", "BNT", "BNZ", "BZOT", "C", "C1", "C2", "CAL", "CLO", "CMD", "COL", "COMP",
+				"CRUN", "D", "D1", "D2", "DC", "DD", "DDID", "DDIR", "DDX", "DEL", "DF", "DFI", "DFIL", "DIR", "DL", "DMM", "DNOR",
+				"DPK", "DPPB", "DPX", "DR", "DS", "DSUM", "DSX", "DSYM", "DX", "ECAL", "END", "ENDL", "EXIT", "FB", "FIG", "FIND",
+				"FIT", "FSTAT", "FW", "GASP", "GEN", "GFIT", "GWID", "GX", "GXA", "GXO", "GXS", "GXSA", "GXSO", "GY", "GYA", "GYO",
+				"GYS", "GYSA", "GYSO", "H", "HELP", "I", "IA", "IDST", "IN", "IO", "IS", "ISA", "ISO", "KILL", "KPPL", "LBL", "LDIR",
+				"LFIT", "LIN", "LIVE", "LOF", "LOG", "LON", "LOOP", "LSYM", "M1", "M2", "M2D1", "MN12", "MN21", "MOF", "MON", "MSK1",
+				"MSK2", "MX12", "MX21", "NBC", "NOFI", "NUID", "O1", "O2", "OU", "OV", "PJ", "PJA", "PJAL", "PJO", "PJS", "PJSA",
+				"PJSO", "PK", "PLOF", "PLON", "PR", "PR1", "PR2", "PRB", "PRINT", "PRP", "PZOT", "QF", "QUIT", "RELI", "RF", "RFIT",
+				"S1", "S2", "SAH", "SAL", "SAV", "SAW", "SAX", "SET-", "SET1", "SET2", "SETH", "SETL", "SETW", "SF", "SIDA", "SKIP",
+				"SSI", "ST", "SUM", "SUM1", "SUM2", "SUML", "SWAP", "U", "USDA", "VAHI", "VALO", "VB", "VW", "VX", "WAIT", "WIN",
+				"WLIM", "WO", "WOOD", "XC", "YC", "Z1", "Z2", "ZBL", "ZINT", "ZLEV", "ZLIN", "ZLOG", "ZMM", "ZSOF", "ZSON", "ZSYM",
+			};
 			return names;
 		}
-		for (const auto& p : src->List()) {
-			if (p.name.compare(0, prefix.size(), prefix) == 0) {
-				names.push_back(p.name);
+
+		/// the files and directories that start with word, directories end in /
+		std::vector<std::string> PathsFor(const std::string& word, size_t& files) {
+			std::vector<std::string> out;
+			files = 0;
+			std::string expanded = word;
+			if (not word.empty() and word[0] == '~' and (word.size() == 1 or word[1] == '/')) {
+				const char* home = std::getenv("HOME");
+				expanded = std::string(home ? home : "") + word.substr(1);
+				if (word.size() == 1) {
+					return {"~/"};
+				}
+			}
+			const auto slash = expanded.rfind('/');
+			const std::string dir = slash == std::string::npos ? std::string(".") : (slash == 0 ? std::string("/") : expanded.substr(0, slash));
+			const std::string base = slash == std::string::npos ? expanded : expanded.substr(slash + 1);
+			const std::string keep = slash == std::string::npos ? std::string() : word.substr(0, word.rfind('/') + 1);
+			std::error_code ec;
+			for (std::filesystem::directory_iterator it(dir, std::filesystem::directory_options::skip_permission_denied, ec), end; not ec and it != end; it.increment(ec)) {
+				const std::string name = it->path().filename().string();
+				if (name.compare(0, base.size(), base) != 0 or (name[0] == '.' and (base.empty() or base[0] != '.'))) {
+					continue;
+				}
+				std::error_code dec;
+				const bool isdir = it->is_directory(dec);
+				out.push_back(keep + name + (isdir ? "/" : ""));
+				if (not isdir) {
+					++files;
+				}
+			}
+			std::sort(out.begin(), out.end());
+			return out;
+		}
+	} // namespace
+
+	Completion Session::CompleteLine(const std::string& line) {
+		Completion result;
+		const auto pos = line.find_last_of(" ,()");
+		result.head = pos == std::string::npos ? std::string() : line.substr(0, pos + 1);
+		const std::string word = pos == std::string::npos ? line : line.substr(pos + 1);
+		const CommandLine before = ParseLine(result.head);
+		if (before.verb.empty()) {
+			// the command itself, in the case it is typed in
+			const std::string upper = ToUpper(word);
+			const bool lower = std::any_of(word.begin(), word.end(), [](unsigned char c) { return std::islower(c); });
+			for (const auto& name : CommandNames()) {
+				if (name.compare(0, upper.size(), upper) == 0) {
+					std::string shown = name;
+					if (lower) {
+						std::transform(shown.begin(), shown.end(), shown.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+					}
+					result.options.push_back(shown);
+				}
+			}
+			result.complete = result.options.size() == 1;
+			return result;
+		}
+		static const std::vector<std::string> pathverbs = {"IN", "QF", "RF", "SF", "OU", "BAN", "CMD", "PRINT"};
+		if (std::find(pathverbs.begin(), pathverbs.end(), before.verb) != pathverbs.end() and before.args.empty()) {
+			size_t files = 0;
+			result.options = PathsFor(word, files);
+			result.complete = result.options.size() == 1 and files == 1;
+			return result;
+		}
+		// plot names of the last file code in the line
+		char code = 'N';
+		for (const auto& a : before.args) {
+			if (a.size() == 1 and std::string("NQRSOPM").find(static_cast<char>(std::toupper(static_cast<unsigned char>(a[0])))) != std::string::npos) {
+				code = static_cast<char>(std::toupper(static_cast<unsigned char>(a[0])));
 			}
 		}
-		return names;
+		const auto names = this->NamesOf(code);
+		for (const auto& n : names) {
+			if (n.compare(0, word.size(), word) == 0) {
+				result.options.push_back(n);
+			}
+		}
+		if (result.options.empty()) {
+			const std::string upper = ToUpper(word);
+			for (const auto& n : names) {
+				if (ToUpper(n.substr(0, word.size())) == upper) {
+					result.options.push_back(n);
+				}
+			}
+		}
+		return result;
 	}
 
 	std::string Session::StatusLine() {

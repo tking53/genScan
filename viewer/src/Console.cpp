@@ -85,13 +85,11 @@ namespace Viewer {
 				return true;
 			}
 			if (event == Event::Tab) {
-				// complete the last word with the plot names of the IN source
-				auto pos = command.find_last_of(" ,()");
-				std::string head = pos == std::string::npos ? std::string() : command.substr(0, pos + 1);
-				std::string word = pos == std::string::npos ? command : command.substr(pos + 1);
-				auto names = session.Complete(word);
+				// the command names, file paths or plot names that start with the last word
+				const Completion done = session.CompleteLine(command);
+				const auto& names = done.options;
 				if (names.size() == 1) {
-					set(head + names.front());
+					set(done.head + names.front() + (done.complete ? " " : ""));
 				} else if (names.size() > 1) {
 					std::string common = names.front();
 					for (const auto& n : names) {
@@ -101,10 +99,21 @@ namespace Viewer {
 						}
 						common.resize(k);
 					}
-					set(head + common);
+					// a case blind match of plot names can have a shorter common start than the word typed
+					if (common.size() >= command.size() - done.head.size()) {
+						set(done.head + common);
+					}
 					std::string list;
 					for (size_t ii = 0; ii < names.size() and ii < 40; ++ii) {
-						list += names[ii] + "  ";
+						std::string shown = names[ii];
+						// paths are listed by their last part, as a shell does
+						if (shown.size() > 1) {
+							const auto slash = shown.rfind('/', shown.size() - 2);
+							if (slash != std::string::npos) {
+								shown = shown.substr(slash + 1);
+							}
+						}
+						list += shown + "  ";
 					}
 					if (names.size() > 40) {
 						list += "... (" + std::to_string(names.size()) + ")";

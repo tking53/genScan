@@ -219,6 +219,23 @@ namespace {
 			Check(f and f->Get<TH1>("gate") != nullptr, "O1 writes to the OU file");
 		}
 
+		// tab completion of commands, paths and plot names
+		auto has = [](const Viewer::Completion& c, const std::string& option) { return std::find(c.options.begin(), c.options.end(), option) != c.options.end(); };
+		auto c1 = s.CompleteLine("DS");
+		Check(c1.head.empty() and has(c1, "DS") and has(c1, "DSUM") and has(c1, "DSX") and has(c1, "DSYM") and not has(c1, "D"), "Tab completes command names");
+		auto c2 = s.CompleteLine("gfi");
+		Check(c2.options.size() == 1 and c2.options[0] == "gfit" and c2.complete, "commands keep the case they are typed in");
+		auto c3 = s.CompleteLine("IN " + dir + "/sca");
+		Check(c3.head == "IN " and has(c3, dir + "/scan.root") and has(c3, dir + "/scan_1.root") and c3.options.size() == 2, "Tab completes file paths after IN");
+		auto c4 = s.CompleteLine("OU " + dir.substr(0, dir.rfind('/') + 1) + std::filesystem::path(dir).filename().string());
+		Check(c4.options.size() == 1 and c4.options[0] == dir + "/" and not c4.complete, "a directory completes with a / and the word goes on");
+		auto c5 = s.CompleteLine("SUM Ene");
+		Check(c5.head == "SUM " and c5.options.size() == 1 and c5.options[0] == "Energy", "Tab completes plot names of N");
+		auto c6 = s.CompleteLine("d o,ga");
+		Check(c6.head == "d o," and c6.options.size() == 1 and c6.options[0] == "gate", "a file code in the line picks the plots");
+		auto c7 = s.CompleteLine("D mat");
+		Check(c7.options.size() == 1 and c7.options[0] == "Matrix", "plot names match without case when nothing matches with it");
+
 		// bananas against a TCutG::IsInside loop, and read back by CutRegistry
 		Run(s, {"WIN 2", "BAN " + dir + "/gates", "BNZ", "BNA 10,10", "BNA 60,15", "BNA 70,70", "BNA 20,50", "BNS 3", "BNT 3", "PJ Matrix,3,0", "SUM1 0,99"}, out);
 		TCutG cut("c", 5);

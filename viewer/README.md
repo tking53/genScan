@@ -16,6 +16,10 @@ GenViewer -i run.root -b -e "DD Cal" -e "PRINT cal.png"
 
 Like damm with X11, interactive use needs a display (X forwarding over ssh on Linux).
 
+In the console:
+- Tab completes the command name, a file path after `IN QF RF SF OU BAN CMD PRINT`, or a plot name of the file code given in the line (N without one).
+- Up and Down step through the history, and Escape or Ctrl-U clears the line. PgUp and PgDn scroll the output.
+
 ## Live scans
 - `IN host:port` connects to the scan. The scan tells GenViewer its output file and its pid.
 - `LIVE 2` reads the plots on screen again every 2 s, and `U` reads them once.

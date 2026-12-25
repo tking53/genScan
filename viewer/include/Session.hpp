@@ -134,6 +134,13 @@ namespace Viewer {
 	};
 
 	/// everything GenViewer knows, the commands and the cursor keys
+	/// what Tab gives : the line up to the word, the words it could be, and whether one match ends the word
+	struct Completion {
+		std::string head;
+		std::vector<std::string> options;
+		bool complete = false;
+	};
+
 	class Session {
 	public:
 		using Output = std::function<void(const std::string&)>;
@@ -156,7 +163,9 @@ namespace Viewer {
 		bool Prompting() const { return static_cast<bool>(this->PromptAction); }
 		const std::string& PromptText() const { return this->PromptLabel; }
 		/// plot names that start with prefix in the IN source, for tab completion
-		std::vector<std::string> Complete(const std::string& prefix);
+		/// tab completion of the last word of a command line : the command names for the first word, file paths
+		/// after IN QF RF SF OU BAN CMD PRINT, else the plot names of the file code in the line (N without one)
+		Completion CompleteLine(const std::string& line);
 		std::string StatusLine();
 		const CursorInfo& GetCursor() const { return this->Cursor; }
 		bool CursorMode() const { return this->CursorOn; }
