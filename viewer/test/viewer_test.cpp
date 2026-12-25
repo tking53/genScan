@@ -559,6 +559,30 @@ namespace {
 		Check(GlobMatch("a[b", "a[b") and not Viewer::HasGlob("a[b") and Viewer::HasGlob("x[12]") and GlobMatch("[]x]", "]"), "an unclosed [ is a plain character, ] first is a member");
 	}
 
+	/// a fit on a plain D window marks its centroids too, and only the peaks it fitted
+	void TestFitMarkersPlain(const std::string& dir) {
+		std::vector<std::string> out;
+		Viewer::Session s([&out](const std::string& l) { out.push_back(l); }, true);
+		Run(s, {"IN " + dir + "/scan.root ROLL", "FIG 1", "D Energy", "PK 4.5", "PK 9.5", "FW 2", "GFIT Energy,2,8"}, out);
+		const auto& last = s.GetFit().last;
+		Check(last.valid and last.peaks.size() == 1, "one peak in the fit range of the plain window");
+		const double centroid = last.peaks.empty() ? -1.0 : last.peaks.front().x;
+		bool peak = false, other = false;
+		TIter next(s.GetRender()->GetPad(0)->GetListOfPrimitives());
+		while (TObject* o = next()) {
+			if (o->IsA() != TLine::Class()) {
+				continue;
+			}
+			auto* ln = static_cast<TLine*>(o);
+			if (ln->GetLineColor() == kViolet + 1 and ln->GetX1() == ln->GetX2()) {
+				peak = peak or Near(ln->GetX1(), centroid, 1e-12);
+				other = other or Near(ln->GetX1(), 9.5, 1e-12);
+			}
+		}
+		Check(peak, "GFIT on a D window marks the fitted centroid with a purple line");
+		Check(not other, "the peaks outside the fit are not marked in a plain window");
+	}
+
 	/// H COMMAND
 	void TestHelp() {
 		Check(Viewer::HelpFor("FIG").find("screen configuration") != std::string::npos and Viewer::HelpFor("FIG").find("[H DISP]") != std::string::npos, "H FIG gives the FIG line and its section");
@@ -962,6 +986,7 @@ int main() {
 	TestPalettes(dir);
 	TestZC(dir);
 	TestHelp();
+	TestFitMarkersPlain(dir);
 	TestScanEnd(dir);
 	// GENVIEWER_TEST_KEEP keeps the files, to look at the PNGs
 	if (std::getenv("GENVIEWER_TEST_KEEP") == nullptr) {

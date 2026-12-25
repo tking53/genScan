@@ -708,11 +708,11 @@ namespace Viewer {
 			marker(x, top(x), 23, kBlue);
 			label(x, top(x) * (s.log ? 1.4 : 1.0) + (s.log ? 0.0 : 0.03 * (ymax - ymin)), FormatValue(std::round(energy(x))), kBlue);
 		}
-		if (w.fitdisplay and fit.markers) {
-			// after a fit of this plot the fitted centroids, before it where the peaks were placed ;
-			// purple lines from the bottom of the window to a little above the bin
-			const FitResult& r = fit.last;
-			const bool fitted = w.showfit and r.valid and r.hist == w.layers.front().name;
+		const FitResult& r = fit.last;
+		const bool fitted = w.showfit and r.valid and r.hist == w.layers.front().name;
+		if ((w.fitdisplay or fitted) and fit.markers) {
+			// after a fit of this plot the fitted centroids (in any window that shows the fit), before it
+			// where the peaks were placed (fit windows only) ; purple lines from the bottom of the window to a little above
 			for (size_t k = 0; k < fit.peaks.size(); ++k) {
 				const auto& p = fit.peaks[k];
 				double px = p.x;
@@ -720,6 +720,9 @@ namespace Viewer {
 					auto it = std::find_if(r.peaks.begin(), r.peaks.end(), [k](const FitResultPeak& rp) { return rp.lib == k; });
 					if (it != r.peaks.end()) {
 						px = it->x;
+					} else if (not w.fitdisplay) {
+						// a plain display shows only the peaks of the fit
+						continue;
 					}
 				}
 				if (not inside(px)) {
