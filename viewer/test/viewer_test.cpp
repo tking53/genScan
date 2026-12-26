@@ -2095,6 +2095,90 @@ namespace {
 		Check(s.ErrorCount() == errors + 7, "DECAY : a bad MODEL, PD without T2, a 2D plot, a bad parameter, no range, a bad LIM and an empty BKG region are errors");
 	}
 
+	void TestSnip(const std::string& dir) {
+		const std::string path = dir + "/snip.root";
+		TRandom3 rng(777);
+		auto truth = [](double x) { return 2000.0 * std::exp(-x / 800.0) + 50.0; };
+		const double pk[3][3] = {{1000.0, 5.0, 5e4}, {2000.0, 6.0, 3e4}, {3000.0, 8.0, 2e4}};
+		{
+			TFile f(path.c_str(), "RECREATE");
+			TH1D h("Sn", "Sn", 4096, 0, 4096);
+			h.GetXaxis()->SetTitle("Energy (keV)");
+			for (int bb = 1; bb <= 4096; ++bb) {
+				const double x = h.GetBinCenter(bb);
+				double mu = truth(x);
+				for (const auto& p : pk) {
+					mu += p[2] / (p[1] * std::sqrt(2.0 * M_PI)) * std::exp(-0.5 * std::pow((x - p[0]) / p[1], 2));
+				}
+				h.SetBinContent(bb, rng.Poisson(mu));
+			}
+			h.Write();
+			TH1D l("Sl", "Sl", 4096, 0, 4096);
+			for (int bb = 1; bb <= 4096; ++bb) {
+				l.SetBinContent(bb, rng.Poisson(2.0));
+			}
+			l.Write();
+			TH2D h2("Sn2d", "Sn2d", 10, 0, 10, 10, 0, 10);
+			h2.Write();
+		}
+		std::vector<std::string> out;
+		Viewer::Session s([&out](const std::string& l) { out.push_back(l); }, true);
+		Run(s, {"IN " + path, "FW 14,0,0", "SNIP Sn"}, out);
+		const TH1D* net = s.GetBuffers().Get(1);
+		const TH1D* bg = s.GetBuffers().Get(2);
+		bool sums = net != nullptr and bg != nullptr and net->GetNbinsX() == 4096 and bg->GetNbinsX() == 4096;
+		TFile f(path.c_str());
+		const TH1D* raw = static_cast<TH1D*>(f.Get("Sn"));
+		for (int bb = 1; sums and bb <= 4096; ++bb) {
+			sums = Near(net->GetBinContent(bb) + bg->GetBinContent(bb), raw->GetBinContent(bb), 1e-6);
+		}
+		Check(sums and Contains(out, "ITER 28 (2 FWHM from FW") and Contains(out, "SMOOTH 21 (3/4 ITER)"), "SNIP : B1 + B2 is the plot, ITER 2 FWHM from FW, SMOOTH 3/4 of it");
+		// the background against the truth : under each peak and between them
+		double worst = 0.0;
+		for (const double x : {1000.0, 1500.0, 2000.0, 2500.0, 3000.0, 3500.0}) {
+			const int b = bg->FindFixBin(x);
+			double m = 0.0;
+			for (int k = -3; k <= 3; ++k) {
+				m += bg->GetBinContent(b + k) / 7.0;
+			}
+			worst = std::max(worst, std::fabs(m / truth(x) - 1.0));
+		}
+		double worstarea = 0.0;
+		for (const auto& p : pk) {
+			const int b1 = net->FindFixBin(p[0] - 4 * p[1]), b2 = net->FindFixBin(p[0] + 4 * p[1]);
+			worstarea = std::max(worstarea, std::fabs(net->Integral(b1, b2) / p[2] - 1.0));
+		}
+		std::cout << "SNIP : the background within " << 100.0 * worst << " % of the truth, the net areas within " << 100.0 * worstarea << " %" << std::endl;
+		Check(worst < 0.08 and worstarea < 0.01, "SNIP : the background under and between the peaks within 8 %, the net areas within 1 %");
+		Run(s, {"SNIP Sn SMOOTH 1"}, out);
+		const TH1D* plainbg = s.GetBuffers().Get(2);
+		Check(plainbg->GetBinContent(plainbg->FindFixBin(3500)) < 0.85 * truth(3500) and Contains(out, "no SMOOTH"), "SMOOTH 1 is SNIP alone, as FIND uses it : low on noisy counts");
+		Run(s, {"SNIP Sn 1950,2050 ITER 3"}, out);
+		const TH1D* net3 = s.GetBuffers().Get(1);
+		Check(net3->Integral(net3->FindFixBin(1976), net3->FindFixBin(2024)) < 0.7 * 3e4 and Contains(out, "narrower than the FWHM"), "SNIP ITER below the FWHM eats the peaks, with a warning");
+		Run(s, {"SNIP Sn DEC"}, out);
+		Check(s.GetBuffers().Get(2) != nullptr and Contains(out, ", DEC"), "SNIP DEC");
+		// few counts : a flat 2 per bin, the mean of the background without and with SMOOTH
+		auto meanbg = [&]() {
+			const TH1D* b = s.GetBuffers().Get(2);
+			return b->Integral(200, 3896) / 3697.0;
+		};
+		Run(s, {"SNIP Sl ITER 28 SMOOTH 1"}, out);
+		const double plain = meanbg();
+		const bool warned = Contains(out, "low side of the noise");
+		Run(s, {"SNIP Sl ITER 28 SMOOTH 81"}, out);
+		const double smoothed = meanbg();
+		std::cout << "SNIP at 2 counts per bin : the mean background " << plain << " without SMOOTH, " << smoothed << " with SMOOTH 81" << std::endl;
+		Check(warned and std::fabs(smoothed - 2.0) < 0.5 * std::fabs(plain - 2.0), "with few counts SNIP is low and warns, SMOOTH brings it closer");
+		Run(s, {"SNIP Sn", "SNIP M B1 900,1100"}, out);
+		Check(Contains(out, "SNIP M B1"), "SNIP of a buffer");
+		Run(s, {"SNIP Sn", "SNIP DRAW", "PRINT " + dir + "/snip.png"}, out);
+		Check(s.GetWindows().front().layers.size() == 2 and std::filesystem::exists(dir + "/snip.png"), "SNIP DRAW : the plot and its background");
+		const int errors = s.ErrorCount();
+		Run(s, {"SNIP Sn2d", "SNIP Sn ITER 0", "SNIP NOSUCH", "SNIP Sn ITER 2000", "SNIP Sn ITER 10 WIDE"}, out);
+		Check(s.ErrorCount() == errors + 5, "SNIP : a 2D plot, ITER 0, a plot not there, ITER too wide and a bad option are errors");
+	}
+
 	void TestMfit(const std::string& dir) {
 		const std::string path = dir + "/mfit.root";
 		{
@@ -2346,6 +2430,7 @@ int main() {
 	TestDrift(dir);
 	TestMfit(dir);
 	TestDecay(dir);
+	TestSnip(dir);
 	TestSave(dir);
 	// GENVIEWER_TEST_KEEP keeps the files, to look at the PNGs
 	if (std::getenv("GENVIEWER_TEST_KEEP") == nullptr) {

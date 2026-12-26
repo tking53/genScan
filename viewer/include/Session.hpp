@@ -31,6 +31,9 @@
 class TPad;
 
 namespace Viewer {
+	/// the SNIP background (PeakLocator's SNIPBackground), the spectrum averaged over smooth bins first when smooth > 1
+	std::vector<double> SnipBackground(const std::vector<double>& y, int iter, bool decreasing, int smooth);
+
 	class Render;
 
 	/// one plot in a window, from file code + name, times the norm factor of the ID list
@@ -527,6 +530,8 @@ namespace Viewer {
 		/// DECAY (CommandsDecay.cpp)
 		void DecayCommand(const CommandLine& cmd);
 		void DecayReport();
+		/// SNIP (CommandsSnip.cpp)
+		void SnipCommand(const CommandLine& cmd);
 
 		// CALF, SAVE and VIEW, CommandsSave.cpp
 		bool SaveCommand(const CommandLine& cmd);
@@ -674,6 +679,8 @@ namespace Viewer {
 		std::optional<DecayResult> DecayLast;
 		char DecayCode;
 		std::string DecayPlot, DecayUnit;
+		/// the plot of the last SNIP, for SNIP DRAW
+		std::optional<Ref> SnipPlot;
 		int CalxDegree;
 		std::vector<GammaLine> CalxLines;
 		int CalxSlots, CalxChannels;

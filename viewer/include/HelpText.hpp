@@ -206,6 +206,10 @@ DECAY ID LO,HI [MODEL 1|2|PD|PDN]   half-lives of a time spectrum, Poisson likel
                     FIX T2 V, LIM T LO,HI, BKG FREE|FIX B|LO,HI, MINOS, UNIT s|ms|min|h, CHI2
 DECAY               the last fit again       DECAY DRAW [RES]  the fit and its parts over the plot, RES the residuals in sigma
 DECAY WRITE file.txt [REPL]
+SNIP [kf] ID [LO,HI] [ITER N] [SMOOTH M] [DEC]   the SNIP background (as FIND) into B2, the plot less it into B1 ; the counts
+                    in LO,HI ; ITER : the largest window in bins (2 FWHM from FW), SMOOTH : bins averaged first (3/4 ITER,
+                    1 is none : SNIP alone is low on noisy counts) ; DEC windows large to small
+SNIP DRAW           the plot with its SNIP background again
 SET- SETW SETL SETH X1,X2 [values]       set width / asymmetries of the peaks in X1..X2
 Intensities and background are linear, positions, widths and tails are searched with Minuit2.)"},
 			{"LABL", R"(LABL - labels, pointer lines, XY lines and axes (damm 170, 175), on the active window

@@ -621,6 +621,10 @@ namespace Viewer {
 			this->MfitCommand(cmd);
 			return true;
 		}
+		if (v == "SNIP") {
+			this->SnipCommand(cmd);
+			return true;
+		}
 		if (v == "DECAY") {
 			this->DecayCommand(cmd);
 			return true;

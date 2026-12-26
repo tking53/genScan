@@ -208,6 +208,21 @@ DECAY WRITE dt_fit.txt
 
 `BKG FIX B` fixes the background per bin; `CHI2` uses chi2 with the plot's errors. A plot whose contents are not whole numbers (a rate) is fitted with chi2 and a warning. The result gives the deviance/ndf and Pearson's chi2/ndf. Warnings: a parameter at its LIM, a free half-life at the edge of what DECAY allows (a false minimum, common with three free half-lives in PDN: FIX the daughters you know), and a range shorter than 1.5 half-lives. Beam-on/beam-off cycles are not modelled.
 
+### A SNIP background (SNIP)
+
+`SNIP ID` takes the SNIP background of a 1D plot (a buffer too) with `SNIPBackground` from `fitters/include/PeakLocator.hpp`, the one `FIND` uses. B2 gets the background and B1 the plot less it, so `D1`, `SUM1`, `O1` and the fits work on the net spectrum. `LO,HI` gives the gross, background and net counts there; the net error is that of the counts, the background is taken as exact.
+
+```
+FW 14,0,0
+SNIP Sn                      ; ITER 2 FWHM in bins (28), SMOOTH 3/4 of it (21)
+SNIP Sn 1976,2024            ; and the counts of a peak
+SNIP Sn ITER 40 SMOOTH 31    ; set both
+SNIP Sn SMOOTH 1             ; no averaging : SNIP as FIND uses it
+SNIP DRAW                    ; the plot with its background again
+```
+
+ITER, the largest clipping window, should be about 2 FWHM: smaller and the background climbs into the peaks (a warning says so). SNIP alone keeps the low side of the noise. On a test spectrum with 50 to 2000 counts per bin it came out 6 to 30 % low; averaging over about 3/4 of ITER first (the default) brought it within a few % and the peak areas within 1 %. Very wide averaging flattens narrow peaks (SMOOTH 41 with ITER 28 lost 1 % of a peak). With few counts it is still low: a flat 2 counts per bin came out 24 % low with SMOOTH 21 and 8 % with 81, and a warning is given when counts per bin times SMOOTH is under 200. The edges of the plot are less reliable, the windows shrink there.
+
 ## Not included
 - Zeroing.
 - damm's other .his file editing (HOU, HGEN, HSET, HRAN, HZOT, FADD ...): use GenHMerge or ROOT macros.
