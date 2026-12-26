@@ -57,6 +57,7 @@ namespace Viewer {
 		GainY(),
 		Snapshot(std::make_shared<SnapshotSource>()),
 		NextRate(1),
+		CalDegree(1),
 		RateSeconds(10.0),
 		RateReading(false) {
 		this->Sources['T'] = this->Snapshot;
@@ -252,7 +253,7 @@ namespace Viewer {
 	}
 
 	void Session::Dispatch(const CommandLine& cmd) {
-		if (this->MiscCommand(cmd) or this->FileCommand(cmd) or this->DisplayCommand(cmd) or this->LabelCommand(cmd) or this->HisCommand(cmd) or this->LiveCommand(cmd) or this->BufferCommand(cmd) or this->BananaCommand(cmd) or this->FitCommand(cmd)) {
+		if (this->MiscCommand(cmd) or this->FileCommand(cmd) or this->DisplayCommand(cmd) or this->LabelCommand(cmd) or this->HisCommand(cmd) or this->LiveCommand(cmd) or this->SaveCommand(cmd) or this->BufferCommand(cmd) or this->BananaCommand(cmd) or this->FitCommand(cmd)) {
 			return;
 		}
 		throw std::runtime_error("unknown command " + cmd.verb + ", H lists the help topics");
@@ -392,7 +393,7 @@ namespace Viewer {
 				"CRUN", "CTIT", "D", "D1", "D2", "DARK", "DC", "DD", "DDID", "DDIR", "DDX", "DEL", "DF", "DFI", "DFIL", "DIR", "DL", "DMM", "DNOR",
 				"DPK", "DPPB", "DPX", "DR", "DS", "DSUM", "DSX", "DSYM", "DX", "ECAL", "END", "ENDL", "EXIT", "FB", "FIG", "FIND",
 				"FIT", "FSTAT", "FW", "GASP", "GEN", "GFIT", "GWID", "GX", "GXA", "GXO", "GXS", "GXSA", "GXSO", "GY", "GYA", "GYO",
-				"GYS", "GYSA", "GYSO", "H", "HADD", "HCOP", "HDIV", "HSTA", "GSX", "GSY", "GSXOF", "GSYOF", "SHIF", "SHAD", "SNAP", "DSNAP", "RATE", "DRATE", "HELP", "I", "IA", "IDST", "IN", "IO", "IS", "ISA", "ISO", "KILL", "KPPL", "LBL", "LDIR",
+				"GYS", "GYSA", "GYSO", "H", "HADD", "HCOP", "HDIV", "HSTA", "GSX", "GSY", "GSXOF", "GSYOF", "SHIF", "SHAD", "SNAP", "DSNAP", "RATE", "DRATE", "CALF", "SAVE", "VIEW", "HELP", "I", "IA", "IDST", "IN", "IO", "IS", "ISA", "ISO", "KILL", "KPPL", "LBL", "LDIR",
 				"LFIT", "LIGHT", "LIN", "LIVE", "LOF", "LOG", "LON", "LOOP", "LSYM", "M1", "M2", "M2D1", "MN12", "MN21", "MOF", "MON", "MSK1",
 				"MSK2", "MX12", "MX21", "NBC", "NOFI", "NUID", "O1", "O2", "OU", "OV", "PBX", "PBY", "PJ", "PJA", "PJAL", "PJO", "PJS", "PJSA",
 				"PJSO", "PK", "PKBASE", "PLOF", "PLON", "PR", "PR1", "PR2", "PRB", "PRINT", "PRP", "PZOT", "QF", "QUIT", "RELI", "RF", "RFIT",
@@ -459,7 +460,7 @@ namespace Viewer {
 			result.complete = result.options.size() == 1;
 			return result;
 		}
-		static const std::vector<std::string> pathverbs = {"IN", "QF", "RF", "SF", "OU", "BAN", "CMD", "PRINT", "XYF"};
+		static const std::vector<std::string> pathverbs = {"IN", "QF", "RF", "SF", "OU", "BAN", "CMD", "PRINT", "XYF", "SAVE"};
 		if (std::find(pathverbs.begin(), pathverbs.end(), before.verb) != pathverbs.end() and before.args.empty()) {
 			size_t files = 0;
 			result.options = PathsFor(word, files);

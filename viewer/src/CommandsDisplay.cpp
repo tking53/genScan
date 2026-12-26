@@ -137,6 +137,11 @@ namespace Viewer {
 				}
 				n = static_cast<int>(value);
 			}
+			if (not w.layers.front().hist) {
+				// a live plot still being read (a CMD file right after D) : the factor waits for it
+				w.krud = n;
+				return true;
+			}
 			const int nbins = w.layers.front().hist->GetNbinsX();
 			if (n > nbins) {
 				throw std::runtime_error("KRUD " + std::to_string(n) + " : the plot has " + std::to_string(nbins) + " bins");
@@ -162,6 +167,23 @@ namespace Viewer {
 				throw std::runtime_error(v + " rebins 2D windows, KRUD N a 1D one");
 			}
 			const TH1* his = w.layers.front().hist.get();
+			if (his == nullptr) {
+				// still being read : KRUD2 N,M as typed waits for it
+				double a = 1.0, b = 1.0;
+				if (not cmd.args.empty() and this->Syms.Number(cmd.args[0], a)) {
+					b = a;
+				}
+				if (cmd.args.size() > 1) {
+					this->Syms.Number(cmd.args[1], b);
+				}
+				if (v == "KRUD2") {
+					w.krud = std::max(1, static_cast<int>(a));
+					w.krudy = std::max(1, static_cast<int>(b));
+				} else {
+					(v == "XKRUD" ? w.krud : w.krudy) = std::max(1, static_cast<int>(a));
+				}
+				return true;
+			}
 			if (his->InheritsFrom("TH2Poly")) {
 				throw std::runtime_error("a TH2Poly has no bins to group");
 			}

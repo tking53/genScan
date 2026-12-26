@@ -46,6 +46,13 @@ namespace Viewer {
 		bool energy;
 	};
 
+	/// a peak of the fits kept for CALF : where it was found and, once given, its energy
+	struct CalPeak {
+		std::string plot;
+		double x = 0.0, dx = 0.0, fwhm = 0.0;
+		std::optional<double> energy;
+	};
+
 	/// one window of the FIG layout and what is shown in it
 	/// LA7 LA8 LA9 placed in a window (7 8 9 keys, LAP) : the lines with their upper left corner at x, y (data coordinates) ;
 	/// one not locked follows LA7-9 as they change, a locked one (key 0, LAP 0) keeps its text
@@ -282,6 +289,9 @@ namespace Viewer {
 		std::map<int, Banana>& GetBananas() { return this->Bananas; }
 		std::vector<Window>& GetWindows() { return this->Windows; }
 		const std::vector<RateMonitor>& GetRates() const { return this->Rates; }
+		const std::vector<CalPeak>& GetCalPeaks() const { return this->CalPeaks; }
+		/// the last CALF fit, A B C of E = A + B x + C x^2
+		const std::optional<std::array<double, 3>>& GetCalResult() const { return this->CalResult; }
 		DisplaySettings& GetSettings() { return this->Settings; }
 		Render* GetRender() { return this->Draw.get(); }
 		std::shared_ptr<PlotSource> GetSource(char code);
@@ -358,6 +368,17 @@ namespace Viewer {
 		void UpdateRateWindows();
 		/// a live source that still runs, or a snapshot of one
 		bool Running(const std::shared_ptr<PlotSource>& src) const;
+
+		// CALF, SAVE and VIEW, CommandsSave.cpp
+		bool SaveCommand(const CommandLine& cmd);
+		/// the peaks of a fit go to the CALF list, a peak fitted again replaces its entry
+		void AddCalPeaks(const FitResult& r);
+		/// fits E = A + B x (+ C x^2) to the CALF peaks with energies and reports it, CAL and ECAL are not changed
+		void CalibrationFit();
+		/// the commands that rebuild the screen, warnings : what they can not
+		std::string SaveText(std::vector<std::string>& warnings);
+		/// the part of window ii shown, with a zoom made in the canvas
+		void ShownRange(size_t ii, double& xlo, double& xhi, double& ylo, double& yhi);
 
 		// HADD HDIV : whole 1D and 2D plots into the OU file, CommandsHis.cpp
 		bool HisCommand(const CommandLine& cmd);
@@ -454,6 +475,12 @@ namespace Viewer {
 		std::vector<int> XYLast;
 		/// GSX GSY : XI1 XI2 XF1 XF2 of the gain shifts of SHIF and SHAD, unset : none on that axis
 		std::optional<std::array<double, 4>> GainX, GainY;
+		/// the command that opened each source (IN file ROLL, QF host:port ...), for SAVE
+		std::map<char, std::string> Opened;
+		/// CALF : the fitted peaks, the degree of the calibration (1 linear, 2 quadratic) and its last result
+		std::vector<CalPeak> CalPeaks;
+		int CalDegree;
+		std::optional<std::array<double, 3>> CalResult;
 		/// SNAP : the copies behind file code T
 		std::shared_ptr<SnapshotSource> Snapshot;
 		/// RATE : the monitors, the next ID, the sampling period, the last sample and the one being read

@@ -1471,6 +1471,160 @@ namespace {
 		Check(s.ErrorCount() == errors + 1 and Contains(out, "there is no snapshot"), "CLO T drops the snapshot");
 	}
 
+	/// CALF : peaks at known channels of a known quadratic calibration give it back ; the list, the errors, USE
+	void TestCalf(const std::string& dir) {
+		const std::string path = dir + "/cal.root";
+		const double xs[4] = {400.3, 1200.7, 2500.2, 3600.9};
+		auto calib = [](double x) { return 5.0 + 0.5 * x + 2e-6 * x * x; };
+		{
+			TFile f(path.c_str(), "RECREATE");
+			TH1D h("Cal", "Cal", 4096, 0, 4096);
+			for (int ii = 1; ii <= 4096; ++ii) {
+				const double x = h.GetBinCenter(ii);
+				double y = 20.0;
+				for (double xk : xs) {
+					y += 5000.0 * std::exp(-0.5 * (x - xk) * (x - xk) / 9.0);
+				}
+				h.SetBinContent(ii, y);
+			}
+			h.Write();
+			TH2D m("Mat", "Mat", 100, 0, 100, 100, 0, 100);
+			for (int ii = 1; ii <= 100; ++ii) {
+				for (int jj = 1; jj <= 100; ++jj) {
+					m.SetBinContent(ii, jj, ii + jj);
+				}
+			}
+			m.Write();
+		}
+		std::vector<std::string> out;
+		Viewer::Session s([&out](const std::string& l) { out.push_back(l); }, true);
+		Run(s, {"IN " + path}, out);
+		for (double xk : xs) {
+			const std::string x = std::to_string(xk);
+			Run(s, {"PZOT", "PK " + x, "GFIT Cal," + std::to_string(xk - 20) + "," + std::to_string(xk + 20)}, out);
+		}
+		const auto& peaks = s.GetCalPeaks();
+		bool where = peaks.size() == 4;
+		for (size_t k = 0; where and k < 4; ++k) {
+			where = Near(peaks[k].x, xs[k], 0.05) and peaks[k].dx > 0.0 and peaks[k].plot == "Cal";
+		}
+		Check(where, "each fit adds its peak to the CALF list, in order of position");
+		Run(s, {"PZOT", "PK 400", "GFIT Cal,380,420"}, out);
+		Check(peaks.size() == 4, "a peak fitted again replaces its entry");
+		std::string energies;
+		for (double xk : xs) {
+			energies += (energies.empty() ? "" : ",") + std::to_string(calib(xk));
+		}
+		Run(s, {"CALF " + energies + " DEG 2"}, out);
+		const auto& r = s.GetCalResult();
+		Check(r and Near((*r)[0], 5.0, 0.05) and Near((*r)[1], 0.5, 1e-4) and Near((*r)[2], 2e-6, 2e-8), "CALF DEG 2 gives back the calibration of the peaks");
+		Check(Contains(out, "CAL 5") and Contains(out, "ECAL 5") and not s.GetSettings().hascal and not s.GetFit().hasecal, "CALF prints CAL and ECAL and changes neither");
+		Run(s, {"CALF USE"}, out);
+		Check(s.GetSettings().hascal and Near(s.GetSettings().cal[1], 0.5, 1e-4) and s.GetFit().hasecal and Near(s.GetFit().eca, 0.5, 1e-4), "CALF USE sets CAL and ECAL");
+		Run(s, {"CALF -," + energies.substr(energies.find(',') + 1) + " DEG 1"}, out);
+		Check(not peaks[0].energy and peaks[1].energy and r and Near((*r)[1], 0.5 + 2e-6 * (xs[1] + xs[3]), 0.01), "- skips a peak, DEG 1 a line through the others");
+		Run(s, {"CALF 1=" + std::to_string(calib(xs[0])) + " DEG 2"}, out);
+		Check(peaks[0].energy and r and Near((*r)[2], 2e-6, 2e-8), "CALF N=E gives entry N its energy");
+		int errors = s.ErrorCount();
+		Run(s, {"CALF 1,2", "CALF 900,800,700,600", "CALF DEG 3", "CALF 1=5 600", "CALF DEL 9"}, out);
+		Check(s.ErrorCount() == errors + 5, "CALF : too few energies, energies going down, DEG 3, both kinds, a missing entry are errors");
+		Run(s, {"CALF DEL 1", "CALF"}, out);
+		Check(peaks.size() == 3, "CALF DEL drops an entry");
+		Run(s, {"CALF CLR"}, out);
+		errors = s.ErrorCount();
+		Run(s, {"CALF 1,2", "CALF USE"}, out);
+		Check(peaks.empty() and s.ErrorCount() == errors + 2, "CALF CLR empties the list, CALF on an empty list and USE without a fit are errors");
+	}
+
+	/// the windows of two sessions are the same
+	bool SameScreen(Viewer::Session& a, Viewer::Session& b, std::string& why) {
+		auto& wa = a.GetWindows();
+		auto& wb = b.GetWindows();
+		if (wa.size() != wb.size()) {
+			why = "the number of windows";
+			return false;
+		}
+		for (size_t ii = 0; ii < wa.size(); ++ii) {
+			const auto& x = wa[ii];
+			const auto& y = wb[ii];
+			const std::string w = "window " + std::to_string(ii + 1) + " : ";
+			if (x.layers.size() != y.layers.size() or x.is2d != y.is2d or x.fitdisplay != y.fitdisplay) {
+				why = w + "the plots";
+				return false;
+			}
+			for (size_t k = 0; k < x.layers.size(); ++k) {
+				if (x.layers[k].name != y.layers[k].name or x.layers[k].code != y.layers[k].code or not Near(x.layers[k].coef, y.layers[k].coef, 1e-12)) {
+					why = w + "layer " + std::to_string(k);
+					return false;
+				}
+			}
+			if (x.hasview != y.hasview or not Near(x.xlo, y.xlo, 1e-9) or not Near(x.xhi, y.xhi, 1e-9) or (x.is2d and (not Near(x.ylo, y.ylo, 1e-9) or not Near(x.yhi, y.yhi, 1e-9)))) {
+				why = w + "the view";
+				return false;
+			}
+			if (x.krud != y.krud or x.krudy != y.krudy or x.xlab != y.xlab or x.ylab != y.ylab or x.tlab != y.tlab or x.leglabels != y.leglabels or x.legdx != y.legdx or x.legdy != y.legdy or x.axes != y.axes) {
+				why = w + "KRUD, labels or legend";
+				return false;
+			}
+			if (x.notes.size() != y.notes.size() or x.pointers.size() != y.pointers.size() or x.xy.size() != y.xy.size()) {
+				why = w + "notes, pointers or XY lines";
+				return false;
+			}
+			for (size_t k = 0; k < x.notes.size(); ++k) {
+				if (x.notes[k].lines != y.notes[k].lines or x.notes[k].locked != y.notes[k].locked or x.notes[k].x != y.notes[k].x or x.notes[k].color != y.notes[k].color) {
+					why = w + "note " + std::to_string(k);
+					return false;
+				}
+			}
+		}
+		return true;
+	}
+
+	/// SAVE and CMD : a busy screen comes back the same
+	void TestSave(const std::string& dir) {
+		const std::string path = dir + "/cal.root";
+		const std::string xy = dir + "/lines.xy";
+		{
+			std::ofstream f(xy);
+			f << "XYDATA 1\n0 0\n1000 3000\n";
+		}
+		std::vector<std::string> out;
+		Viewer::Session a([&out](const std::string& l) { out.push_back(l); }, true);
+		Run(a, {"IN " + path, "XYF " + xy, "SYM GAIN=3", "LOG", "COL 2,3", "LEG TL", "ZINT GREY", "PK 400", "FW 6",
+			"FIG 4", "WIN 1", "D Cal", "VIEW 300,1300", "KRUD 2", "XLAB E_{#gamma} (keV)", "LEGL 1 calibration, run 1", "LEGM 0.1,0",
+			"LA7 first", "LAC 3", "LAP 7 500,1000", "LAP 0", "LAZ7", "LA7 second", "LA7 line two", "LAP 7 600,900", "LAV 400,100,450,200", "XYC 4", "XYD 1",
+			"WIN 2", "D Cal 0.5 Cal", "TLAB",
+			"WIN 3", "DD Mat", "VIEW 10,50,20,60", "KRUD2 2,3", "AXOF",
+			"WIN 4", "DS Cal", "WIN 2", "DL 100,200"}, out);
+		const std::string cmd = dir + "/screen.cmd";
+		Run(a, {"SAVE " + cmd}, out);
+		Check(std::filesystem::exists(cmd), "SAVE writes the command file");
+		std::vector<std::string> out2;
+		Viewer::Session b([&out2](const std::string& l) { out2.push_back(l); }, true);
+		Run(b, {"CMD " + cmd}, out2);
+		std::string why;
+		Check(b.ErrorCount() == 0 and SameScreen(a, b, why), "CMD of the SAVE file builds the same windows" + (why.empty() ? std::string() : " (" + why + ")"));
+		Check(b.GetSettings().log and b.GetSettings().colors == a.GetSettings().colors and b.GetSettings().palette == a.GetSettings().palette and b.GetSettings().legend == a.GetSettings().legend and b.GetSettings().dl == a.GetSettings().dl, "and the same display settings");
+		Check(b.GetFit().peaks.size() == 1 and Near(b.GetFit().fwa, 6, 0), "and the fit setup");
+		Run(a, {"PRINT " + dir + "/save_a.png"}, out);
+		Run(b, {"PRINT " + dir + "/save_b.png"}, out2);
+		auto bytes = [](const std::string& p) {
+			std::ifstream f(p, std::ios::binary);
+			return std::string((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+		};
+		Check(not bytes(dir + "/save_a.png").empty() and bytes(dir + "/save_a.png") == bytes(dir + "/save_b.png"), "PRINT of both : the same picture");
+		int errors = a.ErrorCount();
+		Run(a, {"SAVE " + cmd}, out);
+		Check(a.ErrorCount() == errors + 1, "SAVE does not write over a file");
+		Run(a, {"SAVE " + cmd + " REPL"}, out);
+		Check(a.ErrorCount() == errors + 1, "SAVE REPL does");
+		Run(a, {"WIN 4", "I Cal", "D M 1", "SAVE " + cmd + " REPL"}, out);
+		Check(Contains(out, "not in it : window 4 shows M"), "SAVE says what it can not save");
+		errors = a.ErrorCount();
+		Run(a, {"WIN 1", "VIEW 1,2,3,4", "WIN 3", "VIEW 5", "VIEW 1,1"}, out);
+		Check(a.ErrorCount() == errors + 3, "VIEW : y on a 1D window, one number, an empty range are errors");
+	}
+
 	void TestScanEnd(const std::string& dir) {
 		const int port = 39000 + (getpid() % 1000);
 		const std::string prefix = dir + "/livescan";
@@ -1563,6 +1717,8 @@ int main() {
 	TestGainShift2D(dir);
 	TestScanEnd(dir);
 	TestSnapRate(dir);
+	TestCalf(dir);
+	TestSave(dir);
 	// GENVIEWER_TEST_KEEP keeps the files, to look at the PNGs
 	if (std::getenv("GENVIEWER_TEST_KEEP") == nullptr) {
 		std::filesystem::remove_all(dir);

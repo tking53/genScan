@@ -74,6 +74,7 @@ namespace Viewer {
 				this->OutputPath.clear();
 			} else if (what.size() == 1 and std::string("NQRS").find(what[0]) != std::string::npos) {
 				this->Sources.erase(what[0]);
+				this->Opened.erase(what[0]);
 				this->Ending.erase(std::remove_if(this->Ending.begin(), this->Ending.end(), [&](const ScanEnd& e) { return e.code == what[0]; }), this->Ending.end());
 			} else if (what == "P") {
 				this->Projections->Clear();
@@ -215,6 +216,7 @@ namespace Viewer {
 			this->Out(text);
 		}
 		this->Sources[code] = src;
+		this->Opened[code] = std::string(code == 'N' ? "IN" : code == 'Q' ? "QF" : code == 'R' ? "RF" : "SF") + " " + what + (rollover ? " ROLL" : "");
 		// the copies were of the plots of the source this code had, they say nothing of another
 		if (not this->Snapshot->Empty() and this->Snapshot->BaseCode() == code) {
 			this->Snapshot->Clear();
@@ -715,6 +717,7 @@ namespace Viewer {
 				continue;
 			}
 			this->Sources[code] = f;
+			this->Opened[code] = std::string(code == 'N' ? "IN" : code == 'Q' ? "QF" : code == 'R' ? "RF" : "SF") + " " + path;
 			this->Out(std::string(1, code) + " : the scan finished, now showing " + f->Describe());
 			// the snapshot goes on from the file : T is the end of the scan minus the copies
 			const bool snapped = not this->Snapshot->Empty() and this->Snapshot->BaseCode() == code;

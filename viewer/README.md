@@ -40,6 +40,11 @@ In the console:
   - Linux (GNOME Terminal and other VTE terminals, Konsole, xterm, kitty, Alacritty, WezTerm): hold Shift while double clicking or dragging, then Ctrl-Shift-C, or paste the selection with the middle button.
   - Over ssh the selection is done by the terminal on your own computer.
 
+### Saving the screen (SAVE, VIEW)
+`SAVE screen.cmd` writes the screen as GenViewer commands, and `CMD screen.cmd` builds it again (the next day, or for a figure made again). Without a name it writes `genviewer_HHMMSS.cmd`; it does not write over a file unless `REPL` is added. The file is plain commands to read and edit: the sources (`IN`, `QF` ... with `ROLL`, a live scan by host:port), `OU`, `BAN`, `XYF`, the symbols, every display setting, the fit setup, `LIVE` and the `RATE` monitors of a running scan, `FIG` and every window with its plots (overlays and norm factors), the part shown, `KRUD`, the axis titles, legend entries and position, labels, pointer lines and XY lines. The plots made in the session (the buffers M, the projections P, the snapshot T) can not be read again, and the expand and sum markers are set with the cursor keys: `SAVE` leaves those out and says so (O1 / O2 write the buffers to the OU file, from where they can be shown). Damm's `SAV` (fit values to the peak library) is a different command.
+
+`VIEW 300,1300` shows that part of the plot in the active window (`VIEW 0,4000,30,40` on a 2D one), and `VIEW` alone prints the part shown, also after a zoom with the mouse in the canvas. `DL` / `XC` / `YC` set the ranges of the next displays; VIEW is for the window as it is.
+
 ## Live scans
 - `IN host:port` connects to the scan. The scan tells GenViewer its output file and its pid.
 - `LIVE 2` reads the plots on screen again every 2 s, and `U` reads them once.
@@ -100,6 +105,15 @@ The fit is damm's FIT and GFIT, with the same peak shape:
 - Gaussian with lo and hi side tails, on a power series background.
 - Linear intensities, and Minuit2 for positions, widths and tails, with damm's VX VW VALO VAHI kinds.
 - RELI groups and the WOOD step under the peaks are supported.
+
+### Calibration from fitted peaks (CALF)
+Every `FIT` and `GFIT` puts its peaks in the CALF list (position, its error, FWHM and plot, lowest position first; a peak fitted again replaces its entry, a peak whose position was fixed is left out since it has no error). `CALF` alone lists them. Give the energies in the order of the list, `-` for a peak to leave out:
+```
+CALF 661.657,-,1173.228,1332.492          ; a line, E = A + B x
+CALF 661.657,-,1173.228,1332.492 DEG 2    ; quadratic, from 3 peaks
+CALF 2=1460.82                            ; or the energy of one entry, the others kept
+```
+The fit is weighted by the centroid errors (through the slope, so in keV). It prints A, B (and C) with their errors, chi2/ndf, and for every peak the energy given, the energy of the fit, how far off it is in keV and in sigma (more than 3 sigma is flagged) and its FWHM in keV. A warning says when the peaks come from different plots. **CALF does not change `CAL` or `ECAL`**: it prints the two commands to copy, and `CALF USE` sets both to the last fit. `CALF DEL 3` drops an entry, `CALF CLR` empties the list. The results also go to genviewer.log.
 
 ## Not included
 - Zeroing.

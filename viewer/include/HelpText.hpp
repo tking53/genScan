@@ -26,6 +26,10 @@ LON / LOF           log everything to genviewer.log (damm.log), some commands al
 CMD  file           run the commands of file (or file.cmd)
 PRINT file.pdf      the canvas to a pdf, png, svg ... file
 PRINT WIN [N] file  only the active window (or window N), alone at the size of the canvas
+SAVE [file] [REPL]  the screen as a command file (file.cmd, genviewer_HHMMSS.cmd without a name) : the sources, OU, BAN,
+                    XYF, symbols, display settings, fit setup, LIVE and RATE, FIG and every window with its plots, view,
+                    KRUD, labels, legend and XY lines ; CMD file builds it again ; REPL writes over a file there already ;
+                    plots made in the session (M, P, T) and the cursor markers are not in it, SAVE says so
 END / QUIT / EXIT   quit
 H / HELP [ITEM]     H alone the sections, H SECTION its commands, H COMMAND that command
 file codes : N IN, O OU file, P projections, Q R S, M memory buffers (M 1 = B1, M 2 = B2))"},
@@ -64,6 +68,8 @@ XLAB / YLAB TEXT    the x / y axis title of the active window (ZLAB the 2D colou
 CTIT X Y Z / OFF    the titles of those axes at the middle of the axis, in every window (OFF : at the end, ROOT's way)
 TOFS X 1.3 Y 1.8    the axis title offsets in every window, 1 the usual distance, more is further out (OFF : the histograms' own)
 DL   LO,HI          x limits (DL alone resets)      DMM LO,HI   y limits (X is automatic)
+VIEW XLO,XHI        the part of the plot the active window shows now (2D : VIEW XLO,XHI,YLO,YHI), VIEW alone prints it
+                    with a zoom made in the canvas
 CAL  A,B,C          E = A + B x + C x^2, the energy axis is drawn on top when C = 0
 COL  I,J,K          colours 1 white(black) 2 red 3 green 4 blue 5 yellow 6 magenta 7 cyan
 DNOR LO,HI          normalise the plots to the counts of the first between LO and HI
@@ -162,6 +168,11 @@ DFI / DPK / DPPB    show data+fit+bgd / +peaks / +peaks on bgd (GFIT always show
 PKBASE LOW / ZERO   the peaks shown on their own start at the lowest point of the background (default) / at 0
 DR                  the results           PR  the results to genviewer.log (KPPL ALL adds the channels)
 FSTAT               the fit setup         SAV SAX SAW SAL SAH I,J  last fit values to the library
+CALF                the CALF list : the peaks of every FIT and GFIT (a peak fitted again replaces its entry), lowest x first
+CALF E1,E2,...      their energies in that order (- skips a peak, CALF N=E for entry N), then E = A + B x (+ C x^2) fitted,
+                    weighted by the centroid errors : A B C, chi2/ndf, each peak off in keV and sigma, its FWHM in keV ;
+                    it prints CAL and ECAL lines and changes neither       CALF DEG 1 / 2  linear (default) / quadratic
+CALF USE            sets CAL and ECAL to the last CALF fit        CALF DEL N ...  drop entries      CALF CLR  empty it
 SET- SETW SETL SETH X1,X2 [values]       set width / asymmetries of the peaks in X1..X2
 Intensities and background are linear, positions, widths and tails are searched with Minuit2.)"},
 			{"LABL", R"(LABL - labels, pointer lines, XY lines and axes (damm 170, 175), on the active window

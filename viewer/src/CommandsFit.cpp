@@ -355,6 +355,8 @@ namespace Viewer {
 			throw std::runtime_error("the fit failed");
 		}
 		f.last = r;
+		r.hist = refs.front().name;
+		this->AddCalPeaks(r);
 		CommandLine dr;
 		dr.verb = "DR";
 		this->FitCommand(dr);
