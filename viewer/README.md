@@ -171,6 +171,17 @@ DRIFT fits the peak in the whole plot first (from PEAK and FWHM, or WIN LO,HI) a
 
 `DRIFT FIX` gain shifts each good slice (damm's gain shift, the counts spread evenly within the bins) and sums them into `P ID_fixed`, next to the same slices as they are in `P ID_sum`, and prints the FWHM of the peak in both. `DRIFT WRITE file.txt` writes the slices and factors. genScan has no time-dependent correction to read that file: DRIFT measures the drift and shows what correcting it would give.
 
+### The same fit in many plots (MFIT)
+```
+PZOT
+PK 1460
+MFIT MTAS_3220 MTAS_3230 MTAS_3240 1250,1700 FIT   ; or 3 to 40, MTAS_32*, Q MTAS_3200 ...
+MFIT                                               ; the table
+MFIT DRAW X                                        ; the positions against the plot
+MFIT SHOW 2                                        ; that plot fitted again, drawn, in the CALF list
+```
+MFIT applies the fit setup as it is (the library peaks in the region, the background, the widths, tails and limits) to each plot in the region given as the last two numbers, or the `[ ]` region. It uses GFIT, FIT or LFIT, by default the method of the last fit. Each peak gets its position, energy (with ECAL), FWHM and area with their errors, and each plot its chi2/ndf and a status: `ok`, `empty` (fewer than MIN counts in the region, 100), `fit failed`, `pinned` (a position DXMAX from its start, or with FIT a width at WLIM: `DPX STEP,DXMAX` widens the position limit) or `poor fit` (chi2/ndf above 5). `TRACK` moves the library and the region of each plot by how far its top is from the top of the first plot, for plots whose gains differ a little. `MFIT DRAW X|E|FWHM|AREA|CHI [N] [REL]` draws peak N against the plot's place in the list (REL divides by the first plot), `MFIT DROP N` leaves a plot out of it, `MFIT WRITE file.txt` writes the table.
+
 ## Not included
 - Zeroing.
 - damm's other .his file editing (HOU, HGEN, HSET, HRAN, HZOT, FADD ...): use GenHMerge or ROOT macros.

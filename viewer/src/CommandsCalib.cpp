@@ -617,6 +617,10 @@ namespace Viewer {
 			this->DriftCommand(cmd);
 			return true;
 		}
+		if (v == "MFIT") {
+			this->MfitCommand(cmd);
+			return true;
+		}
 		if (v == "CALF" and not cmd.args.empty() and cmd.Upper(0) == "MATCH") {
 			this->CalfMatch(cmd);
 			return true;

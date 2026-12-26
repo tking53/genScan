@@ -1962,6 +1962,68 @@ namespace {
 		Check(s.ErrorCount() == errors + 5, "DRIFT : no PEAK, one REF for two peaks, two for one, a slice not there and SLICE 0 are errors");
 	}
 
+	void TestMfit(const std::string& dir) {
+		const std::string path = dir + "/mfit.root";
+		{
+			TFile f(path.c_str(), "RECREATE");
+			// A00 to A19 : two peaks moving a little, widths and areas changing ; A20 empty, A21 its peaks elsewhere
+			for (int i = 0; i < 22; ++i) {
+				TH1D h(("A" + std::string(i < 10 ? "0" : "") + std::to_string(i)).c_str(), "A", 4096, 0, 4096);
+				if (i < 20) {
+					Gauss(h, {{1000.0 + 0.1 * i, 4.0 + 0.05 * i, 1e4 * (1.0 + 0.1 * i)}, {1100.0 + 0.2 * i, 4.0 + 0.05 * i, 5e3}});
+				} else if (i == 21) {
+					Gauss(h, {{2000.0, 4.0, 1e4}});
+				}
+				h.Write();
+			}
+			// B00 to B09 : one peak, gains 5 % apart
+			for (int i = 0; i < 10; ++i) {
+				TH1D h(("B0" + std::to_string(i)).c_str(), "B", 4096, 0, 4096);
+				Gauss(h, {{1000.0 * (1.0 + 0.005 * i), 4.0, 1e4}});
+				h.Write();
+			}
+		}
+		std::vector<std::string> out;
+		Viewer::Session s([&out](const std::string& l) { out.push_back(l); }, true);
+		Run(s, {"IN " + path, "PZOT", "PK 1000", "PK 1100", "MFIT A* 950,1150 GFIT"}, out);
+		const auto& m = s.GetMfit();
+		bool right = m.size() == 22;
+		for (int i = 0; right and i < 20; ++i) {
+			const auto& r = m[static_cast<size_t>(i)];
+			right = r.status == "ok" and r.peaks.size() == 2 and Near(r.peaks[0].x, 1000.0 + 0.1 * i, 0.05) and Near(r.peaks[1].x, 1100.0 + 0.2 * i, 0.05) and Near(r.peaks[0].w, 2.3548 * (4.0 + 0.05 * i), 0.02 * 2.3548 * (4.0 + 0.05 * i)) and Near(r.peaks[0].area, 1e4 * (1.0 + 0.1 * i), 0.02 * 1e4 * (1.0 + 0.1 * i));
+		}
+		Check(right, "MFIT fits the library peaks in each plot : positions, widths and areas");
+		Check(m.size() == 22 and m[20].status == "empty" and m[21].status == "no peak", "an empty plot and a plot without the peaks are flagged");
+		Run(s, {"MFIT"}, out);
+		Check(Contains(out, "A07") and Contains(out, "empty"), "MFIT alone prints the table");
+		Run(s, {"MFIT DRAW AREA REL", "PRINT " + dir + "/mfit.png"}, out);
+		const auto& g = s.GetWindows().front().graphs;
+		Check(not g.empty() and Near(g[0].r[0], 1.0, 1e-12) and Near(g[0].r[10], 2.0, 0.04) and std::filesystem::exists(dir + "/mfit.png"), "MFIT DRAW AREA REL : the areas divided by the first");
+		Run(s, {"MFIT SHOW 6"}, out);
+		Check(s.GetFit().last.valid and Near(s.GetFit().last.peaks[0].x, m[5].peaks[0].x, 1e-6) and s.GetWindows().front().showfit, "MFIT SHOW N fits that plot again as GFIT does, the same result");
+		Run(s, {"MFIT DROP 2", "MFIT DRAW X 2"}, out);
+		Check(s.GetWindows().front().graphs[0].t.size() == 19 and Near(s.GetWindows().front().graphs[0].r[0], 1100.0, 0.05), "DROP leaves a plot out of DRAW, DRAW X 2 the second peak");
+		Run(s, {"MFIT WRITE " + dir + "/mfit.txt"}, out);
+		Check(std::filesystem::exists(dir + "/mfit.txt"), "MFIT WRITE writes the table");
+		Run(s, {"PZOT", "PK 1000", "MFIT B* 900,1100 GFIT"}, out);
+		int pinned = 0, flagged = 0;
+		for (size_t i = 1; i < s.GetMfit().size(); ++i) {
+			pinned += s.GetMfit()[i].status == "pinned" ? 1 : 0;
+			flagged += s.GetMfit()[i].status != "ok" ? 1 : 0;
+		}
+		Check(s.GetMfit().size() == 10 and s.GetMfit()[0].status == "ok" and flagged == 9 and s.GetMfit()[1].status == "pinned" and s.GetMfit()[2].status == "pinned", "peaks DXMAX or more from the library are pinned, or no peak where it looked : none is ok");
+		Run(s, {"MFIT B* 900,1100 GFIT TRACK"}, out);
+		bool tracked = s.GetMfit().size() == 10;
+		for (int i = 0; tracked and i < 10; ++i) {
+			const auto& r = s.GetMfit()[static_cast<size_t>(i)];
+			tracked = r.status == "ok" and Near(r.peaks[0].x, 1000.0 * (1.0 + 0.005 * i), 0.05);
+		}
+		Check(tracked, "TRACK moves the library with the plot");
+		const int errors = s.ErrorCount();
+		Run(s, {"MFIT NOSUCH 900,1100", "MFIT B00 3000,3100", "MFIT DRAW Z", "MFIT SHOW 99", "MFIT B00 900,1100 MIN x"}, out);
+		Check(s.ErrorCount() == errors + 5, "MFIT : no plots, no library peak in the region, a bad DRAW, a plot not there and a bad MIN are errors");
+	}
+
 	/// the windows of two sessions are the same
 	bool SameScreen(Viewer::Session& a, Viewer::Session& b, std::string& why) {
 		auto& wa = a.GetWindows();
@@ -2149,6 +2211,7 @@ int main() {
 	TestCalw(dir);
 	TestEff(dir);
 	TestDrift(dir);
+	TestMfit(dir);
 	TestSave(dir);
 	// GENVIEWER_TEST_KEEP keeps the files, to look at the PNGs
 	if (std::getenv("GENVIEWER_TEST_KEEP") == nullptr) {

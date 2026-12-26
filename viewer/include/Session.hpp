@@ -97,6 +97,25 @@ namespace Viewer {
 		bool Good() const { return this->fitted and not this->dropped and (this->status == "ok" or this->accepted); }
 	};
 
+	/// MFIT : one library peak fitted in one plot
+	struct MfitPeak {
+		size_t lib = 0;
+		double x = 0.0, dx = 0.0, w = 0.0, dw = 0.0, area = 0.0, darea = 0.0;
+		std::optional<double> e;
+		bool pinned = false;
+	};
+	/// MFIT : the fit of one plot ; ok, empty, fit failed, pinned, poor fit, not 1D, dropped
+	struct MfitRow {
+		char code = 'N';
+		std::string name;
+		double counts = 0.0, shift = 0.0, chi2 = 0.0;
+		int ndf = 0;
+		std::vector<MfitPeak> peaks;
+		std::string status;
+		bool dropped = false;
+		bool Good() const { return not this->dropped and this->status == "ok"; }
+	};
+
 	/// CALW : damm's W(x) = A + B sqrt(x) + C x in x units, and FWHM(E)^2 = a + b E + c E^2 in keV
 	struct CalwFit {
 		std::vector<double> fw, kev;
@@ -384,6 +403,7 @@ namespace Viewer {
 		const std::vector<EffPoint>& GetEffPoints() const { return this->EffPoints; }
 		const std::optional<CalwFit>& GetCalw() const { return this->CalwResult; }
 		const std::vector<DriftSlice>& GetDrift() const { return this->Drift; }
+		const std::vector<MfitRow>& GetMfit() const { return this->Mfit; }
 		DisplaySettings& GetSettings() { return this->Settings; }
 		Render* GetRender() { return this->Draw.get(); }
 		std::shared_ptr<PlotSource> GetSource(char code);
@@ -496,6 +516,10 @@ namespace Viewer {
 		DriftSlice& DriftFind(const CommandLine& cmd);
 		std::unique_ptr<TH1D> DriftProjection(const DriftSlice& s, const std::string& name);
 		void DriftFix();
+		/// MFIT (CommandsMfit.cpp)
+		void MfitCommand(const CommandLine& cmd);
+		void MfitRun(const CommandLine& cmd);
+		void MfitTable();
 
 		// CALF, SAVE and VIEW, CommandsSave.cpp
 		bool SaveCommand(const CommandLine& cmd);
@@ -634,6 +658,12 @@ namespace Viewer {
 		double DriftRef, DriftRef2;
 		/// the fit windows of the peaks, in x units of the energy axis
 		double DriftLo, DriftHi, DriftLo2, DriftHi2;
+		std::vector<MfitRow> Mfit;
+		double MfitLo, MfitHi;
+		FitMethod MfitMethod;
+		bool MfitTrack;
+		/// the library peaks MFIT fitted, the order of its columns
+		std::vector<size_t> MfitLib;
 		int CalxDegree;
 		std::vector<GammaLine> CalxLines;
 		int CalxSlots, CalxChannels;
