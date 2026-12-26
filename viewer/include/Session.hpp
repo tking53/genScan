@@ -1,6 +1,7 @@
 #ifndef __GENVIEWER_SESSION_HPP__
 #define __GENVIEWER_SESSION_HPP__
 
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <deque>
@@ -46,6 +47,37 @@ namespace Viewer {
 	};
 
 	/// one window of the FIG layout and what is shown in it
+	/// LA7 LA8 LA9 placed in a window (7 8 9 keys, LAP) : the lines with their upper left corner at x, y (data coordinates) ;
+	/// one not locked follows LA7-9 as they change, a locked one (key 0, LAP 0) keeps its text
+	struct Note {
+		int block = 7;
+		double x = 0.0, y = 0.0;
+		std::vector<std::string> lines;
+		int color = 1;
+		bool locked = false;
+	};
+
+	/// a pointer line of the = - ; keys (LAV) : the last one takes new points until it is locked
+	struct Pointer {
+		std::vector<std::pair<double, double>> points;
+		int color = 1;
+		bool locked = false;
+	};
+
+	/// a set of an XY file (XYF) : XYDATA ID [XLEN YLEN] and its X Y lines
+	struct XYSet {
+		double xlen = 0.0, ylen = 0.0;
+		std::vector<double> x, y;
+	};
+
+	/// an XY set drawn over a window (XYD, XYP with markers), with the colour of XYC at the time
+	struct XYShown {
+		int id = 0;
+		bool points = false;
+		int color = 1;
+		XYSet data;
+	};
+
 	struct Window {
 		std::vector<Layer> layers;
 		/// shown above the plot, file code, ID and name
@@ -72,6 +104,12 @@ namespace Viewer {
 		/// a 2D window : XKRUD, YKRUD and KRUD2 set krud (x) and krudy (y)
 		int krud = 1;
 		int krudy = 1;
+		/// labels, pointer lines and XY lines over the plot, kept through redraws, dropped when the window shows another plot
+		std::vector<Note> notes;
+		std::vector<Pointer> pointers;
+		std::vector<XYShown> xy;
+		/// AXON / AXOF : the axes drawn, kept for the next plots of the window
+		bool axes = true;
 		/// the cursor y when , and . set the expand limits, their lines reach up to it
 		std::optional<double> explotop, exphitop;
 		/// the cursor y when the sum region limits were set (A key), and when the fit region limits were set
@@ -261,6 +299,14 @@ namespace Viewer {
 		std::vector<std::string> NamesOf(char code);
 		double Energy(double x) const;
 
+		// labels, pointer lines, XY lines and axes, CommandsLabels.cpp
+		bool LabelCommand(const CommandLine& cmd);
+		/// the cursor keys 7 8 9 0 = - ; of every kind of window, false for other keys
+		bool KeyLabel(Window& w, char key, double x, double y);
+		/// the placed labels of block (7 8 9) not locked take its lines again, the windows are redrawn
+		void UpdateNotes(int block);
+		void ReadXY(const std::string& path);
+
 		// buffers, gates and projections, CommandsBuffers.cpp
 		bool BufferCommand(const CommandLine& cmd);
 		void OutputBuffer(int which, const std::string& name);
@@ -343,6 +389,14 @@ namespace Viewer {
 		/// the two key commands UP, UX, UW, UL, UH, UO, UB
 		bool PendingU;
 		int LastPx, LastPy;
+		/// LA7 LA8 LA9 : the lines of the three label blocks, LAC their colour for the next placed
+		std::array<std::vector<std::string>, 3> LabelBlocks;
+		int LabelColor;
+		/// XYF : the sets of the XY file, XYC the colour of the next XYD, the IDs XYD drew last
+		std::map<int, XYSet> XYSets;
+		std::string XYPath;
+		int XYColor;
+		std::vector<int> XYLast;
 	};
 } // namespace Viewer
 

@@ -47,7 +47,7 @@ In the console:
 - GenViewer never changes or zeroes the plots of a scan.
 
 ## Commands
-`H` lists the help items, and `H FILE`, `H DISP`, `H 2D`, `H CURS`, `H BAN`, `H BUF`, `H PROJ`, `H FIT`, `H SYM`, `H LIVE` show the commands. `H COMMAND` (`H FIG`, `H ZC`, `H PBY`) shows the help of that one command with its section, and below it the other lines that name it.
+`H` lists the help items, and `H FILE`, `H DISP`, `H 2D`, `H CURS`, `H BAN`, `H BUF`, `H PROJ`, `H FIT`, `H SYM`, `H LABL`, `H LIVE` show the commands. `H COMMAND` (`H FIG`, `H ZC`, `H PBY`) shows the help of that one command with its section, and below it the other lines that name it.
 They follow damm: the same names, the same lists (`D 3 TO 9`, `D 0.5 12` normalises by 0.5), symbols, `LOOP N ... ENDL` and command files (`CMD file`).
 
 genScan names its plots, and damm numbered them:
@@ -63,6 +63,10 @@ genScan names its plots, and damm numbered them:
 - `LEGL 2 background (x2)` gives entry 2 of the active window's legend that text instead of the plot name (as typed, `#latex` works), `LEGL 2` the plot name again, `LEGL` every entry; the texts go with the window until it shows another plot. `LEGM -0.2,0.1` moves the active window's legend a fifth of the window left and a tenth up from its corner, `LEGM LEFT` (`RIGHT`, `UP`, `DOWN`, optionally with a step, 0.05 without) moves it a step on, `LEGM` alone puts it back; it stays inside the window and is kept for the next plots in it.
 - `XLAB E_{#gamma} (keV)`, `YLAB Counts / keV`, `ZLAB` (2D colour axis) and `TLAB` (the title above) label the active window instead of the histogram's own titles; ROOT's `#latex` works, the text keeps its case and commas (`;` still starts a comment), and `XLAB`, `YLAB` or `ZLAB` alone goes back to the histogram's title, while `TLAB` alone hides the title above the plot. The labels last through redraws and `PRINT`, until the window shows another plot. `CTIT X Y` (or `XY`, `Z` ...) puts those axis titles at the middle of their axis in every window, `CTIT OFF` back at the end. `TOFS Y 1.6 Z 1.3` moves those titles further from their axis (ROOT's title offset, 1 the usual distance) and widens the margin on that side so the title still fits; `TOFS OFF` gives the histograms' own offsets back.
 - `PBY Raw,7` is the x spectrum of y bin 7 alone (one channel of Raw), `PBY Raw,7,12` two of them, `PBY Raw 7 TO 12 [INC]` one per bin. They go to P as `Raw_y7` ... (and to the OU file when one is open) and are drawn at once, `ST` first draws them one under the other. `GY Raw,7,7` gives the same spectrum in B1. `PBX` does the same with the x bins, the y spectrum of each, to P as `Raw_x7` ... (as `GX Raw,7,7`).
+
+- Labels as in damm: `LA7 text` (`LA8`, `LA9`) adds a line to one of three label blocks (10 lines each, `#latex` works: `LA7 ^{137}Cs 662 keV`), `LAZ7` clears a block, `LAL` lists them and `LAC GREE` sets the colour of what is placed next (damm's WHIT RED GREE BLUE RG RB GB, or COL's 1-7). In cursor mode the keys `7` `8` `9` put that block with its upper left corner at the cursor and take it off when pressed again; `0` locks the labels of the window, so they keep their text and the blocks can be filled again for more labels. A label not locked follows its block as it changes. `=` adds a point to a pointer line from a label to a feature, `-` takes the last point off and `;` ends the line. For command files and batch runs `LAP 7 X,Y` places a block at X,Y (in the plot's units), `LAP 7` takes it off, `LAP 0` locks, `LAV X1,Y1,X2,Y2 ...` draws a pointer line, and `LAJ` takes every label and pointer line off the active window.
+- XY lines as in damm: `XYF file` reads sets from an ASCII file of `XYDATA ID [XLEN YLEN]` lines each followed by its `X Y` lines (`;` or `#` start a comment), `XYI` lists them, `XYD 1 3` draws sets 1 and 3 as lines over the active window with their ID beside them, `XYP` the same with the points marked, and `XYC KOL` sets the colour. As in damm, drawing an ID a second time takes it off, and `XYD` alone uses the IDs before. X and Y are in the plot's units (Y is counts on a 1D plot); with XLEN the x values run from 0 to XLEN over the whole x axis (damm's histogram length), YLEN does the same for y on a 2D plot. They are for display only, not data.
+- `AXOF` draws the active window (or `AXOF 2 3` windows 2 and 3) without axes, `AXON` with them; it stays for the next plots of the window. Labels, pointer lines and XY lines last through redraws, zooms, `LIVE` and `PRINT`, and go when the window shows another plot.
 
 Sums (`SUM`, `SUM1`, `DSUM`, the `S` and `A` cursor keys) count only the real bins, as damm does.
 Each sum also shows the underflow and overflow counts separately (per axis for 2D, outside the polygons for TH2Poly).
@@ -88,7 +92,6 @@ The fit is damm's FIT and GFIT, with the same peak shape:
 ## Not included
 - Zeroing.
 - damm's .his file editing (HOU, HGEN, HCOP, HADD, SHIF): use GenHMerge or ROOT macros.
-- XY-line overlays and labels.
 - Printer plots: PRINT writes pdf, png and svg files instead.
 - Text plots in the terminal.
 

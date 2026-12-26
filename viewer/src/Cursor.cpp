@@ -138,7 +138,9 @@ namespace Viewer {
 		}
 		key = static_cast<char>(std::toupper(static_cast<unsigned char>(key)));
 		bool used = false;
-		if (w.is2d) {
+		if (this->KeyLabel(w, key, x, y)) {
+			used = true;
+		} else if (w.is2d) {
 			used = this->Key2D(w, ii, key, x, y);
 		} else if (w.fitdisplay) {
 			used = this->KeyFit(w, ii, key, x, y);

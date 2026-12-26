@@ -85,7 +85,9 @@ Large plots are shown with bins summed (the title says so), the cursor reads the
          B          show all bananas    T counts in the banana    P counts and x, y projections (to P)
 fit (DS): P / UP    add / delete a peak      M move the nearest peak      O / UO peak off / on
          X W L H    fix position, width, lo or hi asymmetry, UX UW UL UH free them
-         B / UB     add / delete a background point          [ ]  fit region      S A sums of the fit region)"},
+         B / UB     add / delete a background point          [ ]  fit region      S A sums of the fit region
+labels (every display) : 7 8 9  place LA7 LA8 LA9 at the cursor (upper left corner), again : take it off
+         0          lock the labels of the window      = - ;  pointer line : add a point, take the last off, lock it (H LABL))"},
 			{"BAN", R"(BAN - bananas (2D gates), saved as prefix_B<ID>.Cut.cxx for CutRegistry and GenTCutManipulator
 BAN prefix          the banana file         ZBL  clear the bananas in memory        LBL  list them
                     (storing a banana with no BAN file asks for the prefix, an empty answer keeps it in memory)
@@ -138,6 +140,25 @@ DR                  the results           PR  the results to genviewer.log (KPPL
 FSTAT               the fit setup         SAV SAX SAW SAL SAH I,J  last fit values to the library
 SET- SETW SETL SETH X1,X2 [values]       set width / asymmetries of the peaks in X1..X2
 Intensities and background are linear, positions, widths and tails are searched with Minuit2.)"},
+			{"LABL", R"(LABL - labels, pointer lines, XY lines and axes (damm 170, 175), on the active window
+LA7 LA8 LA9 TEXT    add a line to label block 7, 8 or 9 (10 lines at most, #latex works : ^{137}Cs)
+LAZ7 LAZ8 LAZ9      clear that block (a placed label not locked goes too)
+LAL                 list the three blocks
+LAC  KOL            the colour of the labels and pointer lines placed next : WHIT RED GREE BLUE RG RB GB, or COL's 1-7
+LAP  N X,Y          place block N with its upper left corner at X,Y (as the 7 8 9 cursor keys), LAP N takes it off,
+                    LAP 0 locks the window's labels (they keep their text, LA7 ... can then be used for new ones)
+LAV  X1,Y1,X2,Y2    a pointer line through the points (more pairs : more points)
+LAJ                 take every label and pointer line off the active window
+XYF  file           read XY sets : a line XYDATA ID [XLEN YLEN], then X Y lines, the next XYDATA ... (; or # comments)
+XYI                 list the XY sets
+XYD  ID ...         draw the sets as lines over the active window (IDA TO IDB [INC]), the ID next to them ;
+                    the same ID again takes it off, XYD alone the IDs before ; XLEN puts x = 0..XLEN over the plot's
+                    x axis, YLEN y = 0..YLEN over the y axis of a 2D plot (damm's histogram length), else the axis values
+XYP  ID ...         the same with the points marked
+XYC  KOL            the colour of the XY lines drawn next (as LAC)
+AXON / AXOF [N ...] draw / leave out the axes of the active window (or windows N), kept for its next plots
+cursor keys (H CURS) : 7 8 9 place / take off a block at the cursor, 0 locks, = - ; add a point, take it off, lock the line
+Labels, pointer lines and XY lines stay through redraws, zooms, LIVE and PRINT, and go when the window shows another plot.)"},
 			{"SYM", R"(SYM - symbols and loops
 SYM=EXPR            define a symbol (+ - * / and parentheses), DSYM shows them, LSYM logs, ZSYM clears
 LOOP N ... ENDL     repeat the lines N times (nested loops work), KILL stops
@@ -151,8 +172,9 @@ WAIT MS             wait (at most 60000 ms)    WO  wait for RETURN)"},
 			       "  CURS  cursor mode keys                 BAN   bananas\n"
 			       "  BUF   buffers B1 and B2                PROJ  gates and projections\n"
 			       "  FIT   peak fitting                     SYM   symbols, loops, command files\n"
+			       "  LABL  labels, XY lines, axes\n"
 			       "Commands and lists are split at blanks , ( and ), ; starts a comment, case does not matter.\n"
-			       "Tab completes commands, file paths (IN QF RF SF OU BAN CMD PRINT) and plot names, UP and DOWN (ctrl-p, ctrl-n) step through the\n"
+			       "Tab completes commands, file paths (IN QF RF SF OU BAN CMD PRINT XYF) and plot names, UP and DOWN (ctrl-p, ctrl-n) step through the\n"
 			       "history, with text typed only the commands starting with it (GF then UP : the last GFIT), ctrl-r searches it.\n"
 			       "Option (alt) or ctrl + LEFT / RIGHT skip a word, option (alt) + BACKSPACE or ctrl-w delete the word before the cursor, alt-d the one after it.\n"
 			       "ctrl-a / ctrl-e start / end of the line, ctrl-b / ctrl-f a character back / on, ctrl-d deletes the character under the cursor,\n"

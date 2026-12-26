@@ -50,7 +50,9 @@ namespace Viewer {
 		CursorOn(false),
 		PendingU(false),
 		LastPx(0),
-		LastPy(0) {
+		LastPy(0),
+		LabelColor(1),
+		XYColor(2) {
 		this->Sources['M'] = this->Memory;
 		this->Sources['P'] = this->Projections;
 		this->Draw = std::make_unique<Render>(batch, [this](int event, int px, int py) { return this->CanvasEvent(event, px, py); });
@@ -242,7 +244,7 @@ namespace Viewer {
 	}
 
 	void Session::Dispatch(const CommandLine& cmd) {
-		if (this->MiscCommand(cmd) or this->FileCommand(cmd) or this->DisplayCommand(cmd) or this->BufferCommand(cmd) or this->BananaCommand(cmd) or this->FitCommand(cmd)) {
+		if (this->MiscCommand(cmd) or this->FileCommand(cmd) or this->DisplayCommand(cmd) or this->LabelCommand(cmd) or this->BufferCommand(cmd) or this->BananaCommand(cmd) or this->FitCommand(cmd)) {
 			return;
 		}
 		throw std::runtime_error("unknown command " + cmd.verb + ", H lists the help topics");
@@ -382,7 +384,7 @@ namespace Viewer {
 				"PJSO", "PK", "PKBASE", "PLOF", "PLON", "PR", "PR1", "PR2", "PRB", "PRINT", "PRP", "PZOT", "QF", "QUIT", "RELI", "RF", "RFIT",
 				"S1", "S2", "SAH", "SAL", "SAV", "SAW", "SAX", "SET-", "SET1", "SET2", "SETH", "SETL", "SETW", "SF", "SIDA", "SKIP",
 				"SSI", "ST", "SUM", "SUM1", "SUM2", "SUML", "SWAP", "U", "USDA", "VAHI", "VALO", "VB", "VW", "VX", "WAIT", "WIN",
-				"WLIM", "WO", "WOOD", "XC", "XLAB", "YLAB", "ZLAB", "TLAB", "TOFS", "ZC", "LEG", "LEGL", "LEGM", "KRUD", "KRUD2", "XKRUD", "YKRUD", "YC", "Z1", "Z2", "ZBL", "ZINT", "ZLEV", "ZLIN", "ZLOG", "ZMM", "ZSOF", "ZSON", "ZSYM",
+				"WLIM", "WO", "WOOD", "XC", "XLAB", "YLAB", "ZLAB", "TLAB", "TOFS", "ZC", "LEG", "LEGL", "LEGM", "KRUD", "KRUD2", "XKRUD", "YKRUD", "LA7", "LA8", "LA9", "LAZ7", "LAZ8", "LAZ9", "LAL", "LAC", "LAP", "LAV", "LAJ", "XYF", "XYI", "XYD", "XYP", "XYC", "AXON", "AXOF", "YC", "Z1", "Z2", "ZBL", "ZINT", "ZLEV", "ZLIN", "ZLOG", "ZMM", "ZSOF", "ZSON", "ZSYM",
 			};
 			return names;
 		}
@@ -443,7 +445,7 @@ namespace Viewer {
 			result.complete = result.options.size() == 1;
 			return result;
 		}
-		static const std::vector<std::string> pathverbs = {"IN", "QF", "RF", "SF", "OU", "BAN", "CMD", "PRINT"};
+		static const std::vector<std::string> pathverbs = {"IN", "QF", "RF", "SF", "OU", "BAN", "CMD", "PRINT", "XYF"};
 		if (std::find(pathverbs.begin(), pathverbs.end(), before.verb) != pathverbs.end() and before.args.empty()) {
 			size_t files = 0;
 			result.options = PathsFor(word, files);

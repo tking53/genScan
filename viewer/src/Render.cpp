@@ -749,7 +749,8 @@ namespace Viewer {
 				// SetTitle reads title;x;y, the labels go on after it
 				his->SetTitle(title.c_str());
 				this->Labels(his, w, s);
-				his->Draw("hist");
+				// AXOF : ROOT's A, no axes
+				his->Draw(w.axes ? "hist" : "hist A");
 			} else {
 				his->Draw("hist same");
 			}
@@ -773,7 +774,10 @@ namespace Viewer {
 						this->DrawFit(target, w, fit, ymin);
 					}
 				}
-				if (s.hascal and s.cal[2] == 0.0 and s.cal[1] != 0.0) {
+				if (k == 0) {
+					this->DrawNotes(target, w);
+				}
+				if (s.hascal and s.cal[2] == 0.0 and s.cal[1] != 0.0 and w.axes) {
 					// the energy axis on top
 					const double x1 = target->GetUxmin();
 					const double x2 = target->GetUxmax();
@@ -1036,7 +1040,7 @@ namespace Viewer {
 		}
 		show->GetXaxis()->SetRangeUser(xlo, xhi);
 		show->GetYaxis()->SetRangeUser(ylo, yhi);
-		show->Draw(s.zscale ? "colz" : "col");
+		show->Draw((std::string(s.zscale ? "colz" : "col") + (w.axes ? "" : " A")).c_str());
 		pad->Update();
 		auto polyline = [&](const std::vector<std::pair<double, double>>& pts, bool closed, int color, bool markers) {
 			if (pts.empty()) {
@@ -1098,6 +1102,87 @@ namespace Viewer {
 			mk->SetBit(kCanDelete);
 			mk->Draw();
 		}
+		this->DrawNotes(pad, w);
 		(void)ii;
+	}
+
+	void Render::DrawNotes(TPad* pad, const Window& w) {
+		if (w.layers.empty() or not w.layers.front().hist or (w.xy.empty() and w.pointers.empty() and w.notes.empty())) {
+			return;
+		}
+		pad->cd();
+		pad->Update();
+		const TH1* h = w.layers.front().hist.get();
+		const double ax0 = h->GetXaxis()->GetXmin(), ax1 = h->GetXaxis()->GetXmax();
+		const double ay0 = h->GetYaxis()->GetXmin(), ay1 = h->GetYaxis()->GetXmax();
+		// a point of the plot as a fraction of the pad (log axes too)
+		auto ndc = [pad](double x, double y) {
+			const double px = pad->XtoPad(x), py = pad->YtoPad(y);
+			return std::make_pair((px - pad->GetX1()) / (pad->GetX2() - pad->GetX1()), (py - pad->GetY1()) / (pad->GetY2() - pad->GetY1()));
+		};
+		auto graph = [&](const std::vector<std::pair<double, double>>& pts, int color, bool markers) {
+			auto* g = new TGraph(static_cast<Int_t>(pts.size()));
+			for (size_t ii = 0; ii < pts.size(); ++ii) {
+				g->SetPoint(static_cast<Int_t>(ii), pts[ii].first, pts[ii].second);
+			}
+			g->SetLineColor(this->Ink(color));
+			g->SetLineWidth(2);
+			g->SetMarkerColor(this->Ink(color));
+			g->SetMarkerStyle(20);
+			g->SetMarkerSize(0.7);
+			g->SetBit(kCanDelete);
+			g->Draw(pts.size() == 1 ? "P same" : (markers ? "LP same" : "L same"));
+		};
+		// XYD / XYP : XLEN (YLEN on 2D) spread the set over the plot's axis, damm's histogram length
+		for (const auto& set : w.xy) {
+			const XYSet& d = set.data;
+			if (d.x.empty()) {
+				continue;
+			}
+			std::vector<std::pair<double, double>> pts;
+			for (size_t ii = 0; ii < d.x.size(); ++ii) {
+				const double x = d.xlen > 0.0 ? ax0 + d.x[ii] / d.xlen * (ax1 - ax0) : d.x[ii];
+				const double y = (w.is2d and d.ylen > 0.0) ? ay0 + d.y[ii] / d.ylen * (ay1 - ay0) : d.y[ii];
+				pts.push_back({x, y});
+			}
+			graph(pts, set.color, set.points);
+			// the ID next to the point nearest the middle of the window, as damm
+			size_t best = 0;
+			double dist = std::numeric_limits<double>::max();
+			for (size_t ii = 0; ii < pts.size(); ++ii) {
+				const auto [nx, ny] = ndc(pts[ii].first, pts[ii].second);
+				const double d2 = (nx - 0.5) * (nx - 0.5) + (ny - 0.5) * (ny - 0.5);
+				if (d2 < dist) {
+					dist = d2;
+					best = ii;
+				}
+			}
+			const auto [nx, ny] = ndc(pts[best].first, pts[best].second);
+			auto* t = new TLatex(nx + 0.01, ny + 0.01, std::to_string(set.id).c_str());
+			t->SetNDC();
+			t->SetTextSize(0.03);
+			t->SetTextColor(this->Ink(set.color));
+			t->SetBit(kCanDelete);
+			t->Draw();
+		}
+		// the pointer lines, the one still taking points with its points marked
+		for (const auto& p : w.pointers) {
+			if (not p.points.empty()) {
+				graph(p.points, p.color, not p.locked);
+			}
+		}
+		// LA7 LA8 LA9 : the lines down from the upper left corner
+		for (const auto& n : w.notes) {
+			const auto [nx, ny] = ndc(n.x, n.y);
+			for (size_t ii = 0; ii < n.lines.size(); ++ii) {
+				auto* t = new TLatex(nx, ny - 0.045 * static_cast<double>(ii), n.lines[ii].c_str());
+				t->SetNDC();
+				t->SetTextAlign(13);
+				t->SetTextSize(0.035);
+				t->SetTextColor(this->Ink(n.color));
+				t->SetBit(kCanDelete);
+				t->Draw();
+			}
+		}
 	}
 } // namespace Viewer

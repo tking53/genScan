@@ -24,6 +24,7 @@
 #include "TCanvas.h"
 #include "TColor.h"
 #include "TCutG.h"
+#include "TGraph.h"
 #include "TLatex.h"
 #include "TLegend.h"
 #include "TLegendEntry.h"
@@ -712,6 +713,97 @@ namespace {
 		Check(s.ErrorCount() == errors + 5, "the 2D commands need a 2D window and whole factors up to the bins, KRUD a 1D one");
 	}
 
+	/// LA7-9 LAP LAV LAJ, the label cursor keys, XYF XYD XYP, AXON AXOF
+	void TestLabelsXY(const std::string& dir) {
+		std::vector<std::string> out;
+		Viewer::Session s([&out](const std::string& l) { out.push_back(l); }, true);
+		Viewer::Render& r = *s.GetRender();
+		auto texts = [&]() {
+			std::vector<std::string> all;
+			TIter next(r.GetPad(0)->GetListOfPrimitives());
+			while (TObject* o = next()) {
+				if (o->InheritsFrom(TLatex::Class())) {
+					all.push_back(static_cast<TLatex*>(o)->GetTitle());
+				}
+			}
+			return all;
+		};
+		auto has = [&](const std::string& t) {
+			const auto all = texts();
+			return std::find(all.begin(), all.end(), t) != all.end();
+		};
+		auto graphs = [&]() {
+			std::vector<TGraph*> all;
+			TIter next(r.GetPad(0)->GetListOfPrimitives());
+			while (TObject* o = next()) {
+				if (o->InheritsFrom(TGraph::Class())) {
+					all.push_back(static_cast<TGraph*>(o));
+				}
+			}
+			return all;
+		};
+		auto option = [&]() {
+			TIter next(r.GetPad(0)->GetListOfPrimitives());
+			while (TObject* o = next()) {
+				if (o->InheritsFrom(TH1::Class())) {
+					return std::string(next.GetOption());
+				}
+			}
+			return std::string();
+		};
+		Run(s, {"IN " + dir + "/scan.root ROLL", "FIG 1", "D Energy", "LA7 ^{137}Cs", "LA7 second line", "LAP 7 100,50"}, out);
+		Check(has("^{137}Cs") and has("second line"), "LAP 7 X,Y draws the lines of LA7");
+		Run(s, {"LA7 third"}, out);
+		Check(has("third"), "a label not locked follows LA7");
+		Run(s, {"LAP 0", "LAZ7", "LA7 new", "LAP 7 200,10"}, out);
+		Check(has("^{137}Cs") and has("third") and has("new"), "a locked label keeps its text, LA7 places a new one");
+		Run(s, {"LAP 7"}, out);
+		Check(not has("new") and has("^{137}Cs"), "LAP N takes off the label not locked");
+		// the cursor keys : 8 places, 8 again takes it off, = adds pointer points, - takes the last off
+		Run(s, {"LA8 by key"}, out);
+		s.CursorKey(0, '8', 100.0, 20.0);
+		const bool placed = has("by key");
+		s.CursorKey(0, '8', 100.0, 20.0);
+		Check(placed and not has("by key"), "key 8 places LA8 at the cursor, again takes it off");
+		s.CursorKey(0, '=', 10.0, 10.0);
+		s.CursorKey(0, '=', 20.0, 30.0);
+		s.CursorKey(0, '=', 30.0, 30.0);
+		s.CursorKey(0, '-', 0.0, 0.0);
+		s.CursorKey(0, ';', 0.0, 0.0);
+		s.CursorKey(0, '=', 50.0, 50.0);
+		const auto& pointers = s.GetWindows()[0].pointers;
+		Check(pointers.size() == 2 and pointers[0].points.size() == 2 and pointers[0].locked and pointers[1].points.size() == 1, "= adds a point, - takes the last off, ; locks the line and = starts the next");
+		Run(s, {"LAV 1,2,3,4"}, out);
+		Check(s.GetWindows()[0].pointers.size() == 3 and s.GetWindows()[0].pointers[2].points.size() == 2, "LAV draws a pointer line");
+		Run(s, {"LAJ"}, out);
+		Check(s.GetWindows()[0].notes.empty() and s.GetWindows()[0].pointers.empty() and texts().empty(), "LAJ takes the labels and pointer lines off");
+		// XY sets
+		const std::string path = dir + "/sets.xy";
+		{
+			std::ofstream f(path);
+			f << "XYDATA 1\n0 1\n10 5 ; a comment\n20 3\nxyda 2 100 100\n0 0\n50 50\n";
+		}
+		Run(s, {"XYF " + path, "XYD 1"}, out);
+		auto g = graphs();
+		Check(g.size() == 1 and g[0]->GetN() == 3 and Near(g[0]->GetX()[1], 10.0, 1e-9) and has("1"), "XYD draws the set with its ID");
+		Run(s, {"XYD 1"}, out);
+		Check(graphs().empty(), "the same ID again takes it off");
+		Run(s, {"DD Matrix", "XYP 2"}, out);
+		g = graphs();
+		const TAxis* ax = s.GetWindows()[0].layers.front().hist->GetXaxis();
+		const TAxis* ay = s.GetWindows()[0].layers.front().hist->GetYaxis();
+		Check(g.size() == 1 and Near(g[0]->GetX()[1], ax->GetXmin() + 0.5 * (ax->GetXmax() - ax->GetXmin()), 1e-9) and Near(g[0]->GetY()[1], ay->GetXmin() + 0.5 * (ay->GetXmax() - ay->GetXmin()), 1e-9), "XLEN YLEN spread the set over the axes of a 2D plot");
+		Run(s, {"AXOF"}, out);
+		Check(option().find('A') != std::string::npos, "AXOF draws without axes");
+		Run(s, {"D Energy"}, out);
+		Check(option().find('A') != std::string::npos and s.GetWindows()[0].xy.empty(), "AXOF stays for the next plot, the XY lines go");
+		Run(s, {"AXON"}, out);
+		Check(option().find('A') == std::string::npos, "AXON draws them again");
+		const int errors = s.ErrorCount();
+		Run(s, {"LAZ9", "LAP 9 1,1", "XYD 99", "LAC PURPLE", "XYF " + dir + "/none.xy", "AXOF 7", "LAV 1,2,3"}, out);
+		Check(s.ErrorCount() == errors + 6, "an empty block, an unknown set, colour, file or window, an odd LAV are errors");
+	}
+
 	/// PRINT WIN
 	void TestPrintWindow(const std::string& dir) {
 		std::vector<std::string> out;
@@ -1231,6 +1323,7 @@ int main() {
 	TestPrintWindow(dir);
 	TestKrud(dir);
 	TestKrud2D(dir);
+	TestLabelsXY(dir);
 	TestScanEnd(dir);
 	// GENVIEWER_TEST_KEEP keeps the files, to look at the PNGs
 	if (std::getenv("GENVIEWER_TEST_KEEP") == nullptr) {

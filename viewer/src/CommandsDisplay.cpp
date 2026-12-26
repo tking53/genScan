@@ -581,6 +581,9 @@ namespace Viewer {
 			w.zlab.reset();
 			w.tlab.reset();
 			w.leglabels.clear();
+			w.notes.clear();
+			w.pointers.clear();
+			w.xy.clear();
 		}
 		// KRUD factors are for 1D or for 2D windows, not carried from one kind to the other
 		if (w.is2d != is2d) {

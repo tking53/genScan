@@ -86,6 +86,8 @@ namespace Viewer {
 		void Draw2D(TPad* pad, size_t ii, const Window& w, const DisplaySettings& s, const std::map<int, Banana>& bananas);
 		void DrawMarkers1D(TPad* pad, const Window& w, const DisplaySettings& s, const FitSetup& fit, double ymin, double ymax, const TH1* shown);
 		void DrawFit(TPad* pad, const Window& w, const FitSetup& fit, double ymin);
+		/// the XY lines, pointer lines and labels of the window, over what is drawn on pad
+		void DrawNotes(TPad* pad, const Window& w);
 		bool Batch;
 		GenViewerCanvas::Handler Handler;
 		GenViewerCanvas* Canvas;
