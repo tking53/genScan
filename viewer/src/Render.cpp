@@ -396,11 +396,11 @@ namespace Viewer {
 			print.SetWindowSize(c->GetWw(), c->GetWh());
 			print.cd();
 			this->Theme(&print);
-			if (w.rates.empty() and (w.layers.empty() or not w.layers.front().hist)) {
+			if (w.rates.empty() and w.graphs.empty() and (w.layers.empty() or not w.layers.front().hist)) {
 				gROOT->SetBatch(batch);
 				return false;
 			}
-			if (not w.rates.empty()) {
+			if (not w.rates.empty() or not w.graphs.empty()) {
 				this->DrawRates(&print, w, s);
 			} else if (w.is2d) {
 				this->Draw2D(&print, ii, w, s, bananas);
@@ -612,7 +612,7 @@ namespace Viewer {
 		pad->SetLogx(0);
 		pad->SetLogy(0);
 		pad->SetLogz(0);
-		if (not w.rates.empty()) {
+		if (not w.rates.empty() or not w.graphs.empty()) {
 			this->DrawRates(pad, w, s);
 		} else if (w.layers.empty() or not w.layers.front().hist) {
 			if (not w.message.empty()) {
@@ -1116,7 +1116,16 @@ namespace Viewer {
 		pad->SetLogy(s.log ? 1 : 0);
 		double tlo = std::numeric_limits<double>::max(), thi = std::numeric_limits<double>::lowest();
 		double rhi = 0.0, rlo = std::numeric_limits<double>::max();
-		for (const auto& c : w.ratecurves) {
+		// DRATE : rates against the time of day ; CALX DRAW : values against the channel, points only
+		const bool timeaxis = not w.rates.empty();
+		const std::vector<RateCurve>& curves = timeaxis ? w.ratecurves : w.graphs;
+		double glo = std::numeric_limits<double>::max();
+		for (const auto& c : curves) {
+			for (double r : c.r) {
+				glo = std::min(glo, r);
+			}
+		}
+		for (const auto& c : curves) {
 			for (size_t ii = 0; ii < c.t.size(); ++ii) {
 				tlo = std::min(tlo, c.t[ii]);
 				thi = std::max(thi, c.t[ii]);
@@ -1127,7 +1136,7 @@ namespace Viewer {
 			}
 		}
 		if (tlo > thi) {
-			auto* text = new TLatex(0.5, 0.5, (w.title + " : the rates come with the second sample").c_str());
+			auto* text = new TLatex(0.5, 0.5, (w.title + (timeaxis ? " : the rates come with the second sample" : " : nothing to draw")).c_str());
 			text->SetNDC();
 			text->SetTextAlign(22);
 			text->SetTextSize(0.04);
@@ -1137,23 +1146,36 @@ namespace Viewer {
 			return;
 		}
 		// a few seconds of samples at the start still fill the window
-		if (thi - tlo < 10.0) {
-			thi = tlo + 10.0;
+		double ylo = 0.0, yhi = 1.0;
+		if (timeaxis) {
+			if (thi - tlo < 10.0) {
+				thi = tlo + 10.0;
+			}
+			ylo = s.log ? (rlo < std::numeric_limits<double>::max() ? rlo * 0.5 : 0.1) : 0.0;
+			yhi = s.log ? std::max(rhi, 1.0) * 3.0 : std::max(rhi, 1.0) * 1.15;
+		} else {
+			// the spread of the values, with room around them
+			const double span = std::max(rhi - glo, 1e-9 * std::max(1.0, std::fabs(rhi)));
+			ylo = glo - 0.1 * span;
+			yhi = rhi + 0.1 * span;
+			const double tspan = std::max(thi - tlo, 1.0);
+			tlo -= 0.02 * tspan;
+			thi += 0.02 * tspan;
 		}
-		const double ylo = s.log ? (rlo < std::numeric_limits<double>::max() ? rlo * 0.5 : 0.1) : 0.0;
-		const double yhi = s.log ? std::max(rhi, 1.0) * 3.0 : std::max(rhi, 1.0) * 1.15;
-		TH1F* frame = pad->DrawFrame(tlo, ylo, thi + 0.02 * (thi - tlo), yhi);
+		TH1F* frame = pad->DrawFrame(tlo, ylo, thi + (timeaxis ? 0.02 * (thi - tlo) : 0.0), yhi);
 		this->Theme(frame);
-		frame->SetTitle(((w.tlab ? *w.tlab : w.title) + ";time;counts / s").c_str());
+		frame->SetTitle(((w.tlab ? *w.tlab : w.title) + ";" + (timeaxis ? std::string("time") : w.graphx) + ";" + (timeaxis ? std::string("counts / s") : w.graphy)).c_str());
 		this->Labels(frame, w, s);
-		// the time of day on the computer GenViewer runs on
-		frame->GetXaxis()->SetTimeDisplay(1);
-		frame->GetXaxis()->SetTimeFormat("%H:%M:%S");
-		frame->GetXaxis()->SetTimeOffset(0, "local");
-		frame->GetXaxis()->SetNdivisions(505);
+		if (timeaxis) {
+			// the time of day on the computer GenViewer runs on
+			frame->GetXaxis()->SetTimeDisplay(1);
+			frame->GetXaxis()->SetTimeFormat("%H:%M:%S");
+			frame->GetXaxis()->SetTimeOffset(0, "local");
+			frame->GetXaxis()->SetNdivisions(505);
+		}
 		std::vector<std::pair<TGraph*, std::string>> entries;
-		for (size_t k = 0; k < w.ratecurves.size(); ++k) {
-			const auto& c = w.ratecurves[k];
+		for (size_t k = 0; k < curves.size(); ++k) {
+			const auto& c = curves[k];
 			if (c.t.empty()) {
 				continue;
 			}
@@ -1165,7 +1187,10 @@ namespace Viewer {
 			g->SetMarkerStyle(20);
 			g->SetMarkerSize(0.5);
 			g->SetBit(kCanDelete);
-			g->Draw(c.t.size() == 1 ? "P same" : "LP same");
+			if (not timeaxis) {
+				g->SetMarkerSize(0.9);
+			}
+			g->Draw(c.t.size() == 1 or not timeaxis ? "P same" : "LP same");
 			auto it = w.leglabels.find(static_cast<int>(k) + 1);
 			entries.push_back({g, it != w.leglabels.end() ? it->second : c.label});
 		}

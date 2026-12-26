@@ -173,6 +173,16 @@ CALF E1,E2,...      their energies in that order (- skips a peak, CALF N=E for e
                     weighted by the centroid errors : A B C, chi2/ndf, each peak off in keV and sigma, its FWHM in keV ;
                     it prints CAL and ECAL lines and changes neither       CALF DEG 1 / 2  linear (default) / quadratic
 CALF USE            sets CAL and ECAL to the last CALF fit        CALF DEL N ...  drop entries      CALF CLR  empty it
+CALF SCALE / FREE   the offset fixed at 0 (E = B x, the scaling calibration), one peak is enough / fitted again
+CALF MATCH LINES    which peak is which line : energies or sources (CO60 CS137 ...), the CALF list gets them, then CALF ;
+                    GAIN LO,HI and OFFSET LO,HI limit it, TOL E the window (FWHM or 1%), SUM adds sum lines, SCALE
+CALF MATCH SRC      the sources and the files they come from (gamma_sources.txt, then ~/.genviewer_sources)
+CALX [kf] ID LINES  calibrates every y row (channel) of a 2D plot : finds the peaks, MATCHes, GFITs them, fits the line ;
+                    DEG 2  MIN N (1000 counts)  FWHM W  X LO,HI  ROWS LO,HI  GAIN  OFFSET  TOL  SUM  SCALE  REL (plot already calibrated)
+CALX                the table : A B C, chi2, worst peak in sigma, FWHM in keV, status (ok, unchecked, poor fit, outlier ...)
+CALX DRAW B/A/C/SIG/FWHM   against the channel   CALX SHOW N  the row in P with its peaks in CALF   CALX SET N  takes CALF
+CALX DROP N / OK N / OK ALL   leave out / take a flagged row    CALX WRITE file.txt    CALX CLR
+CALX XML in out     a copy of a genScan config with the good rows' Calibration (in is not changed) ; SLOTS 13 CHANNELS 16 REPL
 SET- SETW SETL SETH X1,X2 [values]       set width / asymmetries of the peaks in X1..X2
 Intensities and background are linear, positions, widths and tails are searched with Minuit2.)"},
 			{"LABL", R"(LABL - labels, pointer lines, XY lines and axes (damm 170, 175), on the active window

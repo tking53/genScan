@@ -1,6 +1,7 @@
 // tests of GenViewer without a terminal or windows : the parser, buffers, bananas, the fit, the sources and the switch at the end of a scan
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <csignal>
 #include <cstdio>
 #include <filesystem>
@@ -1536,6 +1537,199 @@ namespace {
 		Check(peaks.empty() and s.ErrorCount() == errors + 2, "CALF CLR empties the list, CALF on an empty list and USE without a fit are errors");
 	}
 
+	/// the text of the Calibration of one channel in a config
+	std::string CalText(const std::string& xml, int channel) {
+		const std::string tag = "<Channel number=\"" + std::to_string(channel) + "\"";
+		const size_t at = xml.find(tag);
+		if (at == std::string::npos) {
+			return "";
+		}
+		const size_t open = xml.find('>', xml.find("<Calibration", at));
+		const size_t close = xml.find("</Calibration>", open);
+		return open == std::string::npos or close == std::string::npos ? "" : xml.substr(open + 1, close - open - 1);
+	}
+
+	std::vector<double> Numbers(const std::string& text) {
+		std::vector<double> v;
+		std::istringstream in(text);
+		double x = 0.0;
+		while (in >> x) {
+			v.push_back(x);
+		}
+		return v;
+	}
+
+	/// gaussian peaks of sigma 3 on a flat 20
+	void Peaks(TH1D& h, const std::vector<double>& xs, double height = 5000.0) {
+		for (int ii = 1; ii <= h.GetNbinsX(); ++ii) {
+			const double x = h.GetBinCenter(ii);
+			double y = 20.0;
+			for (double xk : xs) {
+				y += height * std::exp(-0.5 * (x - xk) * (x - xk) / 9.0);
+			}
+			h.SetBinContent(ii, y);
+		}
+	}
+
+	void TestCalfMatch(const std::string& dir) {
+		// a source file of the user : one line of the installed CS137 replaced, a new source
+		const std::string sources = dir + "/sources.txt";
+		{
+			std::ofstream f(sources);
+			f << "; test sources\nCS137 661.700 0.003 85.1\nTESTSRC 500 0 10\nTESTSRC 900 0 20 ; second line\nBAD x\n";
+		}
+		setenv("GENVIEWER_SOURCES", sources.c_str(), 1);
+		const std::string path = dir + "/match.root";
+		auto x = [](double e) { return (e - 5.0) / 0.5; };
+		{
+			TFile f(path.c_str(), "RECREATE");
+			// Cs137 and Co60 at E = 5 + 0.5 x, a peak that is no line, and no Na22 1274.5
+			TH1D h("Mt", "Mt", 4096, 0, 4096);
+			Peaks(h, {x(661.700), x(1005.0), x(1173.228), x(1332.492)});
+			h.Write();
+			// two peaks on three lines equally apart : two ways to put them
+			TH1D a("A", "A", 4096, 0, 4096);
+			Peaks(a, {1000.0, 2000.0});
+			a.Write();
+			// a scaling calibration E = 0.8 x
+			TH1D s("Sc", "Sc", 4096, 0, 4096);
+			Peaks(s, {661.7 / 0.8, 1332.492 / 0.8});
+			s.Write();
+		}
+		std::vector<std::string> out;
+		Viewer::Session s([&out](const std::string& l) { out.push_back(l); }, true);
+		Run(s, {"IN " + path, "CALF MATCH SRC"}, out);
+		Check(Contains(out, "TESTSRC") and Contains(out, "661.7(85.1%)") and Contains(out, "CO60") and Contains(out, "sources.txt") and Contains(out, "line 5"), "CALF MATCH SRC lists the installed sources and the user's file, which replaces a source, and says which line it could not read");
+		for (double e : {661.700, 1005.0, 1173.228, 1332.492}) {
+			Run(s, {"PZOT", "PK " + std::to_string(x(e)), "GFIT Mt," + std::to_string(x(e) - 20) + "," + std::to_string(x(e) + 20)}, out);
+		}
+		Run(s, {"CALF MATCH CS137 CO60 1274.537"}, out);
+		const auto& peaks = s.GetCalPeaks();
+		const auto& r = s.GetCalResult();
+		Check(peaks.size() == 4 and peaks[0].energy and Near(*peaks[0].energy, 661.700, 1e-9) and not peaks[1].energy and peaks[2].energy and Near(*peaks[3].energy, 1332.492, 1e-9), "CALF MATCH gives the peaks their lines and leaves the one that is no line out");
+		Check(r and Near((*r)[0], 5.0, 0.05) and Near((*r)[1], 0.5, 1e-4), "CALF MATCH then fits the calibration");
+		Check(Contains(out, "no peak for 1274.537") and Contains(out, "entry 2") and not s.GetSettings().hascal, "it says which line had no peak, which peak no line, and does not change CAL");
+		Run(s, {"CALF CLR", "PZOT", "PK 1000", "GFIT A,980,1020", "PZOT", "PK 2000", "GFIT A,1980,2020", "CALF MATCH 1000,2000,3000"}, out);
+		Check(Contains(out, "warning") and Contains(out, "check the assignment"), "two ways to put the lines on the peaks give a warning");
+		Run(s, {"CALF MATCH 1000,2000,3000 OFFSET -100,100"}, out);
+		Check(not Contains(out, "check the assignment") and s.GetCalResult() and Near((*s.GetCalResult())[1], 1.0, 1e-3), "OFFSET LO,HI settles it (both ways have gain 1)");
+		Run(s, {"CALF CLR", "PZOT", "PK " + std::to_string(661.7 / 0.8), "GFIT Sc," + std::to_string(661.7 / 0.8 - 20) + "," + std::to_string(661.7 / 0.8 + 20), "CALF MATCH 661.7 SCALE"}, out);
+		Check(s.GetCalResult() and (*s.GetCalResult())[0] == 0.0 and Near((*s.GetCalResult())[1], 0.8, 1e-4) and Contains(out, "SCALE"), "CALF MATCH SCALE : one line on one peak, the offset 0");
+		Run(s, {"PZOT", "PK " + std::to_string(1332.492 / 0.8), "GFIT Sc," + std::to_string(1332.492 / 0.8 - 20) + "," + std::to_string(1332.492 / 0.8 + 20), "CALF 661.7,1332.492"}, out);
+		Check(s.GetCalResult() and (*s.GetCalResult())[0] == 0.0 and Near((*s.GetCalResult())[1], 0.8, 1e-4) and Contains(out, "chi2/ndf"), "SCALE stays for CALF : two peaks give a checked scaling calibration");
+		Run(s, {"CALF FREE", "CALF 661.7,1332.492"}, out);
+		Check(s.GetCalResult() and Near((*s.GetCalResult())[0], 0.0, 0.05) and Contains(out, "A = "), "CALF FREE fits the offset again");
+		const int errors = s.ErrorCount();
+		Run(s, {"CALF MATCH NOSUCH", "CALF MATCH 500", "CALF MATCH 500,900 GAIN 50,60", "CALF MATCH 661.7,x"}, out);
+		Check(s.ErrorCount() == errors + 4, "CALF MATCH : an unknown source, one line, no gain in GAIN and a bad number are errors");
+		unsetenv("GENVIEWER_SOURCES");
+	}
+
+	void TestCalx(const std::string& dir) {
+		const std::string path = dir + "/calx.root";
+		const double lines[3] = {661.657, 1173.228, 1332.492};
+		auto gain = [](int c) { return c == 9 ? 0.75 : 0.5 * (1.0 + 0.01 * c); };
+		{
+			TFile f(path.c_str(), "RECREATE");
+			TH2D m("Cx", "Cx;Raw Energy;channel", 4096, 0, 4096, 16, 0, 16);
+			for (int c = 0; c < 16; ++c) {
+				if (c == 5) {
+					continue;
+				}
+				for (int ii = 1; ii <= 4096; ++ii) {
+					const double xx = m.GetXaxis()->GetBinCenter(ii);
+					double y = 5.0;
+					for (double e : lines) {
+						const double xk = (e - 3.0) / gain(c);
+						y += 2000.0 * std::exp(-0.5 * (xx - xk) * (xx - xk) / 9.0);
+					}
+					m.SetBinContent(ii, c + 1, y);
+				}
+			}
+			m.Write();
+		}
+		const std::string config = dir + "/config.xml";
+		{
+			std::ofstream f(config);
+			f << "<?xml version=\"1.0\"?>\n<Configuration>\n  <!-- a test config -->\n  <Map>\n    <Crate number=\"0\">\n      <Module number=\"0\">\n";
+			for (int c = 0; c < 16; ++c) {
+				if (c == 12) {
+					f << "        <Channel number=\"12\" type=\"x\"/>\n";
+					continue;
+				}
+				f << "        <Channel number=\"" << c << "\" type=\"mtas\">\n          <Calibration model=\"linear\" min=\"0\"> 1 2 </Calibration>\n        </Channel>\n";
+			}
+			f << "      </Module>\n    </Crate>\n  </Map>\n</Configuration>\n";
+		}
+		std::string original;
+		{
+			std::ifstream f(config);
+			original.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+		}
+		std::vector<std::string> out;
+		Viewer::Session s([&out](const std::string& l) { out.push_back(l); }, true);
+		Run(s, {"IN " + path, "CALX Cx CS137 CO60 FWHM 7 MIN 1000"}, out);
+		const auto& t = s.GetCalx();
+		auto row = [&](int c) -> const Viewer::CalxRow* {
+			for (const auto& r : t) {
+				if (r.channel == c) {
+					return &r;
+				}
+			}
+			return nullptr;
+		};
+		bool fits = t.size() == 16;
+		for (int c = 0; fits and c < 16; ++c) {
+			if (c == 5 or c == 9) {
+				continue;
+			}
+			const auto* r = row(c);
+			fits = r and r->status == "ok" and r->points.size() == 3 and Near(r->coef[1], gain(c), 2e-5) and Near(r->coef[0], 3.0, 0.05);
+		}
+		Check(fits, "CALX calibrates each row from its three lines");
+		Check(row(5) and row(5)->status == "low counts" and row(9) and row(9)->status == "outlier" and not row(9)->Good(), "an empty row has low counts, a gain far from the others is an outlier");
+		Run(s, {"CALX"}, out);
+		Check(Contains(out, "0:0:9") and Contains(out, "outlier") and Contains(out, "chi2/ndf"), "CALX alone prints the table");
+		Run(s, {"CALX SHOW 3"}, out);
+		Check(s.GetCalPeaks().size() == 3 and s.GetCalPeaks()[0].plot == "Cx_ch3" and s.GetCalResult() and Near((*s.GetCalResult())[1], gain(3), 2e-5) and s.GetWindows().front().layers.size() == 1 and s.GetWindows().front().layers[0].code == 'P', "CALX SHOW N puts the row in P, shows it, and its peaks in the CALF list");
+		Run(s, {"CALX SHOW 9", "CALX SET 9", "CALX DROP 4", "CALX OK 0"}, out);
+		Check(row(9)->Good() and row(9)->manual and Near(row(9)->coef[1], 0.75, 1e-4) and not row(4)->Good(), "CALX SET takes the CALF result into a row, DROP leaves one out");
+		Run(s, {"CALX DRAW B", "PRINT " + dir + "/calx_b.png"}, out);
+		Check(s.GetWindows().front().graphs.size() == 2 and s.GetWindows().front().graphs[0].t.size() == 14 and std::filesystem::exists(dir + "/calx_b.png"), "CALX DRAW draws the gains against the channel, the flagged ones apart");
+		Run(s, {"CALX WRITE " + dir + "/calx.txt"}, out);
+		Check(std::filesystem::exists(dir + "/calx.txt"), "CALX WRITE writes the table");
+		const std::string next = dir + "/new.xml";
+		Run(s, {"CALX XML " + config + " " + next}, out);
+		std::string written, after;
+		{
+			std::ifstream f(next);
+			written.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+			std::ifstream g(config);
+			after.assign(std::istreambuf_iterator<char>(g), std::istreambuf_iterator<char>());
+		}
+		const auto c3 = Numbers(CalText(written, 3));
+		Check(after == original and c3.size() == 2 and Near(c3[1], gain(3), 2e-5) and Numbers(CalText(written, 4)) == std::vector<double>{1, 2} and Numbers(CalText(written, 5)) == std::vector<double>{1, 2} and Near(Numbers(CalText(written, 9))[1], 0.75, 1e-4), "CALX XML writes a copy with the good channels, the others and the config as they were");
+		Check(CalText(written, 3).front() == ' ' and CalText(written, 3).back() == ' ' and written.find("<!-- a test config -->") != std::string::npos and Contains(out, "not in the config : 12"), "the blanks and comments are kept, and a channel the config has no Calibration for is listed");
+		int errors = s.ErrorCount();
+		Run(s, {"CALX XML " + config + " " + config, "CALX XML " + config + " " + next, "CALX XML " + config + " " + dir + "/n.xml SLOTS 13 CHANNELS 8", "CALX SHOW 77", "CALX Nosuch CS137 CO60"}, out);
+		Check(s.ErrorCount() == errors + 4, "CALX XML over the config, over a file without REPL, a channel not there and a missing plot are errors");
+		// REL : the plot was calibrated with E0 = 1 + 2 x, the correction goes on top
+		Run(s, {"CALX Cx CS137 CO60 FWHM 7 REL", "CALX XML " + config + " " + dir + "/rel.xml"}, out);
+		std::string rel;
+		{
+			std::ifstream f(dir + "/rel.xml");
+			rel.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+		}
+		const auto r3 = Numbers(CalText(rel, 3));
+		Check(r3.size() == 2 and Near(r3[0], 3.0 + gain(3) * 1.0, 0.05) and Near(r3[1], 2.0 * gain(3), 4e-5), "CALX REL puts the new calibration on top of the old one");
+		// SCALE : the offset 0
+		Run(s, {"CALX Cx CS137 CO60 FWHM 7 SCALE"}, out);
+		Check(row(3) and row(3)->coef[0] == 0.0 and Near(row(3)->coef[1], gain(3) * (1.0 + 3.0 / 1000.0), 3e-3), "CALX SCALE fits E = B x");
+		errors = s.ErrorCount();
+		Run(s, {"CALX Cx CS137 CO60 FWHM 7 MIN 1e9", "CALX OK ALL"}, out);
+		Check(s.ErrorCount() == errors and row(3) and row(3)->status == "low counts", "MIN leaves the rows with fewer counts out");
+	}
+
 	/// the windows of two sessions are the same
 	bool SameScreen(Viewer::Session& a, Viewer::Session& b, std::string& why) {
 		auto& wa = a.GetWindows();
@@ -1718,6 +1912,8 @@ int main() {
 	TestScanEnd(dir);
 	TestSnapRate(dir);
 	TestCalf(dir);
+	TestCalfMatch(dir);
+	TestCalx(dir);
 	TestSave(dir);
 	// GENVIEWER_TEST_KEEP keeps the files, to look at the PNGs
 	if (std::getenv("GENVIEWER_TEST_KEEP") == nullptr) {

@@ -104,8 +104,9 @@ namespace Viewer {
 				it->x = p.x;
 				it->dx = p.dx;
 				it->fwhm = p.w;
+				it->area = p.area;
 			} else {
-				this->CalPeaks.push_back({r.hist, p.x, p.dx, p.w, std::nullopt});
+				this->CalPeaks.push_back({r.hist, p.x, p.dx, p.w, std::nullopt, p.area});
 			}
 			added.push_back(FormatValue(p.x, 7));
 		}
@@ -121,104 +122,65 @@ namespace Viewer {
 
 	void Session::CalibrationFit() {
 		std::vector<const CalPeak*> pts;
+		std::vector<CalPoint> points;
 		for (const auto& c : this->CalPeaks) {
 			if (c.energy) {
 				pts.push_back(&c);
+				points.push_back({c.x, c.dx, *c.energy});
 			}
 		}
-		const size_t k = static_cast<size_t>(this->CalDegree) + 1;
+		const size_t k = static_cast<size_t>(this->CalDegree) + (this->CalScale ? 0 : 1);
 		if (pts.size() < k) {
-			throw std::runtime_error("CALF DEG " + std::to_string(this->CalDegree) + " needs " + std::to_string(k) + " peaks with energies, " + std::to_string(pts.size()) + (pts.size() == 1 ? " has one" : " have one"));
+			throw std::runtime_error("CALF DEG " + std::to_string(this->CalDegree) + (this->CalScale ? " SCALE" : "") + " needs " + std::to_string(k) + " peaks with energies, " + std::to_string(pts.size()) + (pts.size() == 1 ? " has one" : " have one"));
 		}
 		for (size_t ii = 1; ii < pts.size(); ++ii) {
 			if (not (*pts[ii]->energy > *pts[ii - 1]->energy)) {
 				throw std::runtime_error("the energies must grow with the position : " + FormatValue(*pts[ii - 1]->energy, 8) + " at " + FormatValue(pts[ii - 1]->x, 7) + " and " + FormatValue(*pts[ii]->energy, 8) + " at " + FormatValue(pts[ii]->x, 7) + " (- skips a peak)");
 			}
 		}
-		// t = x / scale keeps the sums of x^4 in range
-		double scale = 0.0;
-		for (const auto* p : pts) {
-			scale = std::max(scale, std::fabs(p->x));
+		const CalSolution sol = SolveCalibration(points, this->CalDegree, this->CalScale);
+		if (not sol.ok) {
+			throw std::runtime_error("CALF : " + sol.error);
 		}
-		scale = scale > 0.0 ? scale : 1.0;
-		// the error of each energy from the error of its position, through the slope of the calibration ;
-		// the first pass takes the slope of the ends, the second the slope of the first fit
-		const double slope0 = (*pts.back()->energy - *pts.front()->energy) / (pts.back()->x - pts.front()->x);
-		std::vector<double> coef(k, 0.0);
-		std::vector<std::vector<double>> cov;
-		auto slopeAt = [&](double x, bool first) {
-			if (first) {
-				return slope0;
-			}
-			double s = coef[1] / scale;
-			if (k > 2) {
-				s += 2.0 * coef[2] * x / (scale * scale);
-			}
-			return s;
-		};
-		for (int pass = 0; pass < 2; ++pass) {
-			std::vector<std::vector<double>> m(k, std::vector<double>(k, 0.0));
-			std::vector<double> v(k, 0.0);
-			for (const auto* p : pts) {
-				const double se = std::fabs(slopeAt(p->x, pass == 0)) * p->dx;
-				const double w = 1.0 / std::max(se * se, 1e-300);
-				const double t = p->x / scale;
-				std::vector<double> f(k, 1.0);
-				for (size_t j = 1; j < k; ++j) {
-					f[j] = f[j - 1] * t;
-				}
-				for (size_t a = 0; a < k; ++a) {
-					v[a] += w * f[a] * *p->energy;
-					for (size_t b = 0; b < k; ++b) {
-						m[a][b] += w * f[a] * f[b];
-					}
-				}
-			}
-			if (not Invert(m, v)) {
-				throw std::runtime_error("CALF : the peaks do not fix the calibration (two at the same position ?)");
-			}
-			coef = v;
-			cov = m;
-		}
-		const double a = coef[0], b = coef[1] / scale, c = k > 2 ? coef[2] / (scale * scale) : 0.0;
-		const double da = std::sqrt(std::max(cov[0][0], 0.0));
-		const double db = std::sqrt(std::max(cov[1][1], 0.0)) / scale;
-		const double dc = k > 2 ? std::sqrt(std::max(cov[2][2], 0.0)) / (scale * scale) : 0.0;
-		auto energy = [&](double x) { return a + b * x + c * x * x; };
-		double chi2 = 0.0;
+		const double a = sol.coef[0], b = sol.coef[1], c = sol.coef[2];
 		std::ostringstream out;
-		out << "CALF : E = A + B x" << (k > 2 ? " + C x^2" : "") << " from " << pts.size() << " peaks\n";
-		out << "  A = " << FormatValue(a, 8) << " +- " << FormatValue(da, 3) << "\n";
-		out << "  B = " << FormatValue(b, 8) << " +- " << FormatValue(db, 3) << "\n";
-		if (k > 2) {
-			out << "  C = " << FormatValue(c, 8) << " +- " << FormatValue(dc, 3) << "\n";
+		out << "CALF : E = " << (this->CalScale ? "" : "A + ") << "B x" << (this->CalDegree > 1 ? " + C x^2" : "") << " from " << pts.size() << (pts.size() == 1 ? " peak" : " peaks") << (this->CalScale ? " (SCALE : the offset is 0)" : "") << "\n";
+		if (not this->CalScale) {
+			out << "  A = " << FormatValue(a, 8) << " +- " << FormatValue(sol.err[0], 3) << "\n";
+		}
+		out << "  B = " << FormatValue(b, 8) << " +- " << FormatValue(sol.err[1], 3) << "\n";
+		if (this->CalDegree > 1) {
+			out << "  C = " << FormatValue(c, 8) << " +- " << FormatValue(sol.err[2], 3) << "\n";
 		}
 		std::ostringstream table;
 		table << "     #  " << std::left << std::setw(20) << "plot" << std::right << std::setw(12) << "x" << std::setw(9) << "dx" << std::setw(12) << "E given" << std::setw(12) << "E fit" << std::setw(10) << "keV off" << std::setw(8) << "sigma" << std::setw(10) << "FWHM keV" << "\n";
 		std::vector<std::string> far;
+		size_t used = 0;
 		for (size_t ii = 0; ii < this->CalPeaks.size(); ++ii) {
 			const CalPeak& p = this->CalPeaks[ii];
 			if (not p.energy) {
 				continue;
 			}
-			const double fit = energy(p.x);
+			const double fit = sol.fit[used];
+			double off = sol.off[used], sig = sol.sigma[used];
+			++used;
+			// what is left of an exact fit is rounding
+			if (std::fabs(off) < 1e-9 * std::max(1.0, std::fabs(*p.energy))) {
+				off = 0.0;
+				sig = 0.0;
+			}
 			const double slope = b + 2.0 * c * p.x;
-			const double se = std::fabs(slope) * p.dx;
-			const double off = *p.energy - fit;
-			const double sig = se > 0.0 ? off / se : 0.0;
-			chi2 += sig * sig;
-			table << std::setw(6) << ii + 1 << "  " << std::left << std::setw(20) << p.plot << std::right << std::setw(12) << FormatValue(p.x, 7) << std::setw(9) << FormatValue(p.dx, 3) << std::setw(12) << FormatValue(*p.energy, 8) << std::setw(12) << FormatValue(fit, 8) << std::setw(10) << FormatValue(off, 3) << std::setw(8) << FormatValue(sig, 3) << std::setw(10) << FormatValue(std::fabs(slope) * p.fwhm, 4);
+			table << std::setw(6) << ii + 1 << "  " << std::left << std::setw(20) << p.plot << std::right << std::setw(12) << FormatValue(p.x, 7) << std::setw(9) << FormatValue(p.dx, 3) << std::setw(12) << FormatValue(*p.energy, 8) << std::setw(12) << FormatValue(fit, 8) << " " << std::setw(9) << FormatValue(off, 3) << " " << std::setw(7) << FormatValue(sig, 3) << " " << std::setw(9) << FormatValue(std::fabs(slope) * p.fwhm, 4);
 			if (std::fabs(sig) > 3.0) {
 				table << "  <- more than 3 sigma off";
 				far.push_back(std::to_string(ii + 1));
 			}
 			table << "\n";
 		}
-		const size_t ndf = pts.size() - k;
-		if (ndf > 0) {
-			out << "  chi2/ndf = " << FormatValue(chi2 / static_cast<double>(ndf), 4) << " (" << ndf << (ndf == 1 ? " degree" : " degrees") << " of freedom, the errors from the centroid errors)\n";
+		if (sol.ndf > 0) {
+			out << "  chi2/ndf = " << FormatValue(sol.chi2 / static_cast<double>(sol.ndf), 4) << " (" << sol.ndf << (sol.ndf == 1 ? " degree" : " degrees") << " of freedom, the errors from the centroid errors)\n";
 		} else {
-			out << "  as many peaks as parameters : the line goes through them, nothing checks it\n";
+			out << "  as many peaks as parameters : the calibration goes through them, nothing checks it\n";
 		}
 		out << table.str();
 		std::set<std::string> plots;
@@ -626,7 +588,7 @@ namespace Viewer {
 					return true;
 				}
 				std::ostringstream out;
-				out << "CALF list, DEG " << this->CalDegree << (this->CalDegree == 1 ? " (linear)" : " (quadratic)") << "\n";
+				out << "CALF list, DEG " << this->CalDegree << (this->CalDegree == 1 ? " (linear)" : " (quadratic)") << (this->CalScale ? ", SCALE (the offset is 0)" : "") << "\n";
 				out << "     #  " << std::left << std::setw(20) << "plot" << std::right << std::setw(12) << "x" << std::setw(9) << "dx" << std::setw(10) << "FWHM" << std::setw(12) << "E";
 				for (size_t ii = 0; ii < this->CalPeaks.size(); ++ii) {
 					const CalPeak& p = this->CalPeaks[ii];
@@ -692,6 +654,10 @@ namespace Viewer {
 			std::optional<int> degree;
 			for (size_t ii = 0; ii < cmd.args.size(); ++ii) {
 				const std::string a = cmd.args[ii];
+				if (cmd.Upper(ii) == "SCALE" or cmd.Upper(ii) == "FREE") {
+					this->CalScale = cmd.Upper(ii) == "SCALE";
+					continue;
+				}
 				if (cmd.Upper(ii) == "DEG") {
 					double d = 0.0;
 					if (ii + 1 >= cmd.args.size() or not this->Syms.Number(cmd.args[ii + 1], d) or (d != 1.0 and d != 2.0)) {
@@ -736,7 +702,7 @@ namespace Viewer {
 				this->CalPeaks[n].energy = e;
 			}
 			if (std::none_of(this->CalPeaks.begin(), this->CalPeaks.end(), [](const CalPeak& p) { return p.energy.has_value(); })) {
-				this->Out("CALF DEG " + std::to_string(this->CalDegree) + ", no energies given yet");
+				this->Out("CALF DEG " + std::to_string(this->CalDegree) + (this->CalScale ? " SCALE" : "") + ", no energies given yet");
 				return true;
 			}
 			this->CalibrationFit();

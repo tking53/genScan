@@ -16,7 +16,9 @@ set(GENVIEWER_ROOT_LIBS ROOT::Core ROOT::RIO ROOT::Hist ROOT::Graf ROOT::Gpad RO
 add_library(GenViewerCore STATIC ${core_files})
 target_include_directories(GenViewerCore PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 # ROOT_LIBRARIES (root-config --libs) also gives the rpath to ROOT, as for the other executables
-target_link_libraries(GenViewerCore PUBLIC GenScanFitters Eigen3::Eigen ${ROOT_LIBRARIES} ${GENVIEWER_ROOT_LIBS})
+target_link_libraries(GenViewerCore PUBLIC GenScanFitters Eigen3::Eigen pugixml ${ROOT_LIBRARIES} ${GENVIEWER_ROOT_LIBS})
+# the calibration sources : installed to share/genviewer, the source tree's copy when run from the build
+target_compile_definitions(GenViewerCore PRIVATE GENVIEWER_DATA_DIR="${CMAKE_INSTALL_PREFIX}/share/genviewer" GENVIEWER_SOURCE_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
 
 add_executable(GenViewer src/viewermain.cpp src/Console.cpp)
 target_link_libraries(GenViewer PRIVATE GenViewerCore ${FTXUI_LIBRARIES})
@@ -55,3 +57,4 @@ if(CMAKE_BUILD_TYPE STREQUAL "Debug" OR CMAKE_BUILD_TYPE STREQUAL "RelWithDebInf
 endif()
 
 install(TARGETS ${EXE_LIST} DESTINATION bin)
+install(FILES data/gamma_sources.txt DESTINATION share/genviewer)

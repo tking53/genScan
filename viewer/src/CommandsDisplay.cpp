@@ -615,6 +615,7 @@ namespace Viewer {
 		w.layers.clear();
 		w.rates.clear();
 		w.ratecurves.clear();
+		w.graphs.clear();
 		w.is2d = is2d;
 		w.fitdisplay = fitdisplay;
 		w.showfit = false;

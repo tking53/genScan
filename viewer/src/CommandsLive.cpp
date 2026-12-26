@@ -557,6 +557,7 @@ namespace Viewer {
 			w.showfit = false;
 			w.hasview = false;
 			w.message.clear();
+			w.graphs.clear();
 			w.rates = ids;
 			std::string title = "RATE";
 			for (int id : ids) {

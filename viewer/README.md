@@ -115,6 +115,32 @@ CALF 2=1460.82                            ; or the energy of one entry, the othe
 ```
 The fit is weighted by the centroid errors (through the slope, so in keV). It prints A, B (and C) with their errors, chi2/ndf, and for every peak the energy given, the energy of the fit, how far off it is in keV and in sigma (more than 3 sigma is flagged) and its FWHM in keV. A warning says when the peaks come from different plots. **CALF does not change `CAL` or `ECAL`**: it prints the two commands to copy, and `CALF USE` sets both to the last fit. `CALF DEL 3` drops an entry, `CALF CLR` empties the list. The results also go to genviewer.log.
 
+`CALF SCALE` fixes the offset at 0 (E = B x, the scaling calibration often used for MTAS); one peak is then enough, two are checked. `CALF FREE` fits the offset again.
+
+### Matching lines to peaks (CALF MATCH)
+`CALF MATCH` works out which peak of the CALF list is which line, gives them their energies (and clears the others), then runs CALF:
+```
+CALF MATCH CO60 CS137                     ; sources from gamma_sources.txt
+CALF MATCH 661.657,1173.228,1332.492 GAIN 0.4,0.6
+CALF MATCH K40 SCALE                      ; offset 0, one line on the biggest peak in GAIN
+```
+Every pair of peaks against every pair of lines sets a gain and an offset (one peak and one line with SCALE). The lines are put on the nearest peak within the window (TOL, by default the larger of the peak FWHM and 1% of the energy). The assignment with the most lines on peaks wins, then the smallest residual, then the strongest lines. It lists what matched, the lines without a peak and the peaks without a line, and warns when another assignment is almost as good: then GAIN LO,HI and OFFSET LO,HI narrow it. Sum peaks (CO60 2505.7 ...) are used only with SUM.
+
+The sources are in `viewer/data/gamma_sources.txt`, installed to `share/genviewer/gamma_sources.txt`. `~/.genviewer_sources` (or the file named by `GENVIEWER_SOURCES`) is read after it, and a source there replaces the one of the same name. Lines are `SOURCE ENERGY UNCERTAINTY INTENSITY [sum]`, `;` or `#` start comments. `CALF MATCH SRC` lists them. **The values in the installed file have not yet been checked against NNDC.**
+
+### Calibrating every channel of a 2D plot (CALX)
+```
+CALX Raw CO60 K40 FWHM 60 MIN 5000 GAIN 0.8,1.5
+CALX                         ; the table
+CALX DRAW B                  ; the gains against the channel
+CALX SHOW 44                 ; channel 44 in P, its peaks in the CALF list
+CALX SET 44                  ; after fitting it by hand and CALF : the row takes that calibration
+CALX XML config.xml new.xml  ; a copy of the config with the new calibrations
+```
+For each y row (a channel, as in `Raw`) with at least MIN counts (1000) CALX finds the peaks (the FIND settings or FWHM, in x units, within X LO,HI), matches the lines as CALF MATCH does, fits each matched peak with one gaussian and fits E = A + B x (DEG 2: + C x^2, SCALE: A = 0). The status is `ok`, `low counts`, `no match`, `too few fits`, `unchecked` (as many peaks as parameters, so nothing checks it), `poor fit` (a peak more than 5 sigma off) or `outlier` (a gain more than 3 spreads, 1.4826 MAD, from the median of the ok rows). `CALX OK N` takes a flagged row, `CALX OK ALL` all of them, `CALX DROP N` leaves one out, `CALX WRITE file.txt` writes the table.
+
+`CALX XML in.xml out.xml` writes a copy of a genScan config in which the `<Calibration>` of every good row is replaced; `in.xml` is never changed and the changes are listed. The row is the global channel `slots*channels*crate + channels*module + channel`, with GenScanor's `--max_slots` (13) and `--max_channels` (16), given by SLOTS and CHANNELS when the scan used others. For a plot that is already calibrated (`Cal`) add REL: the new polynomial is put on top of the old one from the config. CALX does not know whether the result is right: look at `CALX DRAW` and `CALX SHOW` of the flagged rows before using the file.
+
 ## Not included
 - Zeroing.
 - damm's other .his file editing (HOU, HGEN, HSET, HRAN, HZOT, FADD ...): use GenHMerge or ROOT macros.

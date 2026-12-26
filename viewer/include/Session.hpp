@@ -25,6 +25,7 @@
 #include "PlotSource.hpp"
 #include "ViewerCommand.hpp"
 #include "ViewerFit.hpp"
+#include "Calibration.hpp"
 
 class TPad;
 
@@ -51,6 +52,30 @@ namespace Viewer {
 		std::string plot;
 		double x = 0.0, dx = 0.0, fwhm = 0.0;
 		std::optional<double> energy;
+		double area = 0.0;
+	};
+
+	/// CALX : a peak of one channel, the line it is, where it was fitted and how far off the calibration
+	struct CalxPoint {
+		double e = 0.0, x = 0.0, dx = 0.0, fwhm = 0.0, sigma = 0.0;
+	};
+
+	/// CALX : the calibration of one channel (one y row of the 2D plot)
+	struct CalxRow {
+		int channel = 0;
+		int ybin = 0;
+		double counts = 0.0;
+		int found = 0, matched = 0;
+		std::vector<double> coef, err;
+		double chi2 = 0.0;
+		int ndf = 0;
+		double worst = 0.0;
+		std::vector<CalxPoint> points;
+		/// ok, low counts, no match, too few fits, poor fit, outlier, set by hand, dropped
+		std::string status;
+		bool dropped = false, accepted = false, manual = false;
+		/// written by CALX XML : a calibration that was ok, or accepted (CALX OK), or set by hand (CALX SET)
+		bool Good() const { return not this->dropped and not this->coef.empty() and (this->status == "ok" or this->accepted or this->manual); }
 	};
 
 	/// one window of the FIG layout and what is shown in it
@@ -157,8 +182,11 @@ namespace Viewer {
 		/// DRATE : the monitors drawn in the window instead of plots, with their histories
 		std::vector<int> rates;
 		std::vector<RateCurve> ratecurves;
-		/// plots or rate histories to draw
-		bool Shown() const { return not this->layers.empty() or not this->rates.empty(); }
+		/// CALX DRAW : points (t is the channel) with the titles of the axes
+		std::vector<RateCurve> graphs;
+		std::string graphx, graphy;
+		/// plots, rate histories or CALX graphs to draw
+		bool Shown() const { return not this->layers.empty() or not this->rates.empty() or not this->graphs.empty(); }
 		/// the cursor y when , and . set the expand limits, their lines reach up to it
 		std::optional<double> explotop, exphitop;
 		/// the cursor y when the sum region limits were set (A key), and when the fit region limits were set
@@ -292,6 +320,7 @@ namespace Viewer {
 		const std::vector<CalPeak>& GetCalPeaks() const { return this->CalPeaks; }
 		/// the last CALF fit, A B C of E = A + B x + C x^2
 		const std::optional<std::array<double, 3>>& GetCalResult() const { return this->CalResult; }
+		const std::vector<CalxRow>& GetCalx() const { return this->Calx; }
 		DisplaySettings& GetSettings() { return this->Settings; }
 		Render* GetRender() { return this->Draw.get(); }
 		std::shared_ptr<PlotSource> GetSource(char code);
@@ -368,6 +397,28 @@ namespace Viewer {
 		void UpdateRateWindows();
 		/// a live source that still runs, or a snapshot of one
 		bool Running(const std::shared_ptr<PlotSource>& src) const;
+
+		// CALF MATCH and CALX, CommandsCalib.cpp
+		bool CalibCommand(const CommandLine& cmd);
+		/// the calibration sources, read once
+		const std::map<std::string, std::vector<GammaLine>>& GammaTable();
+		/// the energies, source names and options of CALF MATCH and CALX from argument start
+		struct CalArgs {
+			std::vector<GammaLine> lines;
+			MatchOptions match;
+			std::optional<int> degree;
+			std::optional<double> min, fwhm;
+			std::optional<std::pair<double, double>> xrange, rows;
+			bool sum = false, rel = false, scale = false, free = false;
+			std::optional<int> slots, channels;
+			std::vector<std::string> names;
+		};
+		CalArgs ParseCalArgs(const CommandLine& cmd, size_t start);
+		void CalfMatch(const CommandLine& cmd);
+		void CalxRun(const CommandLine& cmd);
+		void CalxTable();
+		void CalxXml(const std::string& in, const std::string& out, bool replace);
+		CalxRow& CalxFind(const CommandLine& cmd, size_t ii);
 
 		// CALF, SAVE and VIEW, CommandsSave.cpp
 		bool SaveCommand(const CommandLine& cmd);
@@ -480,7 +531,23 @@ namespace Viewer {
 		/// CALF : the fitted peaks, the degree of the calibration (1 linear, 2 quadratic) and its last result
 		std::vector<CalPeak> CalPeaks;
 		int CalDegree;
+		/// CALF SCALE : the offset fixed at 0 (E = B x), CALF FREE : fitted again
+		bool CalScale;
 		std::optional<std::array<double, 3>> CalResult;
+		/// CALX : the channels, the plot and file code they came from, a fit on calibrated energies (REL), the
+		/// degree and lines used, the slots and channels of the scan's channel map (GenScanor --max_slots --max_channels)
+		std::vector<CalxRow> Calx;
+		std::string CalxPlot;
+		char CalxCode;
+		bool CalxRelative;
+		bool CalxScale;
+		int CalxDegree;
+		std::vector<GammaLine> CalxLines;
+		int CalxSlots, CalxChannels;
+		/// the gamma lines of the calibration sources and the files they came from
+		std::map<std::string, std::vector<GammaLine>> Gammas;
+		std::vector<std::string> GammaFiles;
+		bool GammaLoaded;
 		/// SNAP : the copies behind file code T
 		std::shared_ptr<SnapshotSource> Snapshot;
 		/// RATE : the monitors, the next ID, the sampling period, the last sample and the one being read
