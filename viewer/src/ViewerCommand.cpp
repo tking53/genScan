@@ -429,4 +429,30 @@ namespace Viewer {
 		}
 		return -1;
 	}
+
+	int PrefixHistory(const std::vector<std::string>& history, const std::string& prefix, int from, int step, const std::string& skip) {
+		const std::string wanted = ToUpper(prefix);
+		const int size = static_cast<int>(history.size());
+		for (int ii = from + step; ii >= 0 and ii < size; ii += step) {
+			const std::string& entry = history[static_cast<size_t>(ii)];
+			if (entry != skip and ToUpper(entry).compare(0, wanted.size(), wanted) == 0) {
+				return ii;
+			}
+		}
+		return -1;
+	}
+
+	std::string LastWord(const std::string& line) {
+		std::string text = line.substr(0, line.find(';'));
+		const auto gap = [](char c) { return c == ' ' or c == '\t' or c == ','; };
+		size_t end = text.size();
+		while (end > 0 and gap(text[end - 1])) {
+			--end;
+		}
+		size_t start = end;
+		while (start > 0 and not gap(text[start - 1])) {
+			--start;
+		}
+		return text.substr(start, end - start);
+	}
 } // namespace Viewer

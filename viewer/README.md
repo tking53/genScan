@@ -27,7 +27,9 @@ Any ROOT file can be opened, not only genScan output:
 
 In the console:
 - Tab completes the command name, a file path after `IN QF RF SF OU BAN CMD PRINT`, or a plot name of the file code given in the line (N without one).
-- Up and Down step through the history, and Escape or Ctrl-U clears the line.
+- Up and Down (or Ctrl-P and Ctrl-N) step through the history. With text typed they go only through the commands that start with it, case blind: `GF` then Up gives the last `GFIT`, Up again the one before; Down past the newest gives back what you typed. Escape or Ctrl-U clears the line.
+- The readline keys of a shell: Ctrl-A / Ctrl-E start / end of the line, Ctrl-B / Ctrl-F one character back / on, Ctrl-D deletes the character under the cursor (it never quits), Ctrl-K deletes to the end of the line, Ctrl-Y puts back what Ctrl-K, Ctrl-U, Ctrl-W or Alt-D deleted, Alt-. puts in the last word of the command before (press it again for older ones), Ctrl-L clears the output.
+- Ctrl-C drops the line being typed (and a Ctrl-R search) and GenViewer keeps running; `END` quits. Ctrl-Z suspends it as in a shell, `fg` brings it back. On macOS, Alt-. needs Option as Meta (Terminal: Settings > Profiles > Keyboard > Use Option as Meta key; iTerm2: Profiles > Keys > Left Option key: Esc+).
 - Ctrl-R searches the history backwards as in bash, case blind: type part of a command, Ctrl-R again for older ones, Enter runs the one shown, Escape or Ctrl-G puts the line back, any other key (arrows, Tab) leaves it on the line to edit.
 - Option+Left / Option+Right on macOS (Alt or Ctrl + arrows on Linux) skip a word on the command line, Option/Alt+Backspace or Ctrl-W delete the word before the cursor, Alt-D the word after it. A word ends at blanks, `,`, `(`, `)`, `;` and `=`, so `MTAS_3300,MTAS_3310` is two words and a path is one. The codes of macOS Terminal (`ESC b` / `ESC f`), iTerm2 and Linux terminals (`ESC[1;3D` / `C`, `ESC[1;5D` / `C`) all work.
 - The mouse wheel or trackpad, and PgUp and PgDn, scroll the output.

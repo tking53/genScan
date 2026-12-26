@@ -70,6 +70,11 @@ namespace Viewer {
 	/// ctrl-r : the newest history entry before entry 'before' that holds text (case blind), -1 for none ;
 	/// entries equal to 'skip' are passed over, so that ctrl-r again does not show the same command twice
 	int SearchHistory(const std::vector<std::string>& history, const std::string& text, int before, const std::string& skip = std::string());
+	/// UP / DOWN with text typed : the next command starting with prefix (case blind) from the one at from, older (step -1)
+	/// or newer (step 1), passing over one equal to skip (the line shown) ; -1 when there is none
+	int PrefixHistory(const std::vector<std::string>& history, const std::string& prefix, int from, int step, const std::string& skip = std::string());
+	/// alt-. : the last word of a command, a ; comment left out, empty when it has none
+	std::string LastWord(const std::string& line);
 } // namespace Viewer
 
 #endif

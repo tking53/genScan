@@ -1097,6 +1097,14 @@ namespace {
 		Check(Viewer::SearchHistory(h, "DD MAT", 4) == 2, "and the next older one, case blind");
 		Check(Viewer::SearchHistory(h, "dd m", 6, "dd matrix") == 2, "a command equal to the one shown is passed over");
 		Check(Viewer::SearchHistory(h, "zzz", 6) == -1 and Viewer::SearchHistory(h, "", 6) == -1, "no match, no text");
+		{
+			const std::vector<std::string> p = {"GFIT Peak1", "D Raw", "gfit Late,2", "D Raw", "GFIT Peak1"};
+			Check(Viewer::PrefixHistory(p, "gf", 5, -1, "gf") == 4 and Viewer::PrefixHistory(p, "gf", 4, -1, "GFIT Peak1") == 2, "UP with text typed : the older commands starting with it, case blind");
+			Check(Viewer::PrefixHistory(p, "d", 5, -1, "d") == 3 and Viewer::PrefixHistory(p, "d", 3, -1, "D Raw") == -1, "the same command again further back is passed over");
+			Check(Viewer::PrefixHistory(p, "gf", 2, 1, "gfit Late,2") == 4 and Viewer::PrefixHistory(p, "gf", 4, 1, "GFIT Peak1") == -1, "DOWN : the newer ones, none past the newest");
+			Check(Viewer::PrefixHistory(p, "", 5, -1, "") == 4 and Viewer::PrefixHistory(p, "", 4, -1, "GFIT Peak1") == 3, "nothing typed : every command");
+			Check(Viewer::LastWord("ZZB two,Peak1") == "Peak1" and Viewer::LastWord("D 3 ; a note") == "3" and Viewer::LastWord("END  ") == "END" and Viewer::LastWord("; all comment").empty(), "alt-. : the last word, a comment left out");
+		}
 	}
 
 	/// a GenScanor stand in : answers INFO with the pid of a child that ends soon, LIST and one plot, then closes

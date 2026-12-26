@@ -19,7 +19,7 @@ namespace Viewer {
 		static long long HistorySize(std::string& problem);
 		/// a line for the output pane
 		void Add(const std::string& line);
-		/// runs until END or ctrl-c, the ROOT events and the session are served between the terminal events
+		/// runs until END (ctrl-c clears the line), the ROOT events and the session are served between the terminal events
 		int Run(Session& session);
 
 	private:

@@ -133,6 +133,28 @@ namespace Viewer {
 			return at;
 		}
 
+		/// one character left or right of at, a UTF-8 character can be several bytes
+		int CharLeft(const std::string& text, int at) {
+			if (at > 0) {
+				--at;
+			}
+			while (at > 0 and (static_cast<unsigned char>(text[static_cast<size_t>(at)]) & 0xC0) == 0x80) {
+				--at;
+			}
+			return at;
+		}
+
+		int CharRight(const std::string& text, int at) {
+			const int size = static_cast<int>(text.size());
+			if (at < size) {
+				++at;
+			}
+			while (at < size and (static_cast<unsigned char>(text[static_cast<size_t>(at)]) & 0xC0) == 0x80) {
+				++at;
+			}
+			return at;
+		}
+
 		/// the command line with a solid white block for the cursor, FTXUI's own cursor is a blinking bar
 		ftxui::Element DrawCommand(const std::string& command, int cursor) {
 			using namespace ftxui;
@@ -160,8 +182,21 @@ namespace Viewer {
 		// which step through the history ; to select text hold Option (iTerm2) or Shift (Linux terminals),
 		// or turn off View > Allow Mouse Reporting in macOS Terminal, see the README
 		screen.TrackMouse(true);
+		// ctrl-c clears the line as in a shell instead of quitting, END quits
+		screen.ForceHandleCtrlC(false);
 		std::string command;
 		int historypos = -1;
+		// UP / DOWN : the commands starting with what was typed (prefix), recalled is the one on the line,
+		// a line edited after it starts again from the newest command with the new text
+		std::string prefix;
+		std::string recalled;
+		// ctrl-k, ctrl-u, ctrl-w and alt-d keep what they delete for ctrl-y
+		std::string killed;
+		// alt-. : the last word of an older command each time it is pressed again, the one put in replaced
+		bool yanking = false;
+		int yankfrom = 0;
+		int yankat = 0;
+		int yanklength = 0;
 		// ctrl-r : the reverse search through the history, as in bash
 		bool searching = false;
 		bool failing = false;
@@ -190,6 +225,7 @@ namespace Viewer {
 			std::string line = command;
 			set("");
 			historypos = -1;
+			recalled.clear();
 			scroll = 0;
 			const bool answer = session.Prompting();
 			// the answer to a question of GenViewer (a banana ID ...) is not a command to recall
@@ -210,10 +246,28 @@ namespace Viewer {
 			if (match >= 0) {
 				set(found());
 				historypos = match;
+				recalled = command;
+				prefix.clear();
 			}
 		};
 		Component root = CatchEvent(input, [&](Event event) {
 			const Event ctrlr = Event::Special("\x12");
+			// alt-. pressed again goes on to an older command, any other key ends it (not the redraws and the mouse)
+			const bool wasyanking = yanking;
+			if (event != Event::Custom and not event.is_mouse()) {
+				yanking = false;
+			}
+			if (event == Event::CtrlC) {
+				// as in a shell : the line (and a ctrl-r search) is dropped, a fresh prompt
+				searching = false;
+				historypos = -1;
+				recalled.clear();
+				if (not command.empty()) {
+					this->Add((session.Prompting() ? session.PromptText() + " " : std::string("> ")) + command + "^C");
+				}
+				set("");
+				return true;
+			}
 			if (event == ctrlr and not searching) {
 				searching = true;
 				failing = false;
@@ -269,21 +323,33 @@ namespace Viewer {
 				// any other key : the command found is kept on the line and the key does what it does
 				accept();
 			}
-			if (event == Event::ArrowUp) {
-				if (not this->History.empty()) {
-					historypos = (historypos < 0) ? static_cast<int>(this->History.size()) - 1 : std::max(0, historypos - 1);
-					set(this->History[static_cast<size_t>(historypos)]);
+			// UP and ctrl-p older, DOWN and ctrl-n newer, of the commands starting with the text typed
+			if (event == Event::ArrowUp or event == Event::CtrlP) {
+				int from = historypos;
+				if (historypos < 0 or command != recalled) {
+					prefix = command;
+					from = static_cast<int>(this->History.size());
+				}
+				const int at = PrefixHistory(this->History, prefix, from, -1, command);
+				if (at >= 0) {
+					historypos = at;
+					set(this->History[static_cast<size_t>(at)]);
+					recalled = command;
 				}
 				return true;
 			}
-			if (event == Event::ArrowDown) {
-				if (historypos >= 0) {
-					++historypos;
-					if (historypos >= static_cast<int>(this->History.size())) {
-						historypos = -1;
-						set("");
+			if (event == Event::ArrowDown or event == Event::CtrlN) {
+				if (historypos >= 0 and command == recalled) {
+					const int at = PrefixHistory(this->History, prefix, historypos, 1, command);
+					if (at >= 0) {
+						historypos = at;
+						set(this->History[static_cast<size_t>(at)]);
+						recalled = command;
 					} else {
-						set(this->History[static_cast<size_t>(historypos)]);
+						// past the newest : the text typed comes back
+						historypos = -1;
+						recalled.clear();
+						set(prefix);
 					}
 				}
 				return true;
@@ -343,6 +409,81 @@ namespace Viewer {
 				}
 				return true;
 			}
+			// the readline keys of a shell
+			{
+				const int size = static_cast<int>(command.size());
+				cursor = std::clamp(cursor, 0, size);
+				if (event == Event::CtrlA) {
+					cursor = 0;
+					return true;
+				}
+				if (event == Event::CtrlE) {
+					cursor = size;
+					return true;
+				}
+				if (event == Event::CtrlB) {
+					cursor = CharLeft(command, cursor);
+					return true;
+				}
+				if (event == Event::CtrlF) {
+					cursor = CharRight(command, cursor);
+					return true;
+				}
+				if (event == Event::CtrlD) {
+					// the character under the cursor, never quits
+					const int to = CharRight(command, cursor);
+					command.erase(static_cast<size_t>(cursor), static_cast<size_t>(to - cursor));
+					return true;
+				}
+				if (event == Event::CtrlK) {
+					if (cursor < size) {
+						killed = command.substr(static_cast<size_t>(cursor));
+						command.erase(static_cast<size_t>(cursor));
+					}
+					return true;
+				}
+				if (event == Event::CtrlY) {
+					command.insert(static_cast<size_t>(cursor), killed);
+					cursor += static_cast<int>(killed.size());
+					return true;
+				}
+				if (event == Event::CtrlL) {
+					this->Lines.clear();
+					scroll = 0;
+					this->Changed = true;
+					return true;
+				}
+				if (event.input() == "\x1b.") {
+					// the last word of the command before, again : of the one before that
+					if (wasyanking) {
+						command.erase(static_cast<size_t>(yankat), static_cast<size_t>(yanklength));
+						cursor = yankat;
+					} else {
+						yankfrom = static_cast<int>(this->History.size());
+						yankat = cursor;
+						yanklength = 0;
+					}
+					for (int ii = yankfrom - 1; ii >= 0; --ii) {
+						const std::string word = LastWord(this->History[static_cast<size_t>(ii)]);
+						if (not word.empty()) {
+							yankfrom = ii;
+							yanklength = static_cast<int>(word.size());
+							command.insert(static_cast<size_t>(yankat), word);
+							cursor = yankat + yanklength;
+							break;
+						}
+					}
+					if (wasyanking and cursor == yankat) {
+						// no older word : the last one found stays
+						const std::string word = yankfrom < static_cast<int>(this->History.size()) ? LastWord(this->History[static_cast<size_t>(yankfrom)]) : std::string();
+						command.insert(static_cast<size_t>(yankat), word);
+						yanklength = static_cast<int>(word.size());
+						cursor = yankat + yanklength;
+					}
+					yanking = true;
+					return true;
+				}
+			}
 			// words : option / alt + arrows (ESC b / ESC f on macOS Terminal, ESC[1;3D / C on iTerm2 and Linux,
 			// ESC[1;5D / C ctrl + arrows, ESC[1;9D / C older iTerm2) move over a word, option / alt + backspace
 			// and ctrl-w delete the word before the cursor, alt-d the word after it
@@ -360,18 +501,27 @@ namespace Viewer {
 				}
 				if (in == "\x1b\x7f" or in == "\x1b\x08" or in == "\x17") {
 					const int from = WordLeft(command, cursor);
+					if (from < cursor) {
+						killed = command.substr(static_cast<size_t>(from), static_cast<size_t>(cursor - from));
+					}
 					command.erase(static_cast<size_t>(from), static_cast<size_t>(cursor - from));
 					cursor = from;
 					return true;
 				}
 				if (in == "\x1b" "d") {
 					const int to = WordRight(command, cursor);
+					if (to > cursor) {
+						killed = command.substr(static_cast<size_t>(cursor), static_cast<size_t>(to - cursor));
+					}
 					command.erase(static_cast<size_t>(cursor), static_cast<size_t>(to - cursor));
 					return true;
 				}
 			}
 			// escape and ctrl-u clear the line, as in a shell
 			if (event == Event::Escape or event == Event::Special("\x15")) {
+				if (event != Event::Escape and not command.empty()) {
+					killed = command;
+				}
 				set("");
 				return true;
 			}
