@@ -83,6 +83,20 @@ namespace Viewer {
 		int ndf = 0;
 		double emin = 0.0, emax = 0.0;
 	};
+	/// DRIFT : one time slice, the peak (and the second peak) fitted in it, the correction x -> factor x + offset
+	struct DriftSlice {
+		int blo = 0, bhi = 0;
+		double tlo = 0.0, thi = 0.0, counts = 0.0;
+		bool fitted = false;
+		double x = 0.0, dx = 0.0, fwhm = 0.0, area = 0.0;
+		double x2 = 0.0, dx2 = 0.0;
+		double factor = 1.0, dfactor = 0.0, offset = 0.0;
+		/// ok, low counts, fit failed, jump, dropped
+		std::string status;
+		bool dropped = false, accepted = false;
+		bool Good() const { return this->fitted and not this->dropped and (this->status == "ok" or this->accepted); }
+	};
+
 	/// CALW : damm's W(x) = A + B sqrt(x) + C x in x units, and FWHM(E)^2 = a + b E + c E^2 in keV
 	struct CalwFit {
 		std::vector<double> fw, kev;
@@ -369,6 +383,7 @@ namespace Viewer {
 		const std::vector<EffSource>& GetEffSources() const { return this->EffSources; }
 		const std::vector<EffPoint>& GetEffPoints() const { return this->EffPoints; }
 		const std::optional<CalwFit>& GetCalw() const { return this->CalwResult; }
+		const std::vector<DriftSlice>& GetDrift() const { return this->Drift; }
 		DisplaySettings& GetSettings() { return this->Settings; }
 		Render* GetRender() { return this->Draw.get(); }
 		std::shared_ptr<PlotSource> GetSource(char code);
@@ -474,6 +489,13 @@ namespace Viewer {
 		void EffAdd(const CommandLine& cmd);
 		void EffFitNow(bool quiet);
 		void EffDraw();
+		/// DRIFT (CommandsDrift.cpp)
+		void DriftCommand(const CommandLine& cmd);
+		void DriftRun(const CommandLine& cmd);
+		void DriftTable();
+		DriftSlice& DriftFind(const CommandLine& cmd);
+		std::unique_ptr<TH1D> DriftProjection(const DriftSlice& s, const std::string& name);
+		void DriftFix();
 
 		// CALF, SAVE and VIEW, CommandsSave.cpp
 		bool SaveCommand(const CommandLine& cmd);
@@ -603,6 +625,15 @@ namespace Viewer {
 		std::optional<EffFit> EffResult;
 		int CalwDegree;
 		std::optional<CalwFit> CalwResult;
+		std::vector<DriftSlice> Drift;
+		std::string DriftPlot;
+		char DriftCode;
+		/// the time on the x axis (X), else on y (the MTAS plots)
+		bool DriftTimeX;
+		bool DriftTwo;
+		double DriftRef, DriftRef2;
+		/// the fit windows of the peaks, in x units of the energy axis
+		double DriftLo, DriftHi, DriftLo2, DriftHi2;
 		int CalxDegree;
 		std::vector<GammaLine> CalxLines;
 		int CalxSlots, CalxChannels;

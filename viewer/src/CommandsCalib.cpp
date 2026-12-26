@@ -337,14 +337,19 @@ namespace Viewer {
 				if (m.line[k] < 0) {
 					continue;
 				}
+				// FIT from the found width (GFIT would start from the tallest bin), the position free over the window
 				FitSetup fs;
 				FitPeak fp;
 				fp.x = peaks[k].x;
 				fp.w = peaks[k].fwhm;
 				fs.peaks = {fp};
 				const double lo = peaks[k].x - 1.5 * peaks[k].fwhm, hi = peaks[k].x + 1.5 * peaks[k].fwhm;
+				fs.dxmax = 0.5 * (hi - lo);
+				fs.xstep = std::max(0.2, 0.02 * peaks[k].fwhm);
+				fs.fwlo = 0.25;
+				fs.fwhi = 4.0;
 				std::string message;
-				FitResult r = DoFit(*proj, lo, hi, fs, FitMethod::GFIT, message);
+				FitResult r = DoFit(*proj, lo, hi, fs, FitMethod::FIT, message);
 				if (not r.valid or r.peaks.empty() or not (r.peaks.front().dx > 0.0) or r.peaks.front().x < lo or r.peaks.front().x > hi) {
 					continue;
 				}
@@ -607,6 +612,10 @@ namespace Viewer {
 		}
 		if (v == "EFF") {
 			return this->EffCommand(cmd);
+		}
+		if (v == "DRIFT") {
+			this->DriftCommand(cmd);
+			return true;
 		}
 		if (v == "CALF" and not cmd.args.empty() and cmd.Upper(0) == "MATCH") {
 			this->CalfMatch(cmd);

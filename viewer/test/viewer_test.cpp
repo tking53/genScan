@@ -1870,6 +1870,98 @@ namespace {
 		unsetenv("GENVIEWER_SOURCES");
 	}
 
+	void TestDrift(const std::string& dir) {
+		// a peak at 1000 g(t) (and 1500 g(t)) : a slow drift, nothing from 60 to 80 s, a step at 120 s, one bad second at 40 s
+		auto gain = [](int t) { return t == 40 ? 1.015 : t < 120 ? 1.0 + 0.0001 * t : 1.02; };
+		auto fill = [](TH2D& h, int t, double x0, double area, bool timex) {
+			for (int e = 1; e <= 2048; ++e) {
+				const double x = e - 0.5;
+				const double y = 0.5 + area / (5.0 * std::sqrt(2.0 * M_PI)) * std::exp(-0.5 * (x - x0) * (x - x0) / 25.0);
+				if (timex) {
+					h.SetBinContent(t + 1, e, h.GetBinContent(t + 1, e) + y);
+				} else {
+					h.SetBinContent(e, t + 1, h.GetBinContent(e, t + 1) + y);
+				}
+			}
+		};
+		const std::string path = dir + "/drift.root";
+		{
+			TFile f(path.c_str(), "RECREATE");
+			TH2D d("Dr", "Dr;Energy;Run Time (s)", 2048, 0, 2048, 200, 0, 200);
+			TH2D x("Dx", "Dx;Run Time (s);Energy", 200, 0, 200, 2048, 0, 2048);
+			TH2D t("Dt", "Dt;Energy;Run Time (s)", 2048, 0, 2048, 200, 0, 200);
+			for (int s = 0; s < 200; ++s) {
+				// a drift of 60 %, without the gap
+				fill(t, s, 1000.0 * (1.0 + 0.003 * s), 600.0, false);
+				if (s >= 60 and s < 80) {
+					continue;
+				}
+				fill(d, s, 1000.0 * gain(s), 600.0, false);
+				fill(d, s, 1500.0 * gain(s), 600.0, false);
+				fill(x, s, 1000.0 * gain(s), 600.0, true);
+			}
+			d.Write();
+			x.Write();
+			t.Write();
+		}
+		std::vector<std::string> out;
+		Viewer::Session s([&out](const std::string& l) { out.push_back(l); }, true);
+		Run(s, {"IN " + path, "DRIFT Dr PEAK 1010 FWHM 12 REF 1000"}, out);
+		const auto& d = s.GetDrift();
+		bool right = not d.empty();
+		bool gap = false;
+		int jumps = 0, bad = -1;
+		for (size_t k = 0; k < d.size(); ++k) {
+			const auto& sl = d[k];
+			if (sl.thi - sl.tlo > 10.0) {
+				gap = true;
+			}
+			if (sl.status == "jump") {
+				++jumps;
+				bad = static_cast<int>(sl.tlo);
+				continue;
+			}
+			if (sl.thi - sl.tlo == 1.0) {
+				right = right and sl.fitted and Near(sl.factor, 1.0 / gain(static_cast<int>(sl.tlo)), 3e-4);
+			}
+		}
+		Check(right, "DRIFT : the factor of each slice brings the peak back to REF");
+		Check(gap and jumps == 1 and bad == 40, "the empty time makes one long slice, the bad second is the one jump, the step is not one");
+		Run(s, {"DRIFT"}, out);
+		Check(Contains(out, "factor") and Contains(out, "jump"), "DRIFT alone prints the table");
+		Run(s, {"DRIFT FIX"}, out);
+		Check(Contains(out, "DRIFT FIX") and Contains(out, "corrected") and s.GetWindows().front().layers.size() == 2, "DRIFT FIX sums the slices corrected and as they are, both shown");
+		// the FWHM of the corrected sum near the 11.8 of one slice, the plain one much wider
+		bool narrower = false;
+		for (const auto& l : out) {
+			double a = 0.0, b = 0.0;
+			if (std::sscanf(l.c_str(), "  the peak : FWHM %lf at %*f as they are, %lf", &a, &b) == 2) {
+				narrower = a > 15.0 and b < 12.5;
+			}
+		}
+		Check(narrower, "the corrected sum has the width of one slice again");
+		Run(s, {"DRIFT DRAW", "PRINT " + dir + "/drift.png", "DRIFT SHOW 3", "DRIFT DROP 2", "DRIFT OK 1"}, out);
+		Check(std::filesystem::exists(dir + "/drift.png") and not s.GetDrift()[1].Good() and s.GetWindows().front().layers.size() == 1 and s.GetWindows().front().layers[0].name == "Dr_t3", "DRIFT DRAW, SHOW N in P and DROP");
+		Run(s, {"DRIFT WRITE " + dir + "/drift.txt"}, out);
+		Check(std::filesystem::exists(dir + "/drift.txt"), "DRIFT WRITE writes the table");
+		Run(s, {"DRIFT Dr PEAK 1010 PEAK2 1515 FWHM 12 REF 1000 1500"}, out);
+		bool two = true;
+		for (const auto& sl : s.GetDrift()) {
+			if (sl.fitted and sl.status == "ok" and sl.thi - sl.tlo == 1.0) {
+				two = two and Near(sl.factor, 1.0 / gain(static_cast<int>(sl.tlo)), 3e-4) and Near(sl.offset, 0.0, 0.5);
+			}
+		}
+		Check(two, "PEAK2 : a gain and an offset from two peaks");
+		Run(s, {"DRIFT Dx PEAK 1010 FWHM 12 REF 1000 X"}, out);
+		Check(not s.GetDrift().empty() and Near(s.GetDrift().front().factor, 1.0, 3e-4), "X : the time on the x axis");
+		Run(s, {"DRIFT Dt PEAK 1000 WIN 980,1020 FWHM 12 REF FIRST TRACK"}, out);
+		const auto& t = s.GetDrift();
+		Check(not t.empty() and t.back().fitted and Near(t.back().factor, 1.0 / (1.0 + 0.003 * t.back().tlo), 5e-4), "TRACK follows a drift bigger than the window");
+		int errors = s.ErrorCount();
+		Run(s, {"DRIFT Dr", "DRIFT Dr PEAK 1030 PEAK2 1545 REF 1000", "DRIFT Dr PEAK 1030 REF 1000 1500", "DRIFT SHOW 999", "DRIFT Dr PEAK 1030 SLICE 0"}, out);
+		Check(s.ErrorCount() == errors + 5, "DRIFT : no PEAK, one REF for two peaks, two for one, a slice not there and SLICE 0 are errors");
+	}
+
 	/// the windows of two sessions are the same
 	bool SameScreen(Viewer::Session& a, Viewer::Session& b, std::string& why) {
 		auto& wa = a.GetWindows();
@@ -2056,6 +2148,7 @@ int main() {
 	TestCalx(dir);
 	TestCalw(dir);
 	TestEff(dir);
+	TestDrift(dir);
 	TestSave(dir);
 	// GENVIEWER_TEST_KEEP keeps the files, to look at the PNGs
 	if (std::getenv("GENVIEWER_TEST_KEEP") == nullptr) {

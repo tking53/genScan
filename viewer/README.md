@@ -160,6 +160,17 @@ EFF DRAW
 
 EFF does not correct the summing of cascades (Co60, Eu152, Ba133 ...), which lowers the single lines in close geometry, and a near 4 pi detector like MTAS has no single-line efficiency to speak of: EFF is for HPGe, LaBr, clovers and such. The half-lives and intensity errors in the sources file are, like the rest of it, **not yet checked against NNDC**.
 
+### Gain drift through a run (DRIFT)
+```
+DRIFT MTAS_4200 PEAK 1460 FWHM 100        ; energy on x, run time on y
+DRIFT                                     ; the table
+DRIFT DRAW                                ; the factors against the time
+DRIFT FIX                                 ; what the drift costs : the peak summed corrected and as it is
+```
+DRIFT fits the peak in the whole plot first (from PEAK and FWHM, or WIN LO,HI) and takes ±2.5 of its FWHM as the window. The time axis (y, or x with `X`) is cut into slices of at least MIN counts in the window (500; `SLICE N` for N bins each), so a quiet stretch makes a longer slice. Each slice is fitted (one gaussian on a line) and its factor is REF / x: REF is the energy given (`REF 1460.8`), the first slice (`REF FIRST`) or the whole plot (`REF ALL`, the default). With `PEAK2 X2` (and `REF E E2`) each slice gets a gain and an offset. `TRACK` moves the window with the peak, for drifts wider than the window. A slice off both its neighbours the same way by more than 3 errors is a `jump`; a step that the slices after it keep is not. `DRIFT SHOW N` puts a slice in P, `DRIFT DROP N` / `DRIFT OK N` leave one out of FIX or take a flagged one.
+
+`DRIFT FIX` gain shifts each good slice (damm's gain shift, the counts spread evenly within the bins) and sums them into `P ID_fixed`, next to the same slices as they are in `P ID_sum`, and prints the FWHM of the peak in both. `DRIFT WRITE file.txt` writes the slices and factors. genScan has no time-dependent correction to read that file: DRIFT measures the drift and shows what correcting it would give.
+
 ## Not included
 - Zeroing.
 - damm's other .his file editing (HOU, HGEN, HSET, HRAN, HZOT, FADD ...): use GenHMerge or ROOT macros.

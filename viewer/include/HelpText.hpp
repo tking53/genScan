@@ -190,6 +190,12 @@ EFF ADD SRC ...     the CALF peaks of source SRC (CALF MATCH SRC first) : ACT A 
                     DATE YYYY-MM-DD MEAS YYYY-MM-DD (decay correction, HALFLIFE in the sources) LIVE T (s) [REAL T]
 EFF                 the fit ln eff = sum a_i ln(E/1000)^i and the table     EFF DEG 1-5 (3)   EFF REL / ABS  relative / from activities
 EFF AT E  EFF DRAW  the efficiency at E with its error / log-log plot     EFF DEL N  EFF CLR  EFF WRITE file.txt [REPL]
+DRIFT [kf] ID PEAK X   a peak through the time axis (y) of a 2D plot : slices of MIN 500 counts (SLICE N : N bins),
+                    each fitted, factor = REF / x ; PEAK2 X2 (gain and offset)  WIN LO,HI  FWHM W  REF E [E2] | FIRST | ALL
+                    TRACK (the window follows the peak)  X (the time on x)
+DRIFT               the table (ok, low counts, fit failed, jump)     DRIFT DRAW FACTOR / X / FWHM  against the time
+DRIFT SHOW N        slice N in P      DRIFT DROP N / OK N      DRIFT WRITE file.txt [REPL]      DRIFT CLR
+DRIFT FIX           the good slices summed corrected (P ID_fixed) and as they are (P ID_sum), the FWHM of both
 SET- SETW SETL SETH X1,X2 [values]       set width / asymmetries of the peaks in X1..X2
 Intensities and background are linear, positions, widths and tails are searched with Minuit2.)"},
 			{"LABL", R"(LABL - labels, pointer lines, XY lines and axes (damm 170, 175), on the active window
