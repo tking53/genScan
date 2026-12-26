@@ -36,6 +36,7 @@
 #include "TList.h"
 #include "TNtuple.h"
 #include "TFile.h"
+#include "TH2.h"
 #include "TH1D.h"
 #include "TH2D.h"
 #include "TMessage.h"
@@ -804,6 +805,45 @@ namespace {
 		Check(s.ErrorCount() == errors + 6, "an empty block, an unknown set, colour, file or window, an odd LAV are errors");
 	}
 
+	/// HADD HDIV
+	void TestHaddHdiv(const std::string& dir) {
+		std::vector<std::string> out;
+		Viewer::Session s([&out](const std::string& l) { out.push_back(l); }, true);
+		const std::string path = dir + "/hadd.root";
+		std::filesystem::remove(path);
+		Run(s, {"IN " + dir + "/scan.root ROLL"}, out);
+		int errors = s.ErrorCount();
+		Run(s, {"HADD Matrix,Sum"}, out);
+		Check(s.ErrorCount() == errors + 1, "HADD needs the OU file");
+		Run(s, {"OU " + path, "HADD Matrix,Sum", "HADD Matrix,Sum,-0.5", "HADD N Matrix,Sum,1,2", "HADD Energy,ESum,3", "HADD Matrix,Ratio", "HDIV Matrix,Ratio,4", "HADD Matrix,Copy", "HADD Energy,ECopy"}, out);
+		// the plots of the scan are in its rollover file, the copies HADD made of them are the reference
+		std::unique_ptr<TFile> res(TFile::Open(path.c_str()));
+		auto* m = res ? res->Get<TH2>("Copy") : nullptr;
+		auto* e = res ? res->Get<TH1>("ECopy") : nullptr;
+		auto* sum = res ? res->Get<TH2>("Sum") : nullptr;
+		auto* esum = res ? res->Get<TH1>("ESum") : nullptr;
+		auto* ratio = res ? res->Get<TH2>("Ratio") : nullptr;
+		bool sums = m and sum and sum->GetNbinsX() == m->GetNbinsX() and sum->GetNbinsY() == m->GetNbinsY();
+		bool ratios = m and ratio;
+		int full = 0, empty = 0;
+		for (int ii = 0; sums and ratios and ii <= m->GetNbinsX() + 1; ++ii) {
+			for (int jj = 0; jj <= m->GetNbinsY() + 1; ++jj) {
+				const double c = m->GetBinContent(ii, jj);
+				// (M - 0.5 M) times 2, and M on top : 2 M
+				sums = sums and Near(sum->GetBinContent(ii, jj), 2.0 * c, 1e-9 * (1.0 + c));
+				// 4 M / M : 4 where M has counts, 0 where it has none
+				ratios = ratios and Near(ratio->GetBinContent(ii, jj), c != 0.0 ? 4.0 : 0.0, 1e-9);
+				(c != 0.0 ? full : empty) += 1;
+			}
+		}
+		Check(sums, "HADD : a new plot, then FI and FO, FO IDO + FI IDI bin by bin");
+		Check(ratios and full > 0 and empty > 0, "HDIV : FI IDI / IDO, 0 where IDO is 0");
+		Check(e and esum and Near(esum->Integral(0, esum->GetNbinsX() + 1), 3.0 * e->Integral(0, e->GetNbinsX() + 1), 1e-6), "HADD works on 1D plots too");
+		errors = s.ErrorCount();
+		Run(s, {"HADD Energy,Sum", "HDIV Matrix,Missing", "HADD Matrix,Sum,x", "HADD Matrix", "HADD Matrix,Sum,1,2,3", "HDIV Matrix,Sum,1,2"}, out);
+		Check(s.ErrorCount() == errors + 6, "other bins, no IDO for HDIV, a factor that is no number and the wrong count of arguments are errors");
+	}
+
 	/// PRINT WIN
 	void TestPrintWindow(const std::string& dir) {
 		std::vector<std::string> out;
@@ -1324,6 +1364,7 @@ int main() {
 	TestKrud(dir);
 	TestKrud2D(dir);
 	TestLabelsXY(dir);
+	TestHaddHdiv(dir);
 	TestScanEnd(dir);
 	// GENVIEWER_TEST_KEEP keeps the files, to look at the PNGs
 	if (std::getenv("GENVIEWER_TEST_KEEP") == nullptr) {

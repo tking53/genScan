@@ -307,6 +307,9 @@ namespace Viewer {
 		void UpdateNotes(int block);
 		void ReadXY(const std::string& path);
 
+		// HADD HDIV : whole 1D and 2D plots into the OU file, CommandsHis.cpp
+		bool HisCommand(const CommandLine& cmd);
+
 		// buffers, gates and projections, CommandsBuffers.cpp
 		bool BufferCommand(const CommandLine& cmd);
 		void OutputBuffer(int which, const std::string& name);

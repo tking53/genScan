@@ -110,6 +110,9 @@ PR1 / PR2           list the channels     SUM1 / SUM2 LO,HI      COMP NCH  compa
 GEN ID,KO,KX,NCH    test spectrum
 SET1 / SET2 ...     set channels, ICN,YV | LO,HI,YV | LO,HI,YA,YB ; ADD1 / ADD2 the same added      MSK1 / MSK2 LO,HI,MSK
 D1 / D2 LO,HI       display B1 / B2 (the same as D M 1, D M 2)
+HADD kf IDI,IDO     whole 1D or 2D plots, not the buffers : IDO of the OU file becomes FO IDO + FI IDI (HADD kf IDI,IDO,FI,FO,
+                    1 without them, HADD Bgd,Clean,-0.3 subtracts), an IDO not in the OU file starts as FI IDI ; the same bins
+HDIV kf IDI,IDO     IDO of the OU file becomes FI IDI / IDO bin by bin (HDIV kf IDI,IDO,FI), 0 where IDO is 0
 SIDA / USDA         taken and ignored, ROOT plots keep their own type
 channels count from 0, as in damm)"},
 			{"PROJ", R"(PROJ - gates and projections of 2D plots, into B1 (S O A suffixes as for I)

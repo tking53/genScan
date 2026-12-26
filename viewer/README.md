@@ -68,6 +68,8 @@ genScan names its plots, and damm numbered them:
 - XY lines as in damm: `XYF file` reads sets from an ASCII file of `XYDATA ID [XLEN YLEN]` lines each followed by its `X Y` lines (`;` or `#` start a comment), `XYI` lists them, `XYD 1 3` draws sets 1 and 3 as lines over the active window with their ID beside them, `XYP` the same with the points marked, and `XYC KOL` sets the colour. As in damm, drawing an ID a second time takes it off, and `XYD` alone uses the IDs before. X and Y are in the plot's units (Y is counts on a 1D plot); with XLEN the x values run from 0 to XLEN over the whole x axis (damm's histogram length), YLEN does the same for y on a 2D plot. They are for display only, not data.
 - `AXOF` draws the active window (or `AXOF 2 3` windows 2 and 3) without axes, `AXON` with them; it stays for the next plots of the window. Labels, pointer lines and XY lines last through redraws, zooms, `LIVE` and `PRINT`, and go when the window shows another plot.
 
+- `HADD` and `HDIV` work on whole 1D or 2D plots as damm's, with the `OU` file as damm's output HIS file. `HADD kf IDI,IDO,FI,FO` makes IDO of the OU file FO × IDO + FI × IDI (FI and FO are 1 when left out); when the OU file has no IDO yet it starts as FI × IDI, so `HADD Signal,Clean` then `HADD Background,Clean,-0.3` writes a background-subtracted 2D plot. `HDIV kf IDI,IDO,FI` makes IDO FI × IDI / IDO bin by bin, 0 where IDO is 0 (ROOT's Divide, errors propagated). IDI comes from file kf (N without one, any of N O P Q R S M), both need the same bins, the overflows are included, and `DD O Clean` shows the result.
+
 Sums (`SUM`, `SUM1`, `DSUM`, the `S` and `A` cursor keys) count only the real bins, as damm does.
 Each sum also shows the underflow and overflow counts separately (per axis for 2D, outside the polygons for TH2Poly).
 
@@ -91,7 +93,7 @@ The fit is damm's FIT and GFIT, with the same peak shape:
 
 ## Not included
 - Zeroing.
-- damm's .his file editing (HOU, HGEN, HCOP, HADD, SHIF): use GenHMerge or ROOT macros.
+- damm's other .his file editing (HOU, HGEN, HCOP, SHIF, SHAD, HSET, FADD ...): use GenHMerge or ROOT macros.
 - Printer plots: PRINT writes pdf, png and svg files instead.
 - Text plots in the terminal.
 
