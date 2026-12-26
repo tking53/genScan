@@ -26,6 +26,7 @@
 #include "ViewerCommand.hpp"
 #include "ViewerFit.hpp"
 #include "Calibration.hpp"
+#include "Decay.hpp"
 
 class TPad;
 
@@ -262,6 +263,8 @@ namespace Viewer {
 		std::vector<RateCurve> graphs;
 		std::string graphx, graphy;
 		bool graphlogx = false, graphlogy = false;
+		/// DECAY DRAW : curves drawn over the 1D plot (t is x, r the counts per bin)
+		std::vector<RateCurve> overlays;
 		/// plots, rate histories or CALX graphs to draw
 		bool Shown() const { return not this->layers.empty() or not this->rates.empty() or not this->graphs.empty(); }
 		/// the cursor y when , and . set the expand limits, their lines reach up to it
@@ -404,6 +407,7 @@ namespace Viewer {
 		const std::optional<CalwFit>& GetCalw() const { return this->CalwResult; }
 		const std::vector<DriftSlice>& GetDrift() const { return this->Drift; }
 		const std::vector<MfitRow>& GetMfit() const { return this->Mfit; }
+		const std::optional<DecayResult>& GetDecay() const { return this->DecayLast; }
 		DisplaySettings& GetSettings() { return this->Settings; }
 		Render* GetRender() { return this->Draw.get(); }
 		std::shared_ptr<PlotSource> GetSource(char code);
@@ -520,6 +524,9 @@ namespace Viewer {
 		void MfitCommand(const CommandLine& cmd);
 		void MfitRun(const CommandLine& cmd);
 		void MfitTable();
+		/// DECAY (CommandsDecay.cpp)
+		void DecayCommand(const CommandLine& cmd);
+		void DecayReport();
 
 		// CALF, SAVE and VIEW, CommandsSave.cpp
 		bool SaveCommand(const CommandLine& cmd);
@@ -664,6 +671,9 @@ namespace Viewer {
 		bool MfitTrack;
 		/// the library peaks MFIT fitted, the order of its columns
 		std::vector<size_t> MfitLib;
+		std::optional<DecayResult> DecayLast;
+		char DecayCode;
+		std::string DecayPlot, DecayUnit;
 		int CalxDegree;
 		std::vector<GammaLine> CalxLines;
 		int CalxSlots, CalxChannels;

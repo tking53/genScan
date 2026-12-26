@@ -1962,6 +1962,139 @@ namespace {
 		Check(s.ErrorCount() == errors + 5, "DRIFT : no PEAK, one REF for two peaks, two for one, a slice not there and SLICE 0 are errors");
 	}
 
+	/// decay times by Monte Carlo : n parents of half-life t, a daughter t2 (from 1 - pn) or t3 (from pn) after each, b per bin flat
+	void DecayFill(TH1D& h, TRandom3& rng, int n, double t, double t2, double t3, double pn, double b, bool daughters) {
+		const double l = std::log(2.0);
+		for (int i = 0; i < n; ++i) {
+			const double t1 = rng.Exp(t / l);
+			h.Fill(t1);
+			if (daughters) {
+				const bool bn = rng.Uniform() < pn;
+				h.Fill(t1 + rng.Exp((bn ? t3 : t2) / l));
+			}
+		}
+		for (int bb = 1; bb <= h.GetNbinsX(); ++bb) {
+			const int k = static_cast<int>(rng.Poisson(b));
+			h.SetBinContent(bb, h.GetBinContent(bb) + k);
+		}
+		h.Sumw2(false);
+		h.Sumw2();
+	}
+
+	void TestDecay(const std::string& dir) {
+		const std::string path = dir + "/decay.root";
+		TRandom3 rng(12345);
+		{
+			TFile f(path.c_str(), "RECREATE");
+			auto make = [&](const std::string& name, int nb, double hi, int n, double t, double t2, double t3, double pn, double b, bool d) {
+				TH1D h(name.c_str(), name.c_str(), nb, 0, hi);
+				h.GetXaxis()->SetTitle("Time (s)");
+				DecayFill(h, rng, n, t, t2, t3, pn, b, d);
+				h.Write();
+			};
+			make("Dk1", 300, 300, 100000, 10.0, 0, 0, 0, 20.0, false);
+			{
+				// two independent : 3 s and 30 s
+				TH1D h("Dk2", "Dk2", 200, 0, 200);
+				h.GetXaxis()->SetTitle("Time (ms)");
+				DecayFill(h, rng, 50000, 3.0, 0, 0, 0, 5.0, false);
+				TH1D h2("x", "x", 200, 0, 200);
+				DecayFill(h2, rng, 50000, 30.0, 0, 0, 0, 0.0, false);
+				h.Add(&h2);
+				h.Write();
+			}
+			make("Dpd", 200, 200, 100000, 5.0, 20.0, 0, 0.0, 10.0, true);
+			make("Dpn", 300, 300, 100000, 4.0, 15.0, 40.0, 0.3, 10.0, true);
+			{
+				TH1D h("Drate", "Drate", 300, 0, 300);
+				h.GetXaxis()->SetTitle("Time (s)");
+				DecayFill(h, rng, 100000, 10.0, 0, 0, 0, 20.0, false);
+				h.Scale(0.1);
+				h.Write();
+			}
+			TH2D h2("Dk2d", "Dk2d", 10, 0, 10, 10, 0, 10);
+			h2.Write();
+		}
+		std::vector<std::string> out;
+		Viewer::Session s([&out](const std::string& l) { out.push_back(l); }, true);
+		auto par = [&](const std::string& n) -> Viewer::DecayParam {
+			for (const auto& p : s.GetDecay()->pars) {
+				if (p.name == n) {
+					return p;
+				}
+			}
+			return {};
+		};
+		auto within = [&](const std::string& n, double truth, double k) {
+			const auto p = par(n);
+			return p.error > 0.0 and std::fabs(p.value - truth) < k * p.error;
+		};
+		Run(s, {"IN " + path, "DECAY Dk1 0,300"}, out);
+		Check(s.GetDecay() and s.GetDecay()->poisson and within("T", 10.0, 3.0) and within("B", 20.0, 3.0) and within("N1", 100000.0, 3.0) and Contains(out, "half-life") and Contains(out, " s (half-life)"), "DECAY MODEL 1 : the half-life, the decays and the background of a Monte Carlo curve, the unit from the axis title");
+		Run(s, {"DECAY Dk2 0,200 MODEL 2 T 2 T2 20"}, out);
+		Check(s.GetDecay() and within("T", 3.0, 3.0) and within("T2", 30.0, 3.0) and within("N1", 50000.0, 3.0) and Contains(out, " ms (half-life)"), "DECAY MODEL 2 : two half-lives ten times apart");
+		Run(s, {"DECAY Dpd 0,200 MODEL PD FIX T2 20"}, out);
+		Check(s.GetDecay() and within("T", 5.0, 3.0) and par("T2").fixed and within("B", 10.0, 3.0), "DECAY MODEL PD : the parent with its daughter (Bateman), the daughter fixed");
+		Run(s, {"DECAY Dpd 0,200 MODEL PD T2 15"}, out);
+		Check(s.GetDecay() and within("T", 5.0, 3.0) and within("T2", 20.0, 3.0), "DECAY MODEL PD : the daughter free as well");
+		Run(s, {"DECAY Dpn 0,300 MODEL PDN FIX T2 15 FIX T3 40"}, out);
+		Check(s.GetDecay() and within("T", 4.0, 3.0) and within("PN", 0.3, 3.0), "DECAY MODEL PDN : the parent and the beta-n branch, both daughters fixed");
+		Run(s, {"DECAY Dpn 0,300 MODEL PDN T2 15 T3 40"}, out);
+		Check(Contains(out, "at its bound"), "a free half-life that runs to the edge of what DECAY allows is a warning");
+		Run(s, {"DECAY Dk1 0,300 LIM T 1,5"}, out);
+		Check(s.GetDecay() and Near(par("T").value, 5.0, 0.01) and Contains(out, "ended at its LIM"), "a half-life at its LIM is a warning");
+		Run(s, {"DECAY Dk1 0,300 BKG 200,300 MINOS"}, out);
+		Check(s.GetDecay() and par("B").fixed and Near(par("B").value, 20.0, 1.0) and par("T").minos and par("T").minos->first < 0.0 and par("T").minos->second > 0.0 and within("T", 10.0, 3.0), "BKG LO,HI fixes the background at a region's mean, MINOS gives asymmetric errors");
+		Run(s, {"DECAY Dk1 0,300 BKG FIX 20 FIX T 10"}, out);
+		Check(s.GetDecay() and par("T").fixed and par("B").fixed and within("N1", 100000.0, 3.0), "BKG FIX and FIX T");
+		Run(s, {"DECAY Dk1 0,8"}, out);
+		Check(Contains(out, "barely held"), "a range shorter than 1.5 half-lives is a warning");
+		Run(s, {"DECAY Drate 0,300"}, out);
+		Check(s.GetDecay() and not s.GetDecay()->poisson and Contains(out, "not counts") and within("T", 10.0, 3.0), "a plot of rates is fitted with chi2, with a warning");
+		Run(s, {"DECAY Dk1 0,300 MODEL 2 T 5 T2 50"}, out);
+		Check(Contains(out, "MODEL 1) describes it"), "MODEL 2 on one decay : the two half-lives agree, a warning");
+		Run(s, {"DECAY Dk2 0,200 MODEL 2 T 2 T2 20", "DECAY DRAW", "PRINT " + dir + "/decay.png"}, out);
+		Check(s.GetWindows().front().overlays.size() == 4 and std::filesystem::exists(dir + "/decay.png"), "DECAY DRAW : the total, each part and the background over the plot");
+		Run(s, {"DECAY Dk1 0,300", "DECAY DRAW RES", "PRINT " + dir + "/decay_res.png"}, out);
+		Check(s.GetWindows().front().graphs.size() == 1 and s.GetWindows().front().graphs[0].t.size() == 300 and std::filesystem::exists(dir + "/decay_res.png"), "DECAY DRAW RES : the residuals in sigma");
+		Run(s, {"D Dk1"}, out);
+		Check(s.GetWindows().front().overlays.empty(), "D clears the DECAY curves");
+		Run(s, {"DECAY WRITE " + dir + "/decay.txt"}, out);
+		std::ifstream wf(dir + "/decay.txt");
+		std::string wt((std::istreambuf_iterator<char>(wf)), std::istreambuf_iterator<char>());
+		Check(wt.find("MODEL 1") != std::string::npos and wt.find("\nT ") != std::string::npos, "DECAY WRITE writes the parameters");
+		// low statistics : the Poisson likelihood against chi2 with sqrt(n) errors, the mean of many fits
+		double mp = 0.0, mc = 0.0;
+		int np = 0, nc = 0;
+		for (int k = 0; k < 100; ++k) {
+			TH1D h("low", "low", 60, 0, 60);
+			DecayFill(h, rng, 300, 10.0, 0, 0, 0, 0.2, false);
+			std::vector<Viewer::DecayBin> bins;
+			for (int bb = 1; bb <= 60; ++bb) {
+				bins.push_back({h.GetXaxis()->GetBinLowEdge(bb), h.GetXaxis()->GetBinUpEdge(bb), h.GetBinContent(bb), h.GetBinError(bb)});
+			}
+			Viewer::DecaySpec sp;
+			const auto rp = Viewer::DecayFit(bins, sp);
+			sp.chi2 = true;
+			const auto rc = Viewer::DecayFit(bins, sp);
+			if (rp.ok) {
+				mp += rp.Value("T");
+				++np;
+			}
+			if (rc.ok) {
+				mc += rc.Value("T");
+				++nc;
+			}
+		}
+		mp /= std::max(np, 1);
+		mc /= std::max(nc, 1);
+		std::cout << ("low statistics, the mean T of " + std::to_string(np) + " fits : Poisson " + std::to_string(mp) + ", chi2 " + std::to_string(mc) + " (true 10)") << std::endl;
+		Check(np == 100 and std::fabs(mp - 10.0) < 0.3 and std::fabs(mc - 10.0) > 0.5, "with few counts the Poisson fit is unbiased and the chi2 fit is not");
+		const int errors = s.ErrorCount();
+		Run(s, {"DECAY Dk1 0,300 MODEL X", "DECAY Dpd 0,200 MODEL PD", "DECAY Dk2d 0,10", "DECAY Dk1 0,300 FIX Q 3", "DECAY Dk1", "DECAY Dk1 0,300 LIM T 5,1", "DECAY Dk1 0,300 BKG 900,1000"}, out);
+		Check(s.ErrorCount() == errors + 7, "DECAY : a bad MODEL, PD without T2, a 2D plot, a bad parameter, no range, a bad LIM and an empty BKG region are errors");
+	}
+
 	void TestMfit(const std::string& dir) {
 		const std::string path = dir + "/mfit.root";
 		{
@@ -2212,6 +2345,7 @@ int main() {
 	TestEff(dir);
 	TestDrift(dir);
 	TestMfit(dir);
+	TestDecay(dir);
 	TestSave(dir);
 	// GENVIEWER_TEST_KEEP keeps the files, to look at the PNGs
 	if (std::getenv("GENVIEWER_TEST_KEEP") == nullptr) {

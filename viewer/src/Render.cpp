@@ -636,7 +636,12 @@ namespace Viewer {
 		this->Canvas->Update();
 	}
 
-	void Render::Draw1D(TPad* pad, size_t ii, const Window& w, const DisplaySettings& s, const FitSetup& fit) {
+	void Render::Draw1D(TPad* pad, size_t ii, const Window& w, const DisplaySettings& settings, const FitSetup& fit) {
+		// DECAY DRAW is on a log scale whatever LIN/LOG say
+		DisplaySettings s = settings;
+		if (not w.overlays.empty()) {
+			s.log = true;
+		}
 		std::vector<const Layer*> layers;
 		for (const auto& l : w.layers) {
 			if (l.hist) {
@@ -777,6 +782,37 @@ namespace Viewer {
 					this->DrawMarkers1D(target, w, s, fit, ymin, ymax, his);
 					if (w.showfit) {
 						this->DrawFit(target, w, fit, ymin);
+					}
+					// DECAY DRAW : the total, the parts and the background over the plot
+					if (not w.overlays.empty()) {
+						static const int colors[] = {kRed, kGreen + 1, kMagenta, kOrange + 1, kCyan + 1};
+						auto* leg = new TLegend(0.6, 0.88 - 0.05 * w.overlays.size(), 0.94, 0.9);
+						leg->SetBorderSize(0);
+						leg->SetFillStyle(0);
+						leg->SetTextColor(this->Ink(kBlack));
+						leg->SetTextSize(0.035);
+						for (size_t c = 0; c < w.overlays.size(); ++c) {
+							const auto& o = w.overlays[c];
+							if (o.t.empty()) {
+								continue;
+							}
+							auto* g = new TGraph(static_cast<Int_t>(o.t.size()));
+							for (size_t ii = 0; ii < o.t.size(); ++ii) {
+								g->SetPoint(static_cast<Int_t>(ii), o.t[ii], std::max(o.r[ii], ymin));
+							}
+							const bool bkg = o.label == "background";
+							g->SetLineColor(this->Ink(bkg ? kBlue : colors[c % 5]));
+							g->SetLineStyle(bkg ? 2 : (c == 0 ? 1 : 7));
+							g->SetLineWidth(2);
+							g->SetBit(kCanDelete);
+							g->Draw("L same");
+							TLegendEntry* e = leg->AddEntry(static_cast<TObject*>(nullptr), o.label.c_str(), "l");
+							e->SetLineColor(g->GetLineColor());
+							e->SetLineStyle(g->GetLineStyle());
+							e->SetLineWidth(3);
+						}
+						leg->SetBit(kCanDelete);
+						leg->Draw();
 					}
 				}
 				if (k == 0) {

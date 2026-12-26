@@ -182,6 +182,32 @@ MFIT SHOW 2                                        ; that plot fitted again, dra
 ```
 MFIT applies the fit setup as it is (the library peaks in the region, the background, the widths, tails and limits) to each plot in the region given as the last two numbers, or the `[ ]` region. It uses GFIT, FIT or LFIT, by default the method of the last fit. Each peak gets its position, energy (with ECAL), FWHM and area with their errors, and each plot its chi2/ndf and a status: `ok`, `empty` (fewer than MIN counts in the region, 100), `fit failed`, `pinned` (a position DXMAX from its start, or with FIT a width at WLIM: `DPX STEP,DXMAX` widens the position limit) or `poor fit` (chi2/ndf above 5). `TRACK` moves the library and the region of each plot by how far its top is from the top of the first plot, for plots whose gains differ a little. `MFIT DRAW X|E|FWHM|AREA|CHI [N] [REL]` draws peak N against the plot's place in the list (REL divides by the first plot), `MFIT DROP N` leaves a plot out of it, `MFIT WRITE file.txt` writes the table.
 
+### Half-lives from a time spectrum (DECAY)
+
+`DECAY ID LO,HI` fits a 1D time plot (a buffer or a projection works too) by Poisson maximum likelihood with Minuit2. With few counts per bin a chi2 fit pulls the half-life short; the likelihood does not. The models:
+
+| MODEL | what | parameters |
+|---|---|---|
+| `1` (default) | one decay and a flat background | B N1 T |
+| `2` | two independent decays | B N1 T N2 T2 |
+| `PD` | a parent and its daughter (Bateman, no daughter at LO) | B N1 T T2 |
+| `PDN` | a parent, its beta daughter (from 1 - PN) and beta-n daughter (from PN) | B N1 T T2 T3 PN |
+
+The PD and PDN shapes are those of `SingleDaughterPairImplantationCurve` in `fitters/src/PeakFitFunctions.cpp`. N1 and N2 are the decays after LO, B the background per bin, T the half-lives in the plot's time unit (read from the axis title, `(s)`, `(ms)`, `(min)` ..., or `UNIT`).
+
+```
+DECAY Dt 0,300                         ; one half-life and the background
+DECAY Dt 0,300 MODEL 2 T 3 T2 30       ; two, with start values
+DECAY Dt 0,200 MODEL PD FIX T2 20      ; the daughter known
+DECAY Dt 0,300 MODEL PDN FIX T2 15 FIX T3 40   ; the parent and PN
+DECAY Dt 0,300 LIM T 1,5 BKG 200,300 MINOS     ; a limit, the background from a late region, asymmetric errors
+DECAY DRAW                             ; the fit, each part and the background over the plot (LOG for a log scale)
+DECAY DRAW RES                         ; (data - fit) / sigma
+DECAY WRITE dt_fit.txt
+```
+
+`BKG FIX B` fixes the background per bin; `CHI2` uses chi2 with the plot's errors. A plot whose contents are not whole numbers (a rate) is fitted with chi2 and a warning. The result gives the deviance/ndf and Pearson's chi2/ndf. Warnings: a parameter at its LIM, a free half-life at the edge of what DECAY allows (a false minimum, common with three free half-lives in PDN: FIX the daughters you know), and a range shorter than 1.5 half-lives. Beam-on/beam-off cycles are not modelled.
+
 ## Not included
 - Zeroing.
 - damm's other .his file editing (HOU, HGEN, HSET, HRAN, HZOT, FADD ...): use GenHMerge or ROOT macros.

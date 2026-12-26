@@ -198,9 +198,14 @@ DRIFT SHOW N        slice N in P      DRIFT DROP N / OK N      DRIFT WRITE file.
 DRIFT FIX           the good slices summed corrected (P ID_fixed) and as they are (P ID_sum), the FWHM of both
 MFIT IDS ILO,IHI    the fit setup (library peaks, background, widths) on each plot : IDS as D takes them (3 to 40, MTAS_32*) ;
                     GFIT|FIT|LFIT (the last fit's by default)  TRACK (the library follows the top)  MIN N (100 counts)
-MFIT                the table : x, E, FWHM, area of each peak, chi2/ndf, status (ok, empty, fit failed, pinned, poor fit)
+MFIT                the table : x, E, FWHM, area of each peak, chi2/ndf, status (ok, empty, no peak, pinned, poor fit ...)
 MFIT DRAW X|E|FWHM|AREA|CHI [N] [REL]   peak N against the plot, REL / the first     MFIT SHOW N  that plot fitted again
 MFIT DROP N  MFIT CLR  MFIT WRITE file.txt [REPL]
+DECAY ID LO,HI [MODEL 1|2|PD|PDN]   half-lives of a time spectrum, Poisson likelihood (chi2 for rates) ; 1 : one decay + B,
+                    2 : two, PD : parent and daughter T2, PDN : + beta-n daughter T3 with PN ; T V, T2 V, T3 V, PN V start values,
+                    FIX T2 V, LIM T LO,HI, BKG FREE|FIX B|LO,HI, MINOS, UNIT s|ms|min|h, CHI2
+DECAY               the last fit again       DECAY DRAW [RES]  the fit and its parts over the plot, RES the residuals in sigma
+DECAY WRITE file.txt [REPL]
 SET- SETW SETL SETH X1,X2 [values]       set width / asymmetries of the peaks in X1..X2
 Intensities and background are linear, positions, widths and tails are searched with Minuit2.)"},
 			{"LABL", R"(LABL - labels, pointer lines, XY lines and axes (damm 170, 175), on the active window

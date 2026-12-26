@@ -621,6 +621,10 @@ namespace Viewer {
 			this->MfitCommand(cmd);
 			return true;
 		}
+		if (v == "DECAY") {
+			this->DecayCommand(cmd);
+			return true;
+		}
 		if (v == "CALF" and not cmd.args.empty() and cmd.Upper(0) == "MATCH") {
 			this->CalfMatch(cmd);
 			return true;
