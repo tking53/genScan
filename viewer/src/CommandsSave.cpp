@@ -105,8 +105,10 @@ namespace Viewer {
 				it->dx = p.dx;
 				it->fwhm = p.w;
 				it->area = p.area;
+				it->dfwhm = p.dw;
+				it->darea = p.darea;
 			} else {
-				this->CalPeaks.push_back({r.hist, p.x, p.dx, p.w, std::nullopt, p.area});
+				this->CalPeaks.push_back({r.hist, p.x, p.dx, p.w, std::nullopt, p.area, p.dw, p.darea});
 			}
 			added.push_back(FormatValue(p.x, 7));
 		}

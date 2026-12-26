@@ -29,7 +29,9 @@ namespace Viewer {
 	struct GammaLine {
 		std::string source;
 		double e = 0.0, de = 0.0;
-		std::optional<double> intensity;
+		std::optional<double> intensity, dintensity;
+		/// the half-life of the source in seconds (a HALFLIFE line), for the decay correction of EFF
+		std::optional<double> halflife;
 		bool sum = false;
 		std::string file;
 	};
@@ -73,6 +75,23 @@ namespace Viewer {
 	/// which peaks are which lines : every pair of peaks against every pair of lines sets a gain and an offset, the one
 	/// that puts the most lines on peaks (then the smallest residual, then the strongest lines) wins
 	MatchResult MatchLines(const std::vector<MatchPeak>& peaks, const std::vector<GammaLine>& lines, const MatchOptions& opt);
+
+	/// a weighted linear least-squares fit : y = sum coef_j rows_j, with the covariance of the coefficients
+	struct LinearSolution {
+		bool ok = false;
+		std::string error;
+		std::vector<double> coef, fit;
+		std::vector<std::vector<double>> cov;
+		double chi2 = 0.0;
+		int ndf = 0;
+	};
+	LinearSolution LinearFit(const std::vector<std::vector<double>>& rows, const std::vector<double>& y, const std::vector<double>& sigma);
+	/// g' C g : the variance of a sum g_j coef_j
+	double Variance(const std::vector<std::vector<double>>& cov, const std::vector<double>& g);
+	/// YYYY-MM-DD or YYYY-MM-DDTHH:MM[:SS] as seconds (UTC, only differences matter), false when it is neither
+	bool ParseDate(const std::string& text, double& seconds);
+	/// the days of a year in half-lives (y)
+	constexpr double DaysPerYear = 365.2422;
 
 	/// the polynomial outer(inner(x)), coefficients from the constant term
 	std::vector<double> ComposePoly(const std::vector<double>& outer, const std::vector<double>& inner);

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -158,6 +159,7 @@ namespace Viewer {
 			return false;
 		}
 		std::map<std::string, std::vector<GammaLine>> mine;
+		std::map<std::string, double> halflives;
 		std::string line;
 		int number = 0;
 		while (std::getline(in, line)) {
@@ -179,6 +181,17 @@ namespace Viewer {
 			g.source = ToUpper(w[0]);
 			g.file = path;
 			double value = 0.0;
+			// SOURCE HALFLIFE 5.2714 y
+			if (w.size() >= 2 and ToUpper(w[1]) == "HALFLIFE") {
+				static const std::map<std::string, double> units = {{"S", 1.0}, {"M", 60.0}, {"MIN", 60.0}, {"H", 3600.0}, {"D", 86400.0}, {"Y", DaysPerYear * 86400.0}};
+				const auto unit = w.size() >= 4 ? units.find(ToUpper(w[3])) : units.end();
+				if (w.size() < 4 or not ParseNumber(w[2], value) or value <= 0.0 or unit == units.end()) {
+					problems.push_back(path + " line " + std::to_string(number) + " : SOURCE HALFLIFE VALUE s|m|h|d|y");
+					continue;
+				}
+				halflives[g.source] = value * unit->second;
+				continue;
+			}
 			if (w.size() < 2 or not ParseNumber(w[1], value) or value <= 0.0) {
 				problems.push_back(path + " line " + std::to_string(number) + " : SOURCE ENERGY [UNCERTAINTY] [INTENSITY] [sum]");
 				continue;
@@ -189,6 +202,9 @@ namespace Viewer {
 			}
 			if (w.size() > 3 and ParseNumber(w[3], value)) {
 				g.intensity = value;
+				if (w.size() > 4 and ParseNumber(w[4], value)) {
+					g.dintensity = value;
+				}
 			}
 			for (size_t ii = 2; ii < w.size(); ++ii) {
 				if (ToUpper(w[ii]) == "SUM") {
@@ -199,7 +215,30 @@ namespace Viewer {
 		}
 		for (auto& [name, lines] : mine) {
 			std::sort(lines.begin(), lines.end(), [](const GammaLine& a, const GammaLine& b) { return a.e < b.e; });
+			// the half-life of this file, else the one the source had
+			std::optional<double> half;
+			if (halflives.count(name)) {
+				half = halflives.at(name);
+			} else if (table.count(name) and not table.at(name).empty()) {
+				half = table.at(name).front().halflife;
+			}
+			for (auto& l : lines) {
+				l.halflife = half;
+			}
 			table[name] = lines;
+		}
+		// a HALFLIFE alone changes the half-life of a source of an earlier file
+		for (const auto& [name, half] : halflives) {
+			if (mine.count(name)) {
+				continue;
+			}
+			if (table.count(name) == 0) {
+				problems.push_back(path + " : HALFLIFE of " + name + ", which has no lines");
+				continue;
+			}
+			for (auto& l : table.at(name)) {
+				l.halflife = half;
+			}
 		}
 		return true;
 	}
@@ -433,5 +472,133 @@ namespace Viewer {
 			out.pop_back();
 		}
 		return out;
+	}
+
+	LinearSolution LinearFit(const std::vector<std::vector<double>>& rows, const std::vector<double>& y, const std::vector<double>& sigma) {
+		LinearSolution out;
+		const size_t n = rows.size();
+		const size_t k = n == 0 ? 0 : rows.front().size();
+		if (n < k or k == 0) {
+			out.error = std::to_string(k) + " parameters need " + std::to_string(k) + " points, there " + (n == 1 ? "is " : "are ") + std::to_string(n);
+			return out;
+		}
+		// each column scaled to 1 at most, so x^2 and 1 sit together
+		std::vector<double> scale(k, 0.0);
+		for (const auto& r : rows) {
+			for (size_t j = 0; j < k; ++j) {
+				scale[j] = std::max(scale[j], std::fabs(r[j]));
+			}
+		}
+		for (auto& s : scale) {
+			s = s > 0.0 ? s : 1.0;
+		}
+		std::vector<std::vector<double>> a(k, std::vector<double>(2 * k, 0.0));
+		std::vector<double> b(k, 0.0);
+		for (size_t i = 0; i < n; ++i) {
+			if (not (sigma[i] > 0.0)) {
+				out.error = "a point without an error";
+				return out;
+			}
+			const double w = 1.0 / (sigma[i] * sigma[i]);
+			for (size_t j = 0; j < k; ++j) {
+				const double fj = rows[i][j] / scale[j];
+				b[j] += w * fj * y[i];
+				for (size_t l = 0; l < k; ++l) {
+					a[j][l] += w * fj * rows[i][l] / scale[l];
+				}
+			}
+		}
+		// the inverse by Gauss-Jordan, the largest pivot first
+		for (size_t j = 0; j < k; ++j) {
+			a[j][k + j] = 1.0;
+		}
+		double biggest = 0.0;
+		for (size_t j = 0; j < k; ++j) {
+			biggest = std::max(biggest, std::fabs(a[j][j]));
+		}
+		for (size_t c = 0; c < k; ++c) {
+			size_t p = c;
+			for (size_t r = c + 1; r < k; ++r) {
+				if (std::fabs(a[r][c]) > std::fabs(a[p][c])) {
+					p = r;
+				}
+			}
+			if (std::fabs(a[p][c]) <= 1e-13 * biggest) {
+				out.error = "the points do not fix every parameter (two at the same place ?)";
+				return out;
+			}
+			std::swap(a[p], a[c]);
+			const double piv = a[c][c];
+			for (auto& v : a[c]) {
+				v /= piv;
+			}
+			for (size_t r = 0; r < k; ++r) {
+				if (r != c and a[r][c] != 0.0) {
+					const double f = a[r][c];
+					for (size_t l = 0; l < 2 * k; ++l) {
+						a[r][l] -= f * a[c][l];
+					}
+				}
+			}
+		}
+		out.coef.assign(k, 0.0);
+		out.cov.assign(k, std::vector<double>(k, 0.0));
+		for (size_t j = 0; j < k; ++j) {
+			double c = 0.0;
+			for (size_t l = 0; l < k; ++l) {
+				c += a[j][k + l] * b[l];
+				out.cov[j][l] = a[j][k + l] / (scale[j] * scale[l]);
+			}
+			out.coef[j] = c / scale[j];
+		}
+		for (size_t i = 0; i < n; ++i) {
+			double f = 0.0;
+			for (size_t j = 0; j < k; ++j) {
+				f += rows[i][j] * out.coef[j];
+			}
+			out.fit.push_back(f);
+			out.chi2 += (y[i] - f) * (y[i] - f) / (sigma[i] * sigma[i]);
+		}
+		out.ndf = static_cast<int>(n - k);
+		out.ok = true;
+		return out;
+	}
+
+	double Variance(const std::vector<std::vector<double>>& cov, const std::vector<double>& g) {
+		double v = 0.0;
+		for (size_t j = 0; j < g.size() and j < cov.size(); ++j) {
+			for (size_t l = 0; l < g.size() and l < cov[j].size(); ++l) {
+				v += g[j] * cov[j][l] * g[l];
+			}
+		}
+		return std::max(v, 0.0);
+	}
+
+	bool ParseDate(const std::string& text, double& seconds) {
+		int y = 0, m = 0, d = 0, hh = 0, mm = 0, ss = 0;
+		char extra = 0;
+		const int n = std::sscanf(text.c_str(), "%d-%d-%d%c", &y, &m, &d, &extra);
+		if (n < 3 or m < 1 or m > 12 or d < 1 or d > 31) {
+			return false;
+		}
+		if (n == 4) {
+			if (extra != 'T' and extra != 't') {
+				return false;
+			}
+			const size_t at = text.find_first_of("Tt");
+			const int k = std::sscanf(text.c_str() + at + 1, "%d:%d:%d", &hh, &mm, &ss);
+			if (k < 2 or hh < 0 or hh > 23 or mm < 0 or mm > 59 or ss < 0 or ss > 60) {
+				return false;
+			}
+		}
+		// days from 1970-01-01 of a date of the Gregorian calendar
+		const int yy = y - (m <= 2 ? 1 : 0);
+		const int era = (yy >= 0 ? yy : yy - 399) / 400;
+		const int yoe = yy - era * 400;
+		const int doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1;
+		const int doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+		const double days = static_cast<double>(era) * 146097.0 + doe - 719468.0;
+		seconds = days * 86400.0 + hh * 3600.0 + mm * 60.0 + ss;
+		return true;
 	}
 } // namespace Viewer

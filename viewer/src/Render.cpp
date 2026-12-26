@@ -8,6 +8,7 @@
 #include "TLegendEntry.h"
 #include "TGaxis.h"
 #include "TGraph.h"
+#include "TGraphErrors.h"
 #include "TH2Poly.h"
 #include "TLatex.h"
 #include "TLine.h"
@@ -1120,20 +1121,31 @@ namespace Viewer {
 		const bool timeaxis = not w.rates.empty();
 		const std::vector<RateCurve>& curves = timeaxis ? w.ratecurves : w.graphs;
 		double glo = std::numeric_limits<double>::max();
+		double tpos = std::numeric_limits<double>::max();
 		for (const auto& c : curves) {
-			for (double r : c.r) {
-				glo = std::min(glo, r);
+			for (size_t ii = 0; ii < c.r.size(); ++ii) {
+				glo = std::min(glo, c.r[ii] - (ii < c.dr.size() ? c.dr[ii] : 0.0));
 			}
 		}
 		for (const auto& c : curves) {
 			for (size_t ii = 0; ii < c.t.size(); ++ii) {
+				const double e = ii < c.dr.size() ? c.dr[ii] : 0.0;
 				tlo = std::min(tlo, c.t[ii]);
 				thi = std::max(thi, c.t[ii]);
-				rhi = std::max(rhi, c.r[ii]);
+				rhi = std::max(rhi, c.r[ii] + e);
 				if (c.r[ii] > 0.0) {
 					rlo = std::min(rlo, c.r[ii]);
 				}
+				if (c.t[ii] > 0.0) {
+					tpos = std::min(tpos, c.t[ii]);
+				}
 			}
+		}
+		const bool logx = not timeaxis and w.graphlogx and tpos < std::numeric_limits<double>::max();
+		const bool logy = not timeaxis and w.graphlogy and rlo < std::numeric_limits<double>::max();
+		if (not timeaxis) {
+			pad->SetLogx(logx ? 1 : 0);
+			pad->SetLogy(logy ? 1 : 0);
 		}
 		if (tlo > thi) {
 			auto* text = new TLatex(0.5, 0.5, (w.title + (timeaxis ? " : the rates come with the second sample" : " : nothing to draw")).c_str());
@@ -1158,9 +1170,18 @@ namespace Viewer {
 			const double span = std::max(rhi - glo, 1e-9 * std::max(1.0, std::fabs(rhi)));
 			ylo = glo - 0.1 * span;
 			yhi = rhi + 0.1 * span;
-			const double tspan = std::max(thi - tlo, 1.0);
-			tlo -= 0.02 * tspan;
-			thi += 0.02 * tspan;
+			if (logy) {
+				ylo = rlo / 1.5;
+				yhi = rhi * 1.5;
+			}
+			if (logx) {
+				tlo = tpos / 1.2;
+				thi *= 1.2;
+			} else {
+				const double tspan = std::max(thi - tlo, 1.0);
+				tlo -= 0.02 * tspan;
+				thi += 0.02 * tspan;
+			}
 		}
 		TH1F* frame = pad->DrawFrame(tlo, ylo, thi + (timeaxis ? 0.02 * (thi - tlo) : 0.0), yhi);
 		this->Theme(frame);
@@ -1179,7 +1200,12 @@ namespace Viewer {
 			if (c.t.empty()) {
 				continue;
 			}
-			auto* g = new TGraph(static_cast<Int_t>(c.t.size()), c.t.data(), c.r.data());
+			TGraph* g = nullptr;
+			if (not timeaxis and c.dr.size() == c.r.size()) {
+				g = new TGraphErrors(static_cast<Int_t>(c.t.size()), c.t.data(), c.r.data(), nullptr, c.dr.data());
+			} else {
+				g = new TGraph(static_cast<Int_t>(c.t.size()), c.t.data(), c.r.data());
+			}
 			const int color = this->Ink(DammColor(s.colors[k % s.colors.size()]));
 			g->SetLineColor(color);
 			g->SetMarkerColor(color);
@@ -1190,7 +1216,11 @@ namespace Viewer {
 			if (not timeaxis) {
 				g->SetMarkerSize(0.9);
 			}
-			g->Draw(c.t.size() == 1 or not timeaxis ? "P same" : "LP same");
+			if (c.line) {
+				g->Draw("L same");
+			} else {
+				g->Draw(c.t.size() == 1 or not timeaxis ? "P same" : "LP same");
+			}
 			auto it = w.leglabels.find(static_cast<int>(k) + 1);
 			entries.push_back({g, it != w.leglabels.end() ? it->second : c.label});
 		}

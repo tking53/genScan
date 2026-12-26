@@ -1,4 +1,5 @@
 // tests of GenViewer without a terminal or windows : the parser, buffers, bananas, the fit, the sources and the switch at the end of a scan
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
@@ -1728,6 +1729,145 @@ namespace {
 		errors = s.ErrorCount();
 		Run(s, {"CALX Cx CS137 CO60 FWHM 7 MIN 1e9", "CALX OK ALL"}, out);
 		Check(s.ErrorCount() == errors and row(3) and row(3)->status == "low counts", "MIN leaves the rows with fewer counts out");
+		Run(s, {"CALX Cx CS137 CO60 FWHM 7", "CALX DRAW FWHM 900"}, out);
+		const auto& gr = s.GetWindows().front().graphs;
+		Check(not gr.empty() and gr[0].t.size() >= 10 and gr[0].t[0] == 0.0 and Near(gr[0].r[0], 2.3548 * 3.0 * gain(0), 0.02 * 2.3548 * 3.0 * gain(0)), "CALX DRAW FWHM E : the resolution of each row at E");
+	}
+
+	/// gaussian peaks : centre, sigma (in x), area, on a flat 20
+	void Gauss(TH1D& h, const std::vector<std::array<double, 3>>& peaks) {
+		const double bw = h.GetBinWidth(1);
+		for (int ii = 1; ii <= h.GetNbinsX(); ++ii) {
+			const double x = h.GetBinCenter(ii);
+			double y = 20.0;
+			for (const auto& p : peaks) {
+				y += p[2] * bw / (p[1] * std::sqrt(2.0 * M_PI)) * std::exp(-0.5 * (x - p[0]) * (x - p[0]) / (p[1] * p[1]));
+			}
+			h.SetBinContent(ii, y);
+		}
+	}
+
+	void TestCalw(const std::string& dir) {
+		const std::string path = dir + "/calw.root";
+		const std::vector<double> es = {121.78, 344.28, 661.66, 1173.23, 1332.49};
+		auto res = [](double e) { return std::sqrt(4.0 + 0.01 * e + 2e-6 * e * e); };
+		auto xof = [](double e) { return (e - 5.0) / 0.5; };
+		{
+			TFile f(path.c_str(), "RECREATE");
+			TH1D h("W", "W", 4096, 0, 4096);
+			std::vector<std::array<double, 3>> peaks;
+			for (double e : es) {
+				peaks.push_back({xof(e), res(e) / 0.5 / 2.3548, 2e5});
+			}
+			Gauss(h, peaks);
+			h.Write();
+		}
+		std::vector<std::string> out;
+		Viewer::Session s([&out](const std::string& l) { out.push_back(l); }, true);
+		Run(s, {"IN " + path}, out);
+		int errors = s.ErrorCount();
+		Run(s, {"CALW"}, out);
+		Check(s.ErrorCount() == errors + 1, "CALW without energies is an error");
+		std::string energies;
+		for (double e : es) {
+			const double x = xof(e), w = 4.0 * res(e) / 0.5 / 2.3548;
+			Run(s, {"PZOT", "PK " + std::to_string(x), "GFIT W," + std::to_string(x - w) + "," + std::to_string(x + w)}, out);
+			energies += (energies.empty() ? "" : ",") + std::to_string(e);
+		}
+		Run(s, {"CALF " + energies, "CALW"}, out);
+		const auto& r = s.GetCalw();
+		Check(r and Near(r->kev[0], 4.0, 0.3) and Near(r->kev[1], 0.01, 1e-3) and Near(r->kev[2], 2e-6, 1e-6), "CALW gives back FWHM^2 = a + b E + c E^2 in keV");
+		Check(r and Near(r->fw[0] + r->fw[1] * std::sqrt(xof(661.66)) + r->fw[2] * xof(661.66), res(661.66) / 0.5, 0.05), "and damm's W = A + B sqrt(x) + C x in x units");
+		Run(s, {"CALW AT 800"}, out);
+		Check(Contains(out, "FWHM at 800 keV = " + Viewer::FormatValue(res(800.0), 3).substr(0, 4)), "CALW AT E prints the FWHM there");
+		Run(s, {"CALW USE"}, out);
+		Check(Near(s.GetFit().StdWidth(xof(800.0)), res(800.0) / 0.5, 0.1), "CALW USE : new peaks start with the measured width");
+		Run(s, {"CALW DEG 2"}, out);
+		Check(s.GetCalw() and s.GetCalw()->degree == 2 and s.GetCalw()->kev[2] == 0.0, "CALW DEG 2 fits two terms");
+		Run(s, {"CALW DRAW", "PRINT " + dir + "/calw.png"}, out);
+		Check(s.GetWindows().front().graphs.size() == 2 and s.GetWindows().front().graphs[0].dr.size() == 5 and s.GetWindows().front().graphs[1].line and std::filesystem::exists(dir + "/calw.png"), "CALW DRAW : the points with errors and the curve");
+		errors = s.ErrorCount();
+		Run(s, {"CALW DEG 4", "CALW AT -1", "CALW NOPE"}, out);
+		Check(s.ErrorCount() == errors + 3, "CALW : DEG 4, a bad energy and an unknown word are errors");
+	}
+
+	void TestEff(const std::string& dir) {
+		// only the installed sources, whatever the user has
+		const std::string none = dir + "/no_sources.txt";
+		{
+			std::ofstream f(none);
+			f << "; nothing\n";
+		}
+		setenv("GENVIEWER_SOURCES", none.c_str(), 1);
+		auto eff = [](double e) {
+			const double x = std::log(e / 1000.0);
+			return std::exp(std::log(0.01) - 0.8 * x - 0.1 * x * x);
+		};
+		const std::vector<std::pair<double, double>> eu = {{121.7817, 28.53}, {244.6974, 7.55}, {344.2785, 26.59}, {411.1165, 2.237}, {443.9606, 2.827}, {778.9045, 12.93}, {867.380, 4.23}, {964.057, 14.51}, {1085.837, 10.11}, {1112.076, 13.67}, {1408.013, 20.87}};
+		const std::vector<std::pair<double, double>> ba = {{80.9979, 32.9}, {276.3989, 7.16}, {302.8508, 18.34}, {356.0129, 62.05}, {383.8485, 8.94}};
+		// 10 kBq on 2020-01-01, measured 2026-01-01 : 2192 days later, for an hour
+		const double half = 13.517 * 365.2422 * 86400.0;
+		const double lambda = std::log(2.0) / half;
+		const double during = (1.0 - std::exp(-lambda * 3600.0)) / (lambda * 3600.0);
+		const double activity = 1e4 * std::exp(-lambda * 2192.0 * 86400.0) * during;
+		const std::string path = dir + "/eff.root";
+		{
+			TFile f(path.c_str(), "RECREATE");
+			TH1D h("Eu", "Eu", 2000, 0, 2000);
+			std::vector<std::array<double, 3>> peaks;
+			for (const auto& [e, i] : eu) {
+				peaks.push_back({e, 1.5, eff(e) * i / 100.0 * activity * 3600.0});
+			}
+			Gauss(h, peaks);
+			h.Write();
+			// Ba133 of an activity nobody knows
+			TH1D b("Ba", "Ba", 2000, 0, 2000);
+			peaks.clear();
+			for (const auto& [e, i] : ba) {
+				peaks.push_back({e, 1.5, eff(e) * i / 100.0 * 3456.0 * 3600.0});
+			}
+			Gauss(b, peaks);
+			b.Write();
+		}
+		std::vector<std::string> out;
+		Viewer::Session s([&out](const std::string& l) { out.push_back(l); }, true);
+		Run(s, {"IN " + path}, out);
+		auto fitall = [&](const std::string& plot, const std::vector<std::pair<double, double>>& lines) {
+			Run(s, {"CALF CLR"}, out);
+			for (const auto& [e, i] : lines) {
+				Run(s, {"PZOT", "PK " + std::to_string(e), "GFIT " + plot + "," + std::to_string(e - 7) + "," + std::to_string(e + 7)}, out);
+			}
+		};
+		fitall("Eu", eu);
+		Run(s, {"CALF MATCH EU152", "EFF ADD EU152 ACT 10 KBQ 2% DATE 2020-01-01 MEAS 2026-01-01 LIVE 3600", "EFF DEG 2"}, out);
+		const auto& src = s.GetEffSources();
+		Check(src.size() == 1 and Near(src[0].activity, activity, 1e-6 * activity) and Near(src[0].dact, 0.02, 1e-12), "EFF ADD : the activity decay corrected from DATE to MEAS and over the run");
+		const auto& f = s.GetEff();
+		Check(s.GetEffPoints().size() == 11 and f and Near(f->coef[0], std::log(0.01), 0.01) and Near(f->coef[1], -0.8, 0.01) and Near(f->coef[2], -0.1, 0.01), "EFF gives back the efficiency curve from the areas");
+		Run(s, {"EFF AT 662"}, out);
+		Check(Contains(out, "efficiency at 662 keV = " + Viewer::FormatValue(eff(662.0), 5).substr(0, 5)) and Contains(out, "EU152 2%"), "EFF AT E : the efficiency there, and the activity error apart");
+		Run(s, {"EFF AT 3000"}, out);
+		Check(Contains(out, "extrapolated"), "EFF AT outside the peaks says it is extrapolated");
+		fitall("Ba", ba);
+		int errors = s.ErrorCount();
+		Run(s, {"CALF MATCH BA133", "EFF ADD BA133 LIVE 3600", "EFF"}, out);
+		Check(s.ErrorCount() == errors + 1 and s.GetEffPoints().size() == 16, "a source without an activity : EFF without REL is an error");
+		Run(s, {"EFF REL"}, out);
+		const auto& g = s.GetEff();
+		Check(g and g->relative and Near(g->coef[0], std::log(0.01), 0.01) and Near(g->coef[1], -0.8, 0.01) and Near(g->coef[2], -0.1, 0.01), "EFF REL : Ba133 with its own scale, the curve of Eu152 kept");
+		Run(s, {"EFF DRAW", "PRINT " + dir + "/eff.png"}, out);
+		const auto& w = s.GetWindows().front();
+		Check(w.graphs.size() == 3 and w.graphlogx and w.graphlogy and w.graphs[2].line and std::filesystem::exists(dir + "/eff.png"), "EFF DRAW : each source with errors and the curve, log-log");
+		Run(s, {"EFF WRITE " + dir + "/eff.txt"}, out);
+		Check(std::filesystem::exists(dir + "/eff.txt"), "EFF WRITE writes the fit and the peaks");
+		Run(s, {"EFF DEL 1"}, out);
+		Check(s.GetEffPoints().size() == 15, "EFF DEL drops a peak");
+		errors = s.ErrorCount();
+		Run(s, {"EFF ADD NOSUCH LIVE 1", "EFF ADD EU152 ACT 1 DATE 2020-13-01 MEAS 2026-01-01 LIVE 1", "EFF ADD EU152 ACT 1 DATE 2020-01-01 LIVE 1", "EFF ADD EU152 ACT 1", "EFF DEG 9", "EFF ADD EU152 ACT 1 DATE 2026-01-01 MEAS 2020-01-01 LIVE 1"}, out);
+		Check(s.ErrorCount() == errors + 6, "EFF ADD : an unknown source, a bad date, DATE without MEAS, no LIVE, DEG 9 and MEAS before DATE are errors");
+		Run(s, {"EFF CLR"}, out);
+		Check(s.GetEffPoints().empty() and not s.GetEff(), "EFF CLR empties it");
+		unsetenv("GENVIEWER_SOURCES");
 	}
 
 	/// the windows of two sessions are the same
@@ -1914,6 +2054,8 @@ int main() {
 	TestCalf(dir);
 	TestCalfMatch(dir);
 	TestCalx(dir);
+	TestCalw(dir);
+	TestEff(dir);
 	TestSave(dir);
 	// GENVIEWER_TEST_KEEP keeps the files, to look at the PNGs
 	if (std::getenv("GENVIEWER_TEST_KEEP") == nullptr) {

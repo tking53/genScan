@@ -350,7 +350,7 @@ namespace Viewer {
 				}
 				const GammaLine& l = a.lines[static_cast<size_t>(m.line[k])];
 				pts.push_back({r.peaks.front().x, r.peaks.front().dx, l.e});
-				row.points.push_back({l.e, r.peaks.front().x, r.peaks.front().dx, r.peaks.front().w, 0.0});
+				row.points.push_back({l.e, r.peaks.front().x, r.peaks.front().dx, r.peaks.front().w, 0.0, r.peaks.front().dw});
 			}
 			std::sort(row.points.begin(), row.points.end(), [](const CalxPoint& p, const CalxPoint& q) { return p.x < q.x; });
 			std::sort(pts.begin(), pts.end(), [](const CalPoint& p, const CalPoint& q) { return p.x < q.x; });
@@ -372,6 +372,27 @@ namespace Viewer {
 			// SCALE with one line : one peak gives the gain, which is what was asked for
 			const bool oneline = a.scale and a.lines.size() == 1;
 			row.status = row.ndf < 1 and not oneline ? "unchecked" : row.worst > 5.0 ? "poor fit" : "ok";
+			// the resolution of the row : FWHM^2 = a + b E (+ c E^2 from four peaks)
+			{
+				std::vector<std::vector<double>> rr;
+				std::vector<double> yy, ss;
+				const size_t terms = row.points.size() >= 4 ? 3 : 2;
+				for (const auto& p : row.points) {
+					const double slope = std::fabs(row.coef[1] + 2.0 * (row.coef.size() > 2 ? row.coef[2] : 0.0) * p.x);
+					const double f = slope * p.fwhm, df = slope * p.dfwhm;
+					if (f > 0.0 and df > 0.0) {
+						rr.push_back(terms == 3 ? std::vector<double>{1.0, p.e, p.e * p.e} : std::vector<double>{1.0, p.e});
+						yy.push_back(f * f);
+						ss.push_back(2.0 * f * df);
+					}
+				}
+				if (rr.size() >= 2) {
+					const LinearSolution ls = LinearFit(rr, yy, ss);
+					if (ls.ok) {
+						row.res = ls.coef;
+					}
+				}
+			}
 			this->Calx.push_back(row);
 		}
 		// a gain far from the others : more than 3 spreads (1.4826 MAD) from the median
@@ -580,6 +601,13 @@ namespace Viewer {
 
 	bool Session::CalibCommand(const CommandLine& cmd) {
 		const std::string& v = cmd.verb;
+		if (v == "CALW") {
+			this->CalwCommand(cmd);
+			return true;
+		}
+		if (v == "EFF") {
+			return this->EffCommand(cmd);
+		}
 		if (v == "CALF" and not cmd.args.empty() and cmd.Upper(0) == "MATCH") {
 			this->CalfMatch(cmd);
 			return true;
@@ -607,7 +635,7 @@ namespace Viewer {
 			// its peaks go to the CALF list with their energies, so CALF, CALF MATCH and FIT work on it
 			this->CalPeaks.clear();
 			for (const auto& p : r.points) {
-				this->CalPeaks.push_back({name, p.x, p.dx, p.fwhm, p.e});
+				this->CalPeaks.push_back({name, p.x, p.dx, p.fwhm, p.e, 0.0, p.dfwhm, 0.0});
 			}
 			this->CalDegree = this->CalxDegree;
 			this->Fit.peaks.clear();
@@ -666,6 +694,15 @@ namespace Viewer {
 				throw std::runtime_error("no CALX yet");
 			}
 			const std::string q = cmd.args.size() > 1 ? cmd.Upper(1) : std::string("B");
+			// CALX DRAW FWHM E : the resolution of each row at E
+			std::optional<double> at;
+			if (q == "FWHM" and cmd.args.size() > 2) {
+				double e = 0.0;
+				if (not this->Syms.Number(cmd.args[2], e) or e <= 0.0) {
+					throw std::runtime_error("CALX DRAW FWHM E : E in keV");
+				}
+				at = e;
+			}
 			if (q != "A" and q != "B" and q != "C" and q != "SIG" and q != "FWHM") {
 				throw std::runtime_error("CALX DRAW B (the gain), A, C, SIG (the worst peak off, in sigma) or FWHM (keV, at the first line)");
 			}
@@ -685,6 +722,15 @@ namespace Viewer {
 					value = r.coef.size() > 2 ? r.coef[2] : 0.0;
 				} else if (q == "SIG") {
 					value = r.worst;
+				} else if (at) {
+					if (r.res.empty()) {
+						continue;
+					}
+					const double f2 = r.res[0] + r.res[1] * *at + (r.res.size() > 2 ? r.res[2] * *at * *at : 0.0);
+					if (f2 <= 0.0) {
+						continue;
+					}
+					value = std::sqrt(f2);
 				} else {
 					if (r.points.empty()) {
 						continue;
@@ -706,7 +752,7 @@ namespace Viewer {
 				w.graphs.push_back(flagged);
 			}
 			w.graphx = "channel";
-			w.graphy = q == "A" ? "A (offset)" : q == "B" ? "B (gain)" : q == "C" ? "C" : q == "SIG" ? "worst peak off (sigma)" : "FWHM (keV)";
+			w.graphy = q == "A" ? "A (offset)" : q == "B" ? "B (gain)" : q == "C" ? "C" : q == "SIG" ? "worst peak off (sigma)" : at ? "FWHM at " + FormatValue(*at, 6) + " keV (keV)" : "FWHM (keV)";
 			w.title = "CALX " + this->CalxPlot + " : " + w.graphy;
 			this->ShowWindow(this->ActiveWindow, true);
 		} else if (what == "WRITE") {

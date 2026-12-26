@@ -53,11 +53,49 @@ namespace Viewer {
 		double x = 0.0, dx = 0.0, fwhm = 0.0;
 		std::optional<double> energy;
 		double area = 0.0;
+		double dfwhm = 0.0, darea = 0.0;
+	};
+
+	/// EFF : one source measurement, its activity at the measurement (Bq) with the decay correction applied
+	struct EffSource {
+		std::string name, plot;
+		bool hasact = false;
+		double activity = 0.0, dact = 0.0;
+		double live = 0.0;
+		std::string decay;
+	};
+	/// EFF : a peak of a source line, its efficiency (area / (intensity activity live))
+	struct EffPoint {
+		size_t source = 0;
+		std::string plot;
+		double e = 0.0, area = 0.0, darea = 0.0, intensity = 0.0, dintensity = 0.0;
+		double eff = 0.0, deff = 0.0;
+	};
+	/// ln eff = sum a_i ln(E / 1000 keV)^i, + ln of the scale of each source after the first (REL)
+	struct EffFit {
+		std::vector<double> coef;
+		std::vector<std::vector<double>> cov;
+		int degree = 3;
+		bool relative = false;
+		/// the column of each source (REL), -1 for the first, which sets the scale
+		std::map<size_t, int> column;
+		double chi2 = 0.0;
+		int ndf = 0;
+		double emin = 0.0, emax = 0.0;
+	};
+	/// CALW : damm's W(x) = A + B sqrt(x) + C x in x units, and FWHM(E)^2 = a + b E + c E^2 in keV
+	struct CalwFit {
+		std::vector<double> fw, kev;
+		std::vector<std::vector<double>> kevcov;
+		int degree = 3;
+		double emin = 0.0, emax = 0.0;
+		/// the points : E, FWHM keV and its error
+		std::vector<double> e, f, df;
 	};
 
 	/// CALX : a peak of one channel, the line it is, where it was fitted and how far off the calibration
 	struct CalxPoint {
-		double e = 0.0, x = 0.0, dx = 0.0, fwhm = 0.0, sigma = 0.0;
+		double e = 0.0, x = 0.0, dx = 0.0, fwhm = 0.0, sigma = 0.0, dfwhm = 0.0;
 	};
 
 	/// CALX : the calibration of one channel (one y row of the 2D plot)
@@ -71,6 +109,8 @@ namespace Viewer {
 		int ndf = 0;
 		double worst = 0.0;
 		std::vector<CalxPoint> points;
+		/// FWHM(E)^2 = res[0] + res[1] E (+ res[2] E^2) in keV, empty when it could not be fitted
+		std::vector<double> res;
 		/// ok, low counts, no match, too few fits, poor fit, outlier, set by hand, dropped
 		std::string status;
 		bool dropped = false, accepted = false, manual = false;
@@ -145,6 +185,9 @@ namespace Viewer {
 		int id = 0;
 		std::string label;
 		std::vector<double> t, r;
+		/// graphs : the errors of r (error bars), and a curve drawn as a line without markers
+		std::vector<double> dr;
+		bool line = false;
 	};
 
 	struct Window {
@@ -185,6 +228,7 @@ namespace Viewer {
 		/// CALX DRAW : points (t is the channel) with the titles of the axes
 		std::vector<RateCurve> graphs;
 		std::string graphx, graphy;
+		bool graphlogx = false, graphlogy = false;
 		/// plots, rate histories or CALX graphs to draw
 		bool Shown() const { return not this->layers.empty() or not this->rates.empty() or not this->graphs.empty(); }
 		/// the cursor y when , and . set the expand limits, their lines reach up to it
@@ -321,6 +365,10 @@ namespace Viewer {
 		/// the last CALF fit, A B C of E = A + B x + C x^2
 		const std::optional<std::array<double, 3>>& GetCalResult() const { return this->CalResult; }
 		const std::vector<CalxRow>& GetCalx() const { return this->Calx; }
+		const std::optional<EffFit>& GetEff() const { return this->EffResult; }
+		const std::vector<EffSource>& GetEffSources() const { return this->EffSources; }
+		const std::vector<EffPoint>& GetEffPoints() const { return this->EffPoints; }
+		const std::optional<CalwFit>& GetCalw() const { return this->CalwResult; }
 		DisplaySettings& GetSettings() { return this->Settings; }
 		Render* GetRender() { return this->Draw.get(); }
 		std::shared_ptr<PlotSource> GetSource(char code);
@@ -419,6 +467,13 @@ namespace Viewer {
 		void CalxTable();
 		void CalxXml(const std::string& in, const std::string& out, bool replace);
 		CalxRow& CalxFind(const CommandLine& cmd, size_t ii);
+		/// CALW and EFF (CommandsEff.cpp)
+		bool EffCommand(const CommandLine& cmd);
+		void CalwCommand(const CommandLine& cmd);
+		void CalwFitNow();
+		void EffAdd(const CommandLine& cmd);
+		void EffFitNow(bool quiet);
+		void EffDraw();
 
 		// CALF, SAVE and VIEW, CommandsSave.cpp
 		bool SaveCommand(const CommandLine& cmd);
@@ -541,6 +596,13 @@ namespace Viewer {
 		char CalxCode;
 		bool CalxRelative;
 		bool CalxScale;
+		std::vector<EffSource> EffSources;
+		std::vector<EffPoint> EffPoints;
+		int EffDegree;
+		bool EffRelative;
+		std::optional<EffFit> EffResult;
+		int CalwDegree;
+		std::optional<CalwFit> CalwResult;
 		int CalxDegree;
 		std::vector<GammaLine> CalxLines;
 		int CalxSlots, CalxChannels;

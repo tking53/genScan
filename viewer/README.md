@@ -141,6 +141,25 @@ For each y row (a channel, as in `Raw`) with at least MIN counts (1000) CALX fin
 
 `CALX XML in.xml out.xml` writes a copy of a genScan config in which the `<Calibration>` of every good row is replaced; `in.xml` is never changed and the changes are listed. The row is the global channel `slots*channels*crate + channels*module + channel`, with GenScanor's `--max_slots` (13) and `--max_channels` (16), given by SLOTS and CHANNELS when the scan used others. For a plot that is already calibrated (`Cal`) add REL: the new polynomial is put on top of the old one from the config. CALX does not know whether the result is right: look at `CALX DRAW` and `CALX SHOW` of the flagged rows before using the file.
 
+`CALX DRAW FWHM 662` draws the resolution of every row at 662 keV, from a fit of FWHM^2 = a + b E (+ c E^2 from four peaks) to the row's peaks.
+
+### Resolution (CALW)
+`CALW` fits the widths of the peaks in the CALF list that have energies (the energy calibration from the last CALF turns each FWHM into keV). It fits damm's standard width in x units, W = A + B sqrt(x) + C x, and the usual FWHM(E) = sqrt(a + b E + c E^2) in keV, each weighted by the width errors of the fits, and lists every peak with how far off it is. `CALW DEG 2` drops the last term. `CALW AT 662` gives the FWHM there with its error, `CALW DRAW` the points and the curve. `CALW USE` sets `FW` to the fit, so new peaks (PK, GFIT) start with the measured width; nothing changes until then.
+
+### Efficiency (EFF)
+```
+GFIT ...                                  ; the peaks of a source run
+CALF MATCH EU152
+EFF ADD EU152 ACT 37 KBQ 3% DATE 2015-03-01 MEAS 2026-12-20 LIVE 3600
+CALF CLR ... the next source the same way
+EFF                                       ; the fit and the table
+EFF AT 1332.5
+EFF DRAW
+```
+`EFF ADD` takes the peaks of the CALF list that are lines of the source with an intensity (sum peaks are left out and listed). The efficiency of each peak is its area / (intensity x activity x live time). The activity is corrected from `DATE` to `MEAS` with the HALFLIFE of the sources file and for the decay during the run (REAL, or LIVE). **LIVE is the live time**: GenViewer does not know the dead time, and genScan does not write a live time to its output. The fit is ln eff = sum a_i ln(E / 1000 keV)^i (`EFF DEG 1` to 5, 3 by default), weighted by the area and intensity errors; the activity uncertainty is common to all the peaks of a source, so it is kept out of the fit and given apart by `EFF AT`. `EFF REL` fits the relative efficiency: each source after the first gets its own scale and only the shape is shared, so sources without an activity can be used (Eu152 with Ba133). `EFF DEL N`, `EFF CLR` and `EFF WRITE file.txt` (the coefficients, their covariance and the peaks).
+
+EFF does not correct the summing of cascades (Co60, Eu152, Ba133 ...), which lowers the single lines in close geometry, and a near 4 pi detector like MTAS has no single-line efficiency to speak of: EFF is for HPGe, LaBr, clovers and such. The half-lives and intensity errors in the sources file are, like the rest of it, **not yet checked against NNDC**.
+
 ## Not included
 - Zeroing.
 - damm's other .his file editing (HOU, HGEN, HSET, HRAN, HZOT, FADD ...): use GenHMerge or ROOT macros.

@@ -180,9 +180,16 @@ CALF MATCH SRC      the sources and the files they come from (gamma_sources.txt,
 CALX [kf] ID LINES  calibrates every y row (channel) of a 2D plot : finds the peaks, MATCHes, GFITs them, fits the line ;
                     DEG 2  MIN N (1000 counts)  FWHM W  X LO,HI  ROWS LO,HI  GAIN  OFFSET  TOL  SUM  SCALE  REL (plot already calibrated)
 CALX                the table : A B C, chi2, worst peak in sigma, FWHM in keV, status (ok, unchecked, poor fit, outlier ...)
-CALX DRAW B/A/C/SIG/FWHM   against the channel   CALX SHOW N  the row in P with its peaks in CALF   CALX SET N  takes CALF
+CALX DRAW B/A/C/SIG/FWHM [E]   against the channel   CALX SHOW N  the row in P with its peaks in CALF   CALX SET N  takes CALF
 CALX DROP N / OK N / OK ALL   leave out / take a flagged row    CALX WRITE file.txt    CALX CLR
 CALX XML in out     a copy of a genScan config with the good rows' Calibration (in is not changed) ; SLOTS 13 CHANNELS 16 REPL
+CALW                the widths of the CALF list (energies from CALF) : damm's W = A + B sqrt(x) + C x and FWHM = sqrt(a + bE + cE^2)
+CALW DEG 2|3  CALW AT E  CALW DRAW   two or three terms / the FWHM at E keV / the points and the curve
+CALW USE            sets FW to the CALW width, the start width of new peaks
+EFF ADD SRC ...     the CALF peaks of source SRC (CALF MATCH SRC first) : ACT A [BQ|KBQ|MBQ|NCI|UCI|MCI] [dA|dA%]
+                    DATE YYYY-MM-DD MEAS YYYY-MM-DD (decay correction, HALFLIFE in the sources) LIVE T (s) [REAL T]
+EFF                 the fit ln eff = sum a_i ln(E/1000)^i and the table     EFF DEG 1-5 (3)   EFF REL / ABS  relative / from activities
+EFF AT E  EFF DRAW  the efficiency at E with its error / log-log plot     EFF DEL N  EFF CLR  EFF WRITE file.txt [REPL]
 SET- SETW SETL SETH X1,X2 [values]       set width / asymmetries of the peaks in X1..X2
 Intensities and background are linear, positions, widths and tails are searched with Minuit2.)"},
 			{"LABL", R"(LABL - labels, pointer lines, XY lines and axes (damm 170, 175), on the active window
