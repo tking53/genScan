@@ -53,7 +53,7 @@ namespace Viewer {
 			this->Draw->SetDark(v == "DARK");
 			if (this->Draw->CanvasAlive()) {
 				for (size_t ii = 0; ii < this->Windows.size(); ++ii) {
-					if (this->Windows[ii].layers.empty()) {
+					if (not this->Windows[ii].Shown()) {
 						this->Draw->ClearWindow(ii);
 					} else {
 						this->ShowWindow(ii, true);
@@ -82,7 +82,7 @@ namespace Viewer {
 			} else {
 				label = cmd.rest;
 			}
-			if (not w.layers.empty()) {
+			if (w.Shown()) {
 				this->ShowWindow(this->ActiveWindow, true);
 			}
 		} else if (v == "TOFS") {
@@ -116,7 +116,7 @@ namespace Viewer {
 			auto shown = [](const std::optional<double>& o) { return o ? FormatValue(*o, 3) : std::string("own"); };
 			this->Out("axis title offsets : x " + shown(s.xoffset) + ", y " + shown(s.yoffset) + ", z " + shown(s.zoffset));
 			for (size_t ii = 0; ii < this->Windows.size(); ++ii) {
-				if (not this->Windows[ii].layers.empty()) {
+				if (this->Windows[ii].Shown()) {
 					this->ShowWindow(ii, true);
 				}
 			}
@@ -266,7 +266,7 @@ namespace Viewer {
 			if (not this->Settings.legend) {
 				this->Out("LEG shows the legend");
 			}
-			if (not w.layers.empty()) {
+			if (w.Shown()) {
 				this->ShowWindow(this->ActiveWindow, true);
 			}
 		} else if (v == "LEG") {
@@ -282,7 +282,7 @@ namespace Viewer {
 				throw std::runtime_error("LEG takes TL, TR (the default), BL, BR or OFF");
 			}
 			for (size_t ii = 0; ii < this->Windows.size(); ++ii) {
-				if (not this->Windows[ii].is2d and not this->Windows[ii].layers.empty()) {
+				if (not this->Windows[ii].is2d and this->Windows[ii].Shown()) {
 					this->ShowWindow(ii, true);
 				}
 			}
@@ -307,7 +307,7 @@ namespace Viewer {
 			}
 			this->Out(std::string("centred axis titles :") + (s.centerx ? " x" : "") + (s.centery ? " y" : "") + (s.centerz ? " z" : "") + (s.centerx or s.centery or s.centerz ? "" : " none"));
 			for (size_t ii = 0; ii < this->Windows.size(); ++ii) {
-				if (not this->Windows[ii].layers.empty()) {
+				if (this->Windows[ii].Shown()) {
 					this->ShowWindow(ii, true);
 				}
 			}
@@ -591,6 +591,8 @@ namespace Viewer {
 			w.krudy = 1;
 		}
 		w.layers.clear();
+		w.rates.clear();
+		w.ratecurves.clear();
 		w.is2d = is2d;
 		w.fitdisplay = fitdisplay;
 		w.showfit = false;
@@ -612,7 +614,7 @@ namespace Viewer {
 		std::vector<std::pair<std::shared_ptr<PlotSource>, std::string>> what;
 		for (const auto& r : refs) {
 			auto src = this->GetSource(r.code);
-			if (auto ls = std::dynamic_pointer_cast<LiveSource>(src); ls and not ls->Closed()) {
+			if (this->Running(src)) {
 				live = true;
 			}
 			what.emplace_back(src, r.name);

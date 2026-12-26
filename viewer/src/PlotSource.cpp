@@ -1,3 +1,4 @@
+#include <ctime>
 #include <algorithm>
 #include <filesystem>
 #include <map>
@@ -697,5 +698,149 @@ namespace Viewer {
 
 	std::string MemorySource::Describe() const {
 		return this->What + " (" + std::to_string(this->Hists.size()) + " histograms in memory)";
+	}
+
+	SnapshotSource::SnapshotSource() :
+		Code(' '),
+		ByteCount(0) {
+	}
+
+	size_t SnapshotSource::BytesOf(const std::string& classname, long long cells) {
+		// TH1C TH1S TH1I TH1F TH1D ... the last letter is the type of a bin
+		const char last = classname.empty() ? 'D' : classname.back();
+		const size_t each = last == 'C' ? 1 : last == 'S' ? 2 : (last == 'I' or last == 'F') ? 4 : 8;
+		return static_cast<size_t>(std::max(0LL, cells)) * each;
+	}
+
+	void SnapshotSource::Take(char code, std::shared_ptr<PlotSource> base, std::vector<std::unique_ptr<TH1>> copies, std::chrono::system_clock::time_point when) {
+		std::map<std::string, std::shared_ptr<const TH1>> held;
+		std::vector<PlotInfo> plots;
+		size_t bytes = 0;
+		for (auto& h : copies) {
+			if (not h) {
+				continue;
+			}
+			PlotInfo info;
+			info.name = h->GetName();
+			info.classname = h->ClassName();
+			info.title = h->GetTitle();
+			info.nbinsx = h->GetNbinsX();
+			info.nbinsy = h->GetDimension() > 1 ? h->GetNbinsY() : 0;
+			info.SetAxes(*h);
+			plots.push_back(info);
+			bytes += BytesOf(h->ClassName(), h->GetNcells()) + static_cast<size_t>(h->GetSumw2N()) * sizeof(double);
+			held[info.name] = std::shared_ptr<const TH1>(std::move(h));
+		}
+		std::sort(plots.begin(), plots.end(), [](const PlotInfo& a, const PlotInfo& b) { return a.name < b.name; });
+		std::lock_guard<std::mutex> guard(this->Lock);
+		this->Code = code;
+		this->Base = std::move(base);
+		this->Copies = std::move(held);
+		this->Plots = std::move(plots);
+		this->Moment = when;
+		this->ByteCount = bytes;
+	}
+
+	void SnapshotSource::SetBase(std::shared_ptr<PlotSource> base) {
+		std::lock_guard<std::mutex> guard(this->Lock);
+		this->Base = std::move(base);
+	}
+
+	std::shared_ptr<PlotSource> SnapshotSource::GetBase() const {
+		std::lock_guard<std::mutex> guard(this->Lock);
+		return this->Base;
+	}
+
+	void SnapshotSource::Clear() {
+		std::lock_guard<std::mutex> guard(this->Lock);
+		this->Code = ' ';
+		this->Base.reset();
+		this->Copies.clear();
+		this->Plots.clear();
+		this->ByteCount = 0;
+	}
+
+	bool SnapshotSource::Empty() const {
+		std::lock_guard<std::mutex> guard(this->Lock);
+		return this->Copies.empty();
+	}
+
+	char SnapshotSource::BaseCode() const {
+		std::lock_guard<std::mutex> guard(this->Lock);
+		return this->Code;
+	}
+
+	std::chrono::system_clock::time_point SnapshotSource::When() const {
+		std::lock_guard<std::mutex> guard(this->Lock);
+		return this->Moment;
+	}
+
+	size_t SnapshotSource::Bytes() const {
+		std::lock_guard<std::mutex> guard(this->Lock);
+		return this->ByteCount;
+	}
+
+	std::vector<std::string> SnapshotSource::Names() const {
+		std::lock_guard<std::mutex> guard(this->Lock);
+		std::vector<std::string> names;
+		for (const auto& p : this->Plots) {
+			names.push_back(p.name);
+		}
+		return names;
+	}
+
+	std::string SnapshotSource::WhenText() const {
+		const std::time_t t = std::chrono::system_clock::to_time_t(this->When());
+		std::tm local{};
+		localtime_r(&t, &local);
+		char text[16];
+		std::strftime(text, sizeof(text), "%H:%M:%S", &local);
+		return text;
+	}
+
+	const std::vector<PlotInfo>& SnapshotSource::List() {
+		return this->Plots;
+	}
+
+	std::unique_ptr<TH1> SnapshotSource::Get(const std::string& name) {
+		std::shared_ptr<PlotSource> base;
+		std::shared_ptr<const TH1> copy;
+		{
+			std::lock_guard<std::mutex> guard(this->Lock);
+			base = this->Base;
+			auto it = this->Copies.find(name);
+			if (it != this->Copies.end()) {
+				copy = it->second;
+			}
+		}
+		if (not base or not copy) {
+			return nullptr;
+		}
+		auto now = base->Get(name);
+		if (not now or now->GetDimension() != copy->GetDimension() or now->GetNcells() != copy->GetNcells()) {
+			return nullptr;
+		}
+		auto out = DetachedClone(*now, name);
+		out->Add(copy.get(), -1.0);
+		out->SetEntries(std::max(0.0, now->GetEntries() - copy->GetEntries()));
+		return out;
+	}
+
+	std::string SnapshotSource::Describe() const {
+		std::lock_guard<std::mutex> guard(this->Lock);
+		if (this->Copies.empty()) {
+			return "snapshot : none (SNAP takes one)";
+		}
+		const std::time_t t = std::chrono::system_clock::to_time_t(this->Moment);
+		std::tm local{};
+		localtime_r(&t, &local);
+		char text[16];
+		std::strftime(text, sizeof(text), "%H:%M:%S", &local);
+		return "snapshot of " + std::string(1, this->Code) + " at " + text;
+	}
+
+	bool SnapshotSource::IsLive() const {
+		std::lock_guard<std::mutex> guard(this->Lock);
+		return this->Base and this->Base->IsLive();
 	}
 } // namespace Viewer

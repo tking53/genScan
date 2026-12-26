@@ -2,6 +2,8 @@
 #define __GENVIEWER_PLOTSOURCE_HPP__
 
 #include <atomic>
+#include <chrono>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -148,6 +150,45 @@ namespace Viewer {
 		std::vector<std::unique_ptr<TH1>> Hists;
 		std::vector<PlotInfo> Plots;
 		bool Dirty;
+	};
+
+	/// SNAP (file code T) : copies of plots of one source at a moment, a plot read from it is the plot of that source
+	/// now minus its copy, so it shows what came in since ; it can be read from the thread that reads live plots
+	class SnapshotSource : public PlotSource {
+	public:
+		SnapshotSource();
+		const std::vector<PlotInfo>& List() override;
+		/// the plot of the source now minus the copy, nullptr when it is not in the snapshot, the source has no such
+		/// plot or its bins are no longer those of the copy
+		std::unique_ptr<TH1> Get(const std::string& name) override;
+		std::string Describe() const override;
+		/// the source is live (the T plots grow)
+		bool IsLive() const override;
+		/// the copies replace those held, when is the moment they were read
+		void Take(char code, std::shared_ptr<PlotSource> base, std::vector<std::unique_ptr<TH1>> copies, std::chrono::system_clock::time_point when);
+		/// the source the copies came from, again : the output file once the scan ends
+		void SetBase(std::shared_ptr<PlotSource> base);
+		std::shared_ptr<PlotSource> GetBase() const;
+		void Clear();
+		bool Empty() const;
+		char BaseCode() const;
+		std::chrono::system_clock::time_point When() const;
+		/// the memory the copies take
+		size_t Bytes() const;
+		std::vector<std::string> Names() const;
+		/// hh:mm:ss of the moment
+		std::string WhenText() const;
+		/// the memory of a plot of this class with this many cells (bins with the overflows)
+		static size_t BytesOf(const std::string& classname, long long cells);
+
+	private:
+		mutable std::mutex Lock;
+		char Code;
+		std::shared_ptr<PlotSource> Base;
+		std::map<std::string, std::shared_ptr<const TH1>> Copies;
+		std::chrono::system_clock::time_point Moment;
+		size_t ByteCount;
+		std::vector<PlotInfo> Plots;
 	};
 
 	/// a copy of his that belongs to no directory

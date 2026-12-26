@@ -77,11 +77,14 @@ namespace Viewer {
 				this->Ending.erase(std::remove_if(this->Ending.begin(), this->Ending.end(), [&](const ScanEnd& e) { return e.code == what[0]; }), this->Ending.end());
 			} else if (what == "P") {
 				this->Projections->Clear();
+			} else if (what == "T") {
+				this->Snapshot->Clear();
+				this->Out("the snapshot is dropped");
 			} else {
-				throw std::runtime_error("CLO needs N, O, P, Q, R, S or BAN");
+				throw std::runtime_error("CLO needs N, O, P, Q, R, S, T or BAN");
 			}
 		} else if (v == "DFIL") {
-			for (char code : std::string("NOPQRSM")) {
+			for (char code : std::string("NOPQRSMT")) {
 				std::string desc;
 				if (code == 'O') {
 					desc = this->OutputPath.empty() ? std::string() : this->OutputPath + " (output)";
@@ -108,7 +111,7 @@ namespace Viewer {
 			}
 			// DIR [KF] [PATTERN ...] : a one letter file code first, then names or globs (MTAS_33[0-4]0, Raw_*)
 			size_t first = 0;
-			if (kf.size() == 1 and std::string("NOPQRSM").find(kf[0]) != std::string::npos) {
+			if (kf.size() == 1 and std::string("NOPQRSMT").find(kf[0]) != std::string::npos) {
 				code = kf[0];
 				first = 1;
 			}
@@ -212,6 +215,11 @@ namespace Viewer {
 			this->Out(text);
 		}
 		this->Sources[code] = src;
+		// the copies were of the plots of the source this code had, they say nothing of another
+		if (not this->Snapshot->Empty() and this->Snapshot->BaseCode() == code) {
+			this->Snapshot->Clear();
+			this->Out("the snapshot (T) was of the plots of " + std::string(1, code) + " before, it is dropped");
+		}
 	}
 
 	void Session::OpenOutput(const std::string& path) {
@@ -431,7 +439,7 @@ namespace Viewer {
 		for (size_t ii = start; ii < cmd.args.size(); ++ii) {
 			const std::string& a = cmd.args[ii];
 			const std::string up = ToUpper(a);
-			if (up.size() == 1 and std::string("MNOPQRS").find(up[0]) != std::string::npos) {
+			if (up.size() == 1 and std::string("MNOPQRST").find(up[0]) != std::string::npos) {
 				kf = up[0];
 				continue;
 			}
@@ -550,6 +558,9 @@ namespace Viewer {
 			}
 		}
 		if (not his) {
+			if (code == 'T') {
+				throw std::runtime_error(this->Snapshot->Empty() ? std::string("there is no snapshot, SNAP takes one") : name + " is not in the snapshot (DSNAP lists it), or its bins are no longer those of the copy");
+			}
 			throw std::runtime_error("there is no plot " + name + " in " + std::string(1, code));
 		}
 		return his;
@@ -569,6 +580,9 @@ namespace Viewer {
 		if (ref.coef != 1.0) {
 			text += " x " + FormatValue(ref.coef);
 		}
+		if (ref.code == 'T' and not this->Snapshot->Empty()) {
+			text += " (since " + this->Snapshot->WhenText() + ")";
+		}
 		return text;
 	}
 
@@ -581,7 +595,7 @@ namespace Viewer {
 			bool live = false;
 			for (const auto& l : w.layers) {
 				auto src = this->GetSource(l.code);
-				if (auto ls = std::dynamic_pointer_cast<LiveSource>(src); ls and not ls->Closed()) {
+				if (this->Running(src)) {
 					live = true;
 				}
 			}
@@ -702,15 +716,20 @@ namespace Viewer {
 			}
 			this->Sources[code] = f;
 			this->Out(std::string(1, code) + " : the scan finished, now showing " + f->Describe());
+			// the snapshot goes on from the file : T is the end of the scan minus the copies
+			const bool snapped = not this->Snapshot->Empty() and this->Snapshot->BaseCode() == code;
+			if (snapped) {
+				this->Snapshot->SetBase(f);
+			}
 			for (size_t ii = 0; ii < this->Windows.size(); ++ii) {
 				Window& w = this->Windows[ii];
 				bool uses = false;
 				for (auto& l : w.layers) {
-					if (l.code != code) {
+					if (l.code != code and not (snapped and l.code == 'T')) {
 						continue;
 					}
 					uses = true;
-					auto his = f->Get(l.name);
+					auto his = l.code == 'T' ? this->Snapshot->Get(l.name) : f->Get(l.name);
 					if (his) {
 						l.hist = std::move(his);
 					}

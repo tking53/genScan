@@ -328,7 +328,7 @@ namespace Viewer {
 			CommandLine which;
 			which.verb = v;
 			size_t at = 0;
-			if (not args.empty() and args[0].size() == 1 and std::string("MNOPQRS").find(static_cast<char>(std::toupper(static_cast<unsigned char>(args[0][0])))) != std::string::npos) {
+			if (not args.empty() and args[0].size() == 1 and std::string("MNOPQRST").find(static_cast<char>(std::toupper(static_cast<unsigned char>(args[0][0])))) != std::string::npos) {
 				which.args.push_back(args[0]);
 				at = 1;
 			}
@@ -432,7 +432,7 @@ namespace Viewer {
 			std::vector<std::string> args;
 			for (size_t ii = 0; ii < cmd.args.size(); ++ii) {
 				const std::string up = ToUpper(cmd.args[ii]);
-				if (ii == 0 and up.size() == 1 and std::string("MNOPQRS").find(up[0]) != std::string::npos) {
+				if (ii == 0 and up.size() == 1 and std::string("MNOPQRST").find(up[0]) != std::string::npos) {
 					kf = up[0];
 				} else {
 					args.push_back(cmd.args[ii]);

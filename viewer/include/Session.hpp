@@ -78,6 +78,43 @@ namespace Viewer {
 		XYSet data;
 	};
 
+	/// RATE : the counts per second coming into a region of a live plot, sampled in the background
+	struct RateMonitor {
+		int id = 0;
+		char code = 'N';
+		std::string name;
+		/// the region in axis values, the whole plot (no overflows) when whole
+		bool twod = false;
+		bool whole = false;
+		double xlo = 0.0, xhi = 0.0, ylo = 0.0, yhi = 0.0;
+		/// MIN : a warning when the rate stays below it for two samples
+		std::optional<double> min;
+		bool started = false;
+		double firstsum = 0.0, lastsum = 0.0;
+		std::chrono::steady_clock::time_point firstt, lastt;
+		std::chrono::system_clock::time_point since;
+		/// the last rate, the lowest and highest, the samples with a rate
+		double now = 0.0, lo = 0.0, hi = 0.0;
+		int samples = 0;
+		/// samples in a row below MIN, warned and not yet back
+		int low = 0;
+		bool warning = false;
+		int warnings = 0;
+		/// the scan ended (or the plot went away), no more samples
+		bool stopped = false;
+		/// bytes read for each sample
+		size_t bytes = 0;
+		/// the rates, time of day (s since 1970) and counts / s, the last 1000
+		std::deque<std::pair<double, double>> history;
+	};
+
+	/// DRATE : the rate history of a monitor as drawn in a window
+	struct RateCurve {
+		int id = 0;
+		std::string label;
+		std::vector<double> t, r;
+	};
+
 	struct Window {
 		std::vector<Layer> layers;
 		/// shown above the plot, file code, ID and name
@@ -110,6 +147,11 @@ namespace Viewer {
 		std::vector<XYShown> xy;
 		/// AXON / AXOF : the axes drawn, kept for the next plots of the window
 		bool axes = true;
+		/// DRATE : the monitors drawn in the window instead of plots, with their histories
+		std::vector<int> rates;
+		std::vector<RateCurve> ratecurves;
+		/// plots or rate histories to draw
+		bool Shown() const { return not this->layers.empty() or not this->rates.empty(); }
 		/// the cursor y when , and . set the expand limits, their lines reach up to it
 		std::optional<double> explotop, exphitop;
 		/// the cursor y when the sum region limits were set (A key), and when the fit region limits were set
@@ -239,6 +281,7 @@ namespace Viewer {
 		FitSetup& GetFit() { return this->Fit; }
 		std::map<int, Banana>& GetBananas() { return this->Bananas; }
 		std::vector<Window>& GetWindows() { return this->Windows; }
+		const std::vector<RateMonitor>& GetRates() const { return this->Rates; }
 		DisplaySettings& GetSettings() { return this->Settings; }
 		Render* GetRender() { return this->Draw.get(); }
 		std::shared_ptr<PlotSource> GetSource(char code);
@@ -306,6 +349,15 @@ namespace Viewer {
 		/// the placed labels of block (7 8 9) not locked take its lines again, the windows are redrawn
 		void UpdateNotes(int block);
 		void ReadXY(const std::string& path);
+
+		// SNAP (file code T), RATE and DRATE, CommandsLive.cpp
+		bool LiveCommand(const CommandLine& cmd);
+		/// starts a sample of the rate monitors when one is due, takes in one that came ; sync : read now in this thread
+		void PollRates(bool sync);
+		/// the windows that draw rate histories get them again and are redrawn
+		void UpdateRateWindows();
+		/// a live source that still runs, or a snapshot of one
+		bool Running(const std::shared_ptr<PlotSource>& src) const;
 
 		// HADD HDIV : whole 1D and 2D plots into the OU file, CommandsHis.cpp
 		bool HisCommand(const CommandLine& cmd);
@@ -402,6 +454,22 @@ namespace Viewer {
 		std::vector<int> XYLast;
 		/// GSX GSY : XI1 XI2 XF1 XF2 of the gain shifts of SHIF and SHAD, unset : none on that axis
 		std::optional<std::array<double, 4>> GainX, GainY;
+		/// SNAP : the copies behind file code T
+		std::shared_ptr<SnapshotSource> Snapshot;
+		/// RATE : the monitors, the next ID, the sampling period, the last sample and the one being read
+		struct RateSums {
+			std::vector<std::pair<int, std::optional<double>>> sums;
+			std::vector<std::pair<int, size_t>> bytes;
+			std::chrono::steady_clock::time_point at;
+			std::chrono::system_clock::time_point wall;
+		};
+		std::vector<RateMonitor> Rates;
+		int NextRate;
+		double RateSeconds;
+		std::chrono::steady_clock::time_point LastRate;
+		std::future<RateSums> RateFetch;
+		bool RateReading;
+		void TakeRates(RateSums sums);
 	};
 } // namespace Viewer
 

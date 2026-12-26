@@ -88,6 +88,8 @@ namespace Viewer {
 		void DrawFit(TPad* pad, const Window& w, const FitSetup& fit, double ymin);
 		/// the XY lines, pointer lines and labels of the window, over what is drawn on pad
 		void DrawNotes(TPad* pad, const Window& w);
+		/// DRATE : the rate histories of the window against the time of day
+		void DrawRates(TPad* pad, const Window& w, const DisplaySettings& s);
 		bool Batch;
 		GenViewerCanvas::Handler Handler;
 		GenViewerCanvas* Canvas;

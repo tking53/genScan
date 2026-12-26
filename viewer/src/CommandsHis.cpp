@@ -170,7 +170,7 @@ namespace Viewer {
 		std::vector<std::string> args;
 		for (size_t ii = 0; ii < cmd.args.size(); ++ii) {
 			const std::string up = cmd.Upper(ii);
-			if (ii == 0 and up.size() == 1 and std::string("MNOPQRS").find(up[0]) != std::string::npos) {
+			if (ii == 0 and up.size() == 1 and std::string("MNOPQRST").find(up[0]) != std::string::npos) {
 				kf = up[0];
 			} else {
 				args.push_back(cmd.args[ii]);

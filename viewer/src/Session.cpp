@@ -54,7 +54,13 @@ namespace Viewer {
 		LabelColor(1),
 		XYColor(2),
 		GainX(),
-		GainY() {
+		GainY(),
+		Snapshot(std::make_shared<SnapshotSource>()),
+		NextRate(1),
+		RateSeconds(10.0),
+		RateReading(false) {
+		this->Sources['T'] = this->Snapshot;
+		this->LastRate = std::chrono::steady_clock::now();
 		this->Sources['M'] = this->Memory;
 		this->Sources['P'] = this->Projections;
 		this->Draw = std::make_unique<Render>(batch, [this](int event, int px, int py) { return this->CanvasEvent(event, px, py); });
@@ -246,7 +252,7 @@ namespace Viewer {
 	}
 
 	void Session::Dispatch(const CommandLine& cmd) {
-		if (this->MiscCommand(cmd) or this->FileCommand(cmd) or this->DisplayCommand(cmd) or this->LabelCommand(cmd) or this->HisCommand(cmd) or this->BufferCommand(cmd) or this->BananaCommand(cmd) or this->FitCommand(cmd)) {
+		if (this->MiscCommand(cmd) or this->FileCommand(cmd) or this->DisplayCommand(cmd) or this->LabelCommand(cmd) or this->HisCommand(cmd) or this->LiveCommand(cmd) or this->BufferCommand(cmd) or this->BananaCommand(cmd) or this->FitCommand(cmd)) {
 			return;
 		}
 		throw std::runtime_error("unknown command " + cmd.verb + ", H lists the help topics");
@@ -271,7 +277,12 @@ namespace Viewer {
 			ms = std::clamp(ms, 0.0, 60000.0);
 			if (this->Batch) {
 				this->Flush();
-				std::this_thread::sleep_for(std::chrono::milliseconds(static_cast<long>(ms)));
+				// the rate monitors go on sampling while a batch run waits
+				const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(static_cast<long>(ms));
+				while (std::chrono::steady_clock::now() < until) {
+					std::this_thread::sleep_for(std::min<std::chrono::steady_clock::duration>(std::chrono::milliseconds(50), until - std::chrono::steady_clock::now()));
+					this->PollRates(true);
+				}
 			} else {
 				this->WaitUntil = std::chrono::steady_clock::now() + std::chrono::milliseconds(static_cast<long>(ms));
 			}
@@ -349,6 +360,7 @@ namespace Viewer {
 			this->LastLive = now;
 			this->Refresh(false);
 		}
+		this->PollRates(this->Batch);
 		// notice when a scan ends even when nothing is asked of it
 		if (std::chrono::duration<double>(now - this->LastPing).count() >= 2.0) {
 			this->LastPing = now;
@@ -380,7 +392,7 @@ namespace Viewer {
 				"CRUN", "CTIT", "D", "D1", "D2", "DARK", "DC", "DD", "DDID", "DDIR", "DDX", "DEL", "DF", "DFI", "DFIL", "DIR", "DL", "DMM", "DNOR",
 				"DPK", "DPPB", "DPX", "DR", "DS", "DSUM", "DSX", "DSYM", "DX", "ECAL", "END", "ENDL", "EXIT", "FB", "FIG", "FIND",
 				"FIT", "FSTAT", "FW", "GASP", "GEN", "GFIT", "GWID", "GX", "GXA", "GXO", "GXS", "GXSA", "GXSO", "GY", "GYA", "GYO",
-				"GYS", "GYSA", "GYSO", "H", "HADD", "HCOP", "HDIV", "HSTA", "GSX", "GSY", "GSXOF", "GSYOF", "SHIF", "SHAD", "HELP", "I", "IA", "IDST", "IN", "IO", "IS", "ISA", "ISO", "KILL", "KPPL", "LBL", "LDIR",
+				"GYS", "GYSA", "GYSO", "H", "HADD", "HCOP", "HDIV", "HSTA", "GSX", "GSY", "GSXOF", "GSYOF", "SHIF", "SHAD", "SNAP", "DSNAP", "RATE", "DRATE", "HELP", "I", "IA", "IDST", "IN", "IO", "IS", "ISA", "ISO", "KILL", "KPPL", "LBL", "LDIR",
 				"LFIT", "LIGHT", "LIN", "LIVE", "LOF", "LOG", "LON", "LOOP", "LSYM", "M1", "M2", "M2D1", "MN12", "MN21", "MOF", "MON", "MSK1",
 				"MSK2", "MX12", "MX21", "NBC", "NOFI", "NUID", "O1", "O2", "OU", "OV", "PBX", "PBY", "PJ", "PJA", "PJAL", "PJO", "PJS", "PJSA",
 				"PJSO", "PK", "PKBASE", "PLOF", "PLON", "PR", "PR1", "PR2", "PRB", "PRINT", "PRP", "PZOT", "QF", "QUIT", "RELI", "RF", "RFIT",
@@ -457,7 +469,7 @@ namespace Viewer {
 		// plot names of the last file code in the line
 		char code = 'N';
 		for (const auto& a : before.args) {
-			if (a.size() == 1 and std::string("NQRSOPM").find(static_cast<char>(std::toupper(static_cast<unsigned char>(a[0])))) != std::string::npos) {
+			if (a.size() == 1 and std::string("NQRSOPMT").find(static_cast<char>(std::toupper(static_cast<unsigned char>(a[0])))) != std::string::npos) {
 				code = static_cast<char>(std::toupper(static_cast<unsigned char>(a[0])));
 			}
 		}
@@ -497,6 +509,19 @@ namespace Viewer {
 		}
 		if (not this->Pending.empty()) {
 			status += " | reading " + std::to_string(this->Pending.size());
+		}
+		// the rate monitors : the last rate, ! below MIN, - stopped
+		if (not this->Rates.empty()) {
+			status += " | RATE";
+			size_t shown = 0;
+			for (const auto& m : this->Rates) {
+				if (shown == 4) {
+					status += " +" + std::to_string(this->Rates.size() - shown);
+					break;
+				}
+				status += " " + std::to_string(m.id) + ":" + (m.samples > 0 ? FormatValue(m.now, 4) + "/s" : std::string("..")) + (m.warning ? "!" : m.stopped ? "-" : "");
+				++shown;
+			}
 		}
 		if (this->CursorOn) {
 			status += " | cursor";

@@ -46,8 +46,17 @@ In the console:
 - When the scan ends, GenViewer waits for GenScanor to write `<prefix>.root`, then shows the same plots from the file and keeps the windows as they were.
 - GenViewer never changes or zeroes the plots of a scan.
 
+
+### What came in since (SNAP, file code T)
+`SNAP` copies the plots of N shown in the windows (`SNAP Q` those of Q, `SNAP N Raw_* Energy` the plots named, by ID, name or glob). File code `T` is then each plot as it is now minus its copy: `D T Energy` or `DD T Raw` shows only the counts that came in since the snapshot, and with `LIVE 5` it follows the scan. T is a file code like the others, so sums, the cursor, fits, gates and projections (`GX T Raw,...`), `HADD T Raw,Recent` and `PRINT` all work on it; the title says `(since 14:02:31)`. Nothing in the scan is zeroed. `DSNAP` shows the time, age, plots and memory of the snapshot (a copy keeps the plot's own type, `Raw` at 65536 x 208 TH2I is 54 MB; `SNAP` warns above 1 GB), `SNAP OFF` or `CLO T` drops it. A new `IN` on the code it came from drops it too; when the scan ends and GenViewer opens its output file, T goes on from the file (the end of the run minus the snapshot). A plot whose bins changed since the snapshot can not be shown from T.
+
+### Rate monitors (RATE, DRATE)
+`RATE Energy,600,720` starts monitor 1: the counts per second coming into 600..720 of Energy, `RATE N Raw,0,4000,30,40` a rectangle of a 2D plot, `RATE Raw_*,0,65535` one monitor per plot that matches (a dead detector among many), `RATE Energy` the whole plot. Add `MIN 50` for a warning when the rate stays below 50 counts/s for two samples in a row (a highlighted line, also in genviewer.log, and another when it is back). The monitors sample in the background every 10 s (`RATE EVERY 2`), with or without `LIVE` and whether the plot is on the screen or not; the rate is the change in counts over the time between two samples on the computer GenViewer runs on, so it is the rate at which data reaches the scan. The status line shows the last rates (`RATE 1:412/s 2:0/s!`, `!` below MIN, `-` stopped). `RATE` alone prints the table (now, mean, min, max, since, samples, MIN, state and the bytes a sample reads: each sample reads the whole plot over the socket, as LIVE does, so big 2D plots cost more), `RATE OFF` stops them all and `RATE OFF 2` one. Counts that go down (the scan started again) start the monitor again, and when the scan ends the monitors stop with their mean rate. RATE needs a running scan.
+
+`DRATE` draws the rate of every monitor (`DRATE 1 3` of those) against the time of day in the active window, the last 1000 samples, updated with each sample; `LOG`, `LEG` / `LEGL`, `XLAB` / `YLAB` / `TLAB` and `PRINT` work on it.
+
 ## Commands
-`H` lists the help items, and `H FILE`, `H DISP`, `H 2D`, `H CURS`, `H BAN`, `H BUF`, `H PROJ`, `H FIT`, `H SYM`, `H LABL`, `H LIVE` show the commands. `H COMMAND` (`H FIG`, `H ZC`, `H PBY`) shows the help of that one command with its section, and below it the other lines that name it.
+`H` lists the help items, and `H FILE`, `H DISP`, `H 2D`, `H CURS`, `H BAN`, `H BUF`, `H PROJ`, `H FIT`, `H SYM`, `H LABL`, `H LIVE` (SNAP, RATE) show the commands. `H COMMAND` (`H FIG`, `H ZC`, `H PBY`) shows the help of that one command with its section, and below it the other lines that name it.
 They follow damm: the same names, the same lists (`D 3 TO 9`, `D 0.5 12` normalises by 0.5), symbols, `LOOP N ... ENDL` and command files (`CMD file`).
 
 genScan names its plots, and damm numbered them:

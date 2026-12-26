@@ -1315,7 +1315,7 @@ namespace {
 	}
 
 	/// a GenScanor stand in : answers INFO with the pid of a child that ends soon, LIST and one plot, then closes
-	void FakeScan(int port, int pid, const std::string& prefix, std::atomic<bool>& ready) {
+	void FakeScan(int port, int pid, const std::string& prefix, std::atomic<bool>& ready, int maxplots) {
 		TServerSocket server(port, true);
 		ready = true;
 		TSocket* sock = server.Accept();
@@ -1325,8 +1325,8 @@ namespace {
 		TH1D live("Energy", "Energy", 1000, 0, 1000);
 		live.SetBinContent(7, 77);
 		// INFO, LIST and the plot, the scan ends after the first plot request
-		bool sentplot = false;
-		for (int n = 0; n < 8 and not sentplot; ++n) {
+		int sent = 0;
+		for (int n = 0; n < 12 and sent < maxplots; ++n) {
 			char request[256];
 			if (sock->Recv(request, sizeof(request)) <= 0) {
 				break;
@@ -1345,12 +1345,130 @@ namespace {
 				answer.WriteObject(&list);
 			} else {
 				answer.WriteObject(&live);
-				sentplot = true;
+				++sent;
 			}
 			sock->Send(answer);
 		}
 		sock->Close();
 		delete sock;
+	}
+
+	/// a running scan stand in whose plots the test sets : Energy bin 7 holds 100 level, Matrix bin 3,4 5 level ;
+	/// it answers until stop, then closes as a scan that ends
+	void GrowingScan(int port, std::atomic<bool>& ready, std::atomic<int>& level, std::atomic<bool>& stop) {
+		TServerSocket server(port, true);
+		ready = true;
+		TSocket* sock = server.Accept();
+		if (sock == nullptr or not sock->IsValid()) {
+			return;
+		}
+		while (not stop) {
+			if (sock->Select(TSocket::kRead, 50) <= 0) {
+				continue;
+			}
+			char request[256];
+			if (sock->Recv(request, sizeof(request)) <= 0) {
+				break;
+			}
+			const std::string r(request);
+			TMessage answer(kMESS_OBJECT);
+			if (r == "__GENVIEWER_INFO__") {
+				TNamed info("__GENVIEWER_INFO__", "\n0\nnowhere");
+				answer.WriteObject(&info);
+			} else if (r == "__GENVIEWER_LIST__") {
+				TObjArray list;
+				list.SetOwner(true);
+				list.Add(new TNamed("Energy", "TH1D\n1000\n0\n@axes 0 1000 0 0\nEnergy"));
+				list.Add(new TNamed("Matrix", "TH2D\n10\n10\n@axes 0 10 0 10\nMatrix"));
+				answer.WriteObject(&list);
+			} else if (r == "Energy") {
+				TH1D h("Energy", "Energy", 1000, 0, 1000);
+				h.SetBinContent(7, 100.0 * level);
+				answer.WriteObject(&h);
+			} else if (r == "Matrix") {
+				TH2D h("Matrix", "Matrix", 10, 0, 10, 10, 0, 10);
+				h.SetBinContent(3, 4, 5.0 * level);
+				answer.WriteObject(&h);
+			} else {
+				TNamed unknown("__GENVIEWER_UNKNOWN__", "");
+				answer.WriteObject(&unknown);
+			}
+			sock->Send(answer);
+		}
+		sock->Close();
+		delete sock;
+	}
+
+	/// SNAP, T, DSNAP, RATE, DRATE against a scan that grows
+	void TestSnapRate(const std::string& dir) {
+		const int port = 38000 + (getpid() % 1000);
+		std::atomic<bool> ready(false), stop(false);
+		std::atomic<int> level(1);
+		std::thread server(GrowingScan, port, std::ref(ready), std::ref(level), std::ref(stop));
+		while (not ready) {
+			std::this_thread::sleep_for(std::chrono::milliseconds(10));
+		}
+		std::vector<std::string> out;
+		Viewer::Session s([&out](const std::string& l) { out.push_back(l); }, true);
+		Run(s, {"IN localhost:" + std::to_string(port), "SNAP N Energy Matrix"}, out);
+		level = 4;
+		Run(s, {"FIG 2", "D T Energy", "WIN 2", "DD T Matrix"}, out);
+		auto& w = s.GetWindows();
+		Check(w[0].layers.size() == 1 and w[0].layers[0].hist and Near(w[0].layers[0].hist->GetBinContent(7), 300, 0) and w[0].title.find("(since ") != std::string::npos, "D T : the plot now minus the snapshot, the title says since when");
+		Check(w[1].layers.size() == 1 and w[1].layers[0].hist and Near(w[1].layers[0].hist->GetBinContent(3, 4), 15, 0), "DD T on a 2D plot");
+		level = 6;
+		Run(s, {"U"}, out);
+		Check(w[0].layers[0].hist and Near(w[0].layers[0].hist->GetBinContent(7), 500, 0), "a T window follows the scan");
+		Run(s, {"DSNAP"}, out);
+		Check(Contains(out, "2 plots"), "DSNAP lists the snapshot");
+		int errors = s.ErrorCount();
+		Run(s, {"WIN 1", "SNAP", "D T Other"}, out);
+		Check(s.ErrorCount() == errors + 2, "SNAP alone with no N plot on the screen, a plot not in the snapshot are errors");
+		// the rate of Energy 0..100 : 100 counts for each level
+		Run(s, {"RATE EVERY 0.5", "RATE Energy,0,100 MIN 1000000"}, out);
+		s.Poll();
+		level = 7;
+		std::this_thread::sleep_for(std::chrono::milliseconds(600));
+		s.Poll();
+		const auto& rates = s.GetRates();
+		const bool one = rates.size() == 1 and rates[0].samples == 1 and Near(rates[0].lastsum - rates[0].firstsum, 100, 0);
+		const double dt = one ? std::chrono::duration<double>(rates[0].lastt - rates[0].firstt).count() : 0.0;
+		Check(one and dt > 0.0 and Near(rates[0].now, 100.0 / dt, 1e-9), "RATE : the counts that came in over the seconds between samples");
+		std::this_thread::sleep_for(std::chrono::milliseconds(600));
+		s.Poll();
+		std::this_thread::sleep_for(std::chrono::milliseconds(600));
+		s.Poll();
+		Check(rates[0].warning and Contains(out, "WARNING RATE 1"), "below MIN for two samples : a warning");
+		Check(s.StatusLine().find("RATE 1:0/s!") != std::string::npos, "the status line shows the rate and the warning");
+		level = 2;
+		std::this_thread::sleep_for(std::chrono::milliseconds(600));
+		s.Poll();
+		Check(Contains(out, "the counts went down") and rates[0].samples == 0, "counts that go down start the monitor again");
+		Run(s, {"DRATE"}, out);
+		bool graph = false;
+		TIter next(s.GetRender()->GetPad(0)->GetListOfPrimitives());
+		while (TObject* o = next()) {
+			graph = graph or o->InheritsFrom(TGraph::Class());
+		}
+		Check(w[0].rates.size() == 1 and graph, "DRATE draws the history in the window");
+		Run(s, {"PRINT WIN " + dir + "/rate.png"}, out);
+		Check(std::filesystem::exists(dir + "/rate.png"), "PRINT WIN prints a rate window");
+		Run(s, {"RATE", "QF " + dir + "/scan.root ROLL"}, out);
+		Check(Contains(out, "plot (region)"), "RATE alone shows the table");
+		errors = s.ErrorCount();
+		Run(s, {"RATE Q Energy", "RATE T Energy", "RATE Energy,1,2,3", "DRATE 99", "RATE OFF 99", "RATE Energy,1,2,3,4"}, out);
+		Check(s.ErrorCount() == errors + 6, "RATE on a file, on T, a bad region, an unknown monitor, a 2D region on 1D are errors");
+		// the scan ends : the monitor stops
+		stop = true;
+		server.join();
+		std::this_thread::sleep_for(std::chrono::milliseconds(600));
+		s.Poll();
+		std::this_thread::sleep_for(std::chrono::milliseconds(600));
+		s.Poll();
+		Check(rates[0].stopped and Contains(out, "stopped"), "the monitor stops when the scan ends");
+		errors = s.ErrorCount();
+		Run(s, {"CLO T", "D T Energy"}, out);
+		Check(s.ErrorCount() == errors + 1 and Contains(out, "there is no snapshot"), "CLO T drops the snapshot");
 	}
 
 	void TestScanEnd(const std::string& dir) {
@@ -1369,13 +1487,14 @@ namespace {
 			_exit(0);
 		}
 		std::atomic<bool> ready(false);
-		std::thread server(FakeScan, port, static_cast<int>(child), prefix, std::ref(ready));
+		// D Energy, SNAP N Energy and D T Energy read it, then the scan ends
+		std::thread server(FakeScan, port, static_cast<int>(child), prefix, std::ref(ready), 3);
 		while (not ready) {
 			std::this_thread::sleep_for(std::chrono::milliseconds(10));
 		}
 		std::vector<std::string> out;
 		Viewer::Session s([&out](const std::string& l) { out.push_back(l); }, true);
-		Run(s, {"IN localhost:" + std::to_string(port), "D Energy"}, out);
+		Run(s, {"FIG 2", "IN localhost:" + std::to_string(port), "D Energy", "SNAP N Energy", "WIN 2", "D T Energy"}, out);
 		Check(Contains(out, "livescan.root"), "the scan says where it writes");
 		Check(s.GetWindows()[0].layers.size() == 1 and s.GetWindows()[0].layers[0].hist and Near(s.GetWindows()[0].layers[0].hist->GetBinContent(7), 77, 0), "the live plot is shown");
 		server.join();
@@ -1394,6 +1513,7 @@ namespace {
 		waitpid(child, &status, 0);
 		Check(switched, "GenViewer opens the output when the scan ends");
 		Check(switched and Near(s.GetWindows()[0].layers[0].hist->GetBinContent(7), 700, 0), "the window shows the plot from the file");
+		Check(switched and s.GetWindows()[1].layers.size() == 1 and s.GetWindows()[1].layers[0].hist and Near(s.GetWindows()[1].layers[0].hist->GetBinContent(7), 700 - 77, 0), "T goes on from the file : the end of the scan minus the snapshot");
 	}
 } // namespace
 
@@ -1442,6 +1562,7 @@ int main() {
 	TestHaddHdiv(dir);
 	TestGainShift2D(dir);
 	TestScanEnd(dir);
+	TestSnapRate(dir);
 	// GENVIEWER_TEST_KEEP keeps the files, to look at the PNGs
 	if (std::getenv("GENVIEWER_TEST_KEEP") == nullptr) {
 		std::filesystem::remove_all(dir);

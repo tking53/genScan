@@ -396,11 +396,13 @@ namespace Viewer {
 			print.SetWindowSize(c->GetWw(), c->GetWh());
 			print.cd();
 			this->Theme(&print);
-			if (w.layers.empty() or not w.layers.front().hist) {
+			if (w.rates.empty() and (w.layers.empty() or not w.layers.front().hist)) {
 				gROOT->SetBatch(batch);
 				return false;
 			}
-			if (w.is2d) {
+			if (not w.rates.empty()) {
+				this->DrawRates(&print, w, s);
+			} else if (w.is2d) {
 				this->Draw2D(&print, ii, w, s, bananas);
 			} else {
 				this->Draw1D(&print, ii, w, s, fit);
@@ -610,7 +612,9 @@ namespace Viewer {
 		pad->SetLogx(0);
 		pad->SetLogy(0);
 		pad->SetLogz(0);
-		if (w.layers.empty() or not w.layers.front().hist) {
+		if (not w.rates.empty()) {
+			this->DrawRates(pad, w, s);
+		} else if (w.layers.empty() or not w.layers.front().hist) {
 			if (not w.message.empty()) {
 				auto* text = new TLatex(0.5, 0.5, w.message.c_str());
 				text->SetNDC();
@@ -1104,6 +1108,89 @@ namespace Viewer {
 		}
 		this->DrawNotes(pad, w);
 		(void)ii;
+	}
+
+	void Render::DrawRates(TPad* pad, const Window& w, const DisplaySettings& s) {
+		pad->cd();
+		this->Margins(pad, s, false);
+		pad->SetLogy(s.log ? 1 : 0);
+		double tlo = std::numeric_limits<double>::max(), thi = std::numeric_limits<double>::lowest();
+		double rhi = 0.0, rlo = std::numeric_limits<double>::max();
+		for (const auto& c : w.ratecurves) {
+			for (size_t ii = 0; ii < c.t.size(); ++ii) {
+				tlo = std::min(tlo, c.t[ii]);
+				thi = std::max(thi, c.t[ii]);
+				rhi = std::max(rhi, c.r[ii]);
+				if (c.r[ii] > 0.0) {
+					rlo = std::min(rlo, c.r[ii]);
+				}
+			}
+		}
+		if (tlo > thi) {
+			auto* text = new TLatex(0.5, 0.5, (w.title + " : the rates come with the second sample").c_str());
+			text->SetNDC();
+			text->SetTextAlign(22);
+			text->SetTextSize(0.04);
+			text->SetTextColor(this->Ink(kBlack));
+			text->SetBit(kCanDelete);
+			text->Draw();
+			return;
+		}
+		// a few seconds of samples at the start still fill the window
+		if (thi - tlo < 10.0) {
+			thi = tlo + 10.0;
+		}
+		const double ylo = s.log ? (rlo < std::numeric_limits<double>::max() ? rlo * 0.5 : 0.1) : 0.0;
+		const double yhi = s.log ? std::max(rhi, 1.0) * 3.0 : std::max(rhi, 1.0) * 1.15;
+		TH1F* frame = pad->DrawFrame(tlo, ylo, thi + 0.02 * (thi - tlo), yhi);
+		this->Theme(frame);
+		frame->SetTitle(((w.tlab ? *w.tlab : w.title) + ";time;counts / s").c_str());
+		this->Labels(frame, w, s);
+		// the time of day on the computer GenViewer runs on
+		frame->GetXaxis()->SetTimeDisplay(1);
+		frame->GetXaxis()->SetTimeFormat("%H:%M:%S");
+		frame->GetXaxis()->SetTimeOffset(0, "local");
+		frame->GetXaxis()->SetNdivisions(505);
+		std::vector<std::pair<TGraph*, std::string>> entries;
+		for (size_t k = 0; k < w.ratecurves.size(); ++k) {
+			const auto& c = w.ratecurves[k];
+			if (c.t.empty()) {
+				continue;
+			}
+			auto* g = new TGraph(static_cast<Int_t>(c.t.size()), c.t.data(), c.r.data());
+			const int color = this->Ink(DammColor(s.colors[k % s.colors.size()]));
+			g->SetLineColor(color);
+			g->SetMarkerColor(color);
+			g->SetLineWidth(2);
+			g->SetMarkerStyle(20);
+			g->SetMarkerSize(0.5);
+			g->SetBit(kCanDelete);
+			g->Draw(c.t.size() == 1 ? "P same" : "LP same");
+			auto it = w.leglabels.find(static_cast<int>(k) + 1);
+			entries.push_back({g, it != w.leglabels.end() ? it->second : c.label});
+		}
+		// a legend when there are several, or LEG asks for one
+		if (entries.size() > 1 or s.legend) {
+			const std::string corner = s.legend ? *s.legend : std::string("TL");
+			const double left = pad->GetLeftMargin(), right = 1.0 - pad->GetRightMargin();
+			const double bottom = pad->GetBottomMargin(), top = 1.0 - pad->GetTopMargin();
+			const double height = std::min(0.06 * entries.size() + 0.02, top - bottom);
+			const double width = std::min(0.45, right - left);
+			const double x1 = std::clamp((corner[1] == 'R' ? right - width - 0.01 : left + 0.01) + w.legdx, 0.0, 1.0 - width);
+			const double y1 = std::clamp((corner[0] == 'T' ? top - height - 0.01 : bottom + 0.01) + w.legdy, 0.0, 1.0 - height);
+			auto* leg = new TLegend(x1, y1, x1 + width, y1 + height);
+			leg->SetBorderSize(0);
+			leg->SetFillStyle(0);
+			leg->SetTextColor(this->Ink(kBlack));
+			leg->SetTextSize(std::min(0.04, 0.9 * height / entries.size()));
+			for (const auto& [g, text] : entries) {
+				TLegendEntry* e = leg->AddEntry(static_cast<TObject*>(nullptr), text.c_str(), "l");
+				e->SetLineColor(g->GetLineColor());
+				e->SetLineWidth(3);
+			}
+			leg->SetBit(kCanDelete);
+			leg->Draw();
+		}
 	}
 
 	void Render::DrawNotes(TPad* pad, const Window& w) {

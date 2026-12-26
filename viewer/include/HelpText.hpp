@@ -34,6 +34,18 @@ IN host:port        connect, GenScanor listens on --port (default 9090)
 LIVE N              read the live plots on the screen again every N seconds
 LIVE OFF            stop
 U                   read every plot on the screen again now
+SNAP [kf] [IDLST]   copy plots now (SNAP alone : the plots of N on the screen, SNAP Q : of Q), file code T is then each
+                    plot now minus its copy : D T Energy, DD T Raw show only what came in since, live with LIVE, and sums,
+                    fits, gates and HADD work on T as on any file ; a new IN on that code drops it, at the end of a scan
+                    T goes on from the output file ; SNAP OFF (or CLO T) drops it, nothing in the scan is zeroed
+DSNAP               the snapshot : file code, time, age, plots and memory
+RATE [kf] ID[,LO,HI[,YLO,YHI]] [MIN X]   counts/s coming into LO..HI of a live plot (YLO..YHI too on 2D, no region :
+                    the whole plot ; a glob : one monitor per plot), sampled in the background, MIN X : a warning when the
+                    rate stays below X for two samples ; the status line shows the rates (! low, - stopped)
+RATE                the table : now, mean, min, max, since, samples, MIN, state     RATE EVERY N  sample every N s (10)
+RATE OFF [ID ...]   stop all monitors, or these      (each sample reads the whole plot, as LIVE does)
+DRATE [ID ...]      draw the rate of these monitors (all without IDs) against the time of day in the active window,
+                    updated with each sample ; LOG, LEG, LEGL, XLAB, YLAB, TLAB and PRINT work on it
 When the scan ends GenViewer waits for GenScanor to write its output (the pid of the scan on this
 computer, a file that stops growing on another) and then shows the same plots from the .root file.)"},
 			{"DISP", R"(DISP - 1D display
