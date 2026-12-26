@@ -69,6 +69,7 @@ genScan names its plots, and damm numbered them:
 - `AXOF` draws the active window (or `AXOF 2 3` windows 2 and 3) without axes, `AXON` with them; it stays for the next plots of the window. Labels, pointer lines and XY lines last through redraws, zooms, `LIVE` and `PRINT`, and go when the window shows another plot.
 
 - `HADD` and `HDIV` work on whole 1D or 2D plots as damm's, with the `OU` file as damm's output HIS file. `HADD kf IDI,IDO,FI,FO` makes IDO of the OU file FO × IDO + FI × IDI (FI and FO are 1 when left out); when the OU file has no IDO yet it starts as FI × IDI, so `HADD Signal,Clean` then `HADD Background,Clean,-0.3` writes a background-subtracted 2D plot. `HDIV kf IDI,IDO,FI` makes IDO FI × IDI / IDO bin by bin, 0 where IDO is 0 (ROOT's Divide, errors propagated). IDI comes from file kf (N without one, any of N O P Q R S M), both need the same bins, the overflows are included, and `DD O Clean` shows the result.
+- `HCOP kf IDI,IDO,F` copies F × IDI into the OU file as IDO (a new plot, or one with the same bins). Gain shifts of whole 1D and 2D plots go as in damm: `GSX XI1,XI2 XF1,XF2` sets the x shift (XI1 goes to XF1 and XI2 to XF2, in the plot's axis values; for the usual channel axes these are channel numbers), `GSY` the y shift, `GSXOF` / `GSYOF` turn one off and `HSTA` shows the files open and the shifts. `SHIF kf IDI,IDO,FI` writes FI × IDI shifted as IDO, `SHAD kf IDI,IDO,FI,FO` makes IDO FO × IDO + FI × the shifted IDI. The counts of each bin are spread evenly over the bins of IDO they cover after the shift, so IDO can have other bins than IDI (a new IDO takes the bins of IDI); counts shifted past the ends are lost and the overflow bins of IDI left out, and the command says how many. All of these write TH1D / TH2D, so factors and shifts keep their fractions.
 
 Sums (`SUM`, `SUM1`, `DSUM`, the `S` and `A` cursor keys) count only the real bins, as damm does.
 Each sum also shows the underflow and overflow counts separately (per axis for 2D, outside the polygons for TH2Poly).
@@ -93,7 +94,7 @@ The fit is damm's FIT and GFIT, with the same peak shape:
 
 ## Not included
 - Zeroing.
-- damm's other .his file editing (HOU, HGEN, HCOP, SHIF, SHAD, HSET, FADD ...): use GenHMerge or ROOT macros.
+- damm's other .his file editing (HOU, HGEN, HSET, HRAN, HZOT, FADD ...): use GenHMerge or ROOT macros.
 - Printer plots: PRINT writes pdf, png and svg files instead.
 - Text plots in the terminal.
 

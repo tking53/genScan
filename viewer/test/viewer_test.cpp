@@ -844,6 +844,81 @@ namespace {
 		Check(s.ErrorCount() == errors + 6, "other bins, no IDO for HDIV, a factor that is no number and the wrong count of arguments are errors");
 	}
 
+	/// HCOP, GSX GSY, SHIF SHAD
+	void TestGainShift2D(const std::string& dir) {
+		std::vector<std::string> out;
+		Viewer::Session s([&out](const std::string& l) { out.push_back(l); }, true);
+		const std::string path = dir + "/shift.root";
+		std::filesystem::remove(path);
+		Run(s, {"IN " + dir + "/scan.root ROLL", "OU " + path, "HCOP Matrix,Ref", "HCOP Matrix,Twice,2", "HCOP Energy,ERef", "SHIF Matrix,Same"}, out);
+		auto get = [&](const char* name) -> TH1* {
+			std::unique_ptr<TFile> f(TFile::Open(path.c_str()));
+			TH1* h = f ? f->Get<TH1>(name) : nullptr;
+			if (h != nullptr) {
+				h->SetDirectory(nullptr);
+			}
+			return h;
+		};
+		std::unique_ptr<TH1> ref(get("Ref")), twice(get("Twice")), eref(get("ERef")), same(get("Same"));
+		const int nx = ref ? ref->GetNbinsX() : 0, ny = ref ? ref->GetNbinsY() : 0;
+		auto inner = [&](const TH1& h) { return static_cast<const TH2&>(h).Integral(1, h.GetNbinsX(), 1, h.GetNbinsY()); };
+		bool copies = ref and twice and same and ref->InheritsFrom("TH2D");
+		for (int ii = 0; copies and ii <= nx + 1; ++ii) {
+			for (int jj = 0; jj <= ny + 1; ++jj) {
+				const double c = ref->GetBinContent(ii, jj);
+				const bool edge = ii == 0 or jj == 0 or ii == nx + 1 or jj == ny + 1;
+				copies = copies and Near(twice->GetBinContent(ii, jj), 2.0 * c, 1e-9 * (1.0 + c)) and Near(same->GetBinContent(ii, jj), edge ? 0.0 : c, 1e-9 * (1.0 + c));
+			}
+		}
+		Check(copies, "HCOP F IDI as TH2D, SHIF without GSX / GSY moves the counts onto the same bins (no overflows)");
+		if (not ref or not eref) {
+			return;
+		}
+		const double x0 = ref->GetXaxis()->GetXmin(), wx = ref->GetXaxis()->GetBinWidth(1);
+		const double y0 = ref->GetYaxis()->GetXmin(), wy = ref->GetYaxis()->GetBinWidth(1);
+		auto value = [](double v) { std::ostringstream o; o << std::setprecision(17) << v; return o.str(); };
+		// one bin up in x : bin i goes to i + 1, the last x bin goes past the end
+		Run(s, {"GSX " + value(x0) + "," + value(x0 + 10 * wx) + " " + value(x0 + wx) + "," + value(x0 + 11 * wx), "SHIF Matrix,Up"}, out);
+		std::unique_ptr<TH1> up(get("Up"));
+		bool moved = up != nullptr;
+		double last = 0.0;
+		for (int jj = 1; moved and jj <= ny; ++jj) {
+			last += ref->GetBinContent(nx, jj);
+			for (int ii = 1; ii < nx; ++ii) {
+				moved = moved and Near(up->GetBinContent(ii + 1, jj), ref->GetBinContent(ii, jj), 1e-9 * (1.0 + ref->GetBinContent(ii, jj)));
+			}
+			moved = moved and up->GetBinContent(1, jj) == 0.0;
+		}
+		Check(moved and Near(inner(*up), inner(*ref) - last, 1e-6 * (1.0 + inner(*ref))), "GSX one bin up : each bin one on, the last one lost");
+		// half the gain in x : everything stays on the plot, the counts are kept
+		Run(s, {"GSX " + value(x0) + "," + value(x0 + 100 * wx) + " " + value(x0) + "," + value(x0 + 50 * wx), "SHIF Matrix,Half"}, out);
+		std::unique_ptr<TH1> half(get("Half"));
+		Check(half and Near(inner(*half), inner(*ref), 1e-6 * (1.0 + inner(*ref))) and Near(static_cast<TH2*>(half.get())->Integral(nx / 2 + 2, nx, 1, ny), 0.0, 1e-9), "GSX half the gain : the counts kept in the lower half of x");
+		// y one bin up with GSX off
+		Run(s, {"GSXOF", "GSY " + value(y0) + "," + value(y0 + 10 * wy) + " " + value(y0 + wy) + "," + value(y0 + 11 * wy), "SHIF Matrix,YUp"}, out);
+		std::unique_ptr<TH1> yup(get("YUp"));
+		bool ymoved = yup != nullptr;
+		for (int ii = 1; ymoved and ii <= nx; ++ii) {
+			for (int jj = 1; jj < ny; ++jj) {
+				ymoved = ymoved and Near(yup->GetBinContent(ii, jj + 1), ref->GetBinContent(ii, jj), 1e-9 * (1.0 + ref->GetBinContent(ii, jj)));
+			}
+		}
+		Check(ymoved, "GSY : the same on y");
+		// SHAD : FO IDO + FI shifted IDI, here Same twice and Matrix moved by nothing
+		Run(s, {"GSYOF", "SHAD Matrix,Same,1,2"}, out);
+		std::unique_ptr<TH1> sum(get("Same"));
+		Check(sum and Near(inner(*sum), 3.0 * inner(*ref), 1e-6 * (1.0 + inner(*ref))), "SHAD : FO IDO + FI IDI shifted");
+		// a 1D plot, half the gain
+		const double e0 = eref->GetXaxis()->GetXmin(), we = eref->GetXaxis()->GetBinWidth(1);
+		Run(s, {"GSX " + value(e0) + "," + value(e0 + 100 * we) + " " + value(e0) + "," + value(e0 + 50 * we), "SHIF Energy,EHalf", "HSTA"}, out);
+		std::unique_ptr<TH1> ehalf(get("EHalf"));
+		Check(ehalf and Near(ehalf->Integral(1, ehalf->GetNbinsX()), eref->Integral(1, eref->GetNbinsX()), 1e-6 * (1.0 + eref->Integral())), "SHIF on a 1D plot keeps the counts");
+		Check(std::any_of(out.begin(), out.end(), [](const std::string& l) { return l.find("x gain shift : ") != std::string::npos; }), "HSTA shows the gain shifts");
+		const int errors = s.ErrorCount();
+		Run(s, {"GSX 1,1 2,3", "GSX 0,10 10,0", "GSX 1,2,3", "HCOP Energy,Ref", "SHIF Matrix,ERef", "SHAD Matrix,Ref,1,2,3"}, out);
+		Check(s.ErrorCount() == errors + 6, "GSX with equal or reversed points, too few numbers, other bins for HCOP, 1D and 2D mixed, too many factors are errors");
+	}
+
 	/// PRINT WIN
 	void TestPrintWindow(const std::string& dir) {
 		std::vector<std::string> out;
@@ -1365,6 +1440,7 @@ int main() {
 	TestKrud2D(dir);
 	TestLabelsXY(dir);
 	TestHaddHdiv(dir);
+	TestGainShift2D(dir);
 	TestScanEnd(dir);
 	// GENVIEWER_TEST_KEEP keeps the files, to look at the PNGs
 	if (std::getenv("GENVIEWER_TEST_KEEP") == nullptr) {

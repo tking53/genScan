@@ -113,6 +113,15 @@ D1 / D2 LO,HI       display B1 / B2 (the same as D M 1, D M 2)
 HADD kf IDI,IDO     whole 1D or 2D plots, not the buffers : IDO of the OU file becomes FO IDO + FI IDI (HADD kf IDI,IDO,FI,FO,
                     1 without them, HADD Bgd,Clean,-0.3 subtracts), an IDO not in the OU file starts as FI IDI ; the same bins
 HDIV kf IDI,IDO     IDO of the OU file becomes FI IDI / IDO bin by bin (HDIV kf IDI,IDO,FI), 0 where IDO is 0
+HCOP kf IDI,IDO     IDO of the OU file becomes F IDI (HCOP kf IDI,IDO,F), a new plot or one with the same bins
+GSX XI1,XI2 XF1,XF2 the x gain shift of SHIF and SHAD : XI1 goes to XF1, XI2 to XF2 (axis values, F = A + B I),
+                    GSY the same for y (2D plots)      GSXOF / GSYOF  no shift on that axis
+SHIF kf IDI,IDO     IDO of the OU file becomes FI IDI gain shifted (SHIF kf IDI,IDO,FI) : the counts of each bin spread
+                    evenly over the bins of IDO they cover after the shift (a new IDO has the bins of IDI) ; counts
+                    shifted past the ends are lost and the overflows left out (it says how many)
+SHAD kf IDI,IDO     the same added : IDO becomes FO IDO + FI IDI gain shifted (SHAD kf IDI,IDO,FI,FO)
+HSTA                the files open and the gain shifts
+                    (HCOP HADD HDIV SHIF SHAD write TH1D / TH2D, so factors and shifts keep their fractions)
 SIDA / USDA         taken and ignored, ROOT plots keep their own type
 channels count from 0, as in damm)"},
 			{"PROJ", R"(PROJ - gates and projections of 2D plots, into B1 (S O A suffixes as for I)

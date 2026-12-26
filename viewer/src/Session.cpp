@@ -52,7 +52,9 @@ namespace Viewer {
 		LastPx(0),
 		LastPy(0),
 		LabelColor(1),
-		XYColor(2) {
+		XYColor(2),
+		GainX(),
+		GainY() {
 		this->Sources['M'] = this->Memory;
 		this->Sources['P'] = this->Projections;
 		this->Draw = std::make_unique<Render>(batch, [this](int event, int px, int py) { return this->CanvasEvent(event, px, py); });
@@ -378,7 +380,7 @@ namespace Viewer {
 				"CRUN", "CTIT", "D", "D1", "D2", "DARK", "DC", "DD", "DDID", "DDIR", "DDX", "DEL", "DF", "DFI", "DFIL", "DIR", "DL", "DMM", "DNOR",
 				"DPK", "DPPB", "DPX", "DR", "DS", "DSUM", "DSX", "DSYM", "DX", "ECAL", "END", "ENDL", "EXIT", "FB", "FIG", "FIND",
 				"FIT", "FSTAT", "FW", "GASP", "GEN", "GFIT", "GWID", "GX", "GXA", "GXO", "GXS", "GXSA", "GXSO", "GY", "GYA", "GYO",
-				"GYS", "GYSA", "GYSO", "H", "HADD", "HDIV", "HELP", "I", "IA", "IDST", "IN", "IO", "IS", "ISA", "ISO", "KILL", "KPPL", "LBL", "LDIR",
+				"GYS", "GYSA", "GYSO", "H", "HADD", "HCOP", "HDIV", "HSTA", "GSX", "GSY", "GSXOF", "GSYOF", "SHIF", "SHAD", "HELP", "I", "IA", "IDST", "IN", "IO", "IS", "ISA", "ISO", "KILL", "KPPL", "LBL", "LDIR",
 				"LFIT", "LIGHT", "LIN", "LIVE", "LOF", "LOG", "LON", "LOOP", "LSYM", "M1", "M2", "M2D1", "MN12", "MN21", "MOF", "MON", "MSK1",
 				"MSK2", "MX12", "MX21", "NBC", "NOFI", "NUID", "O1", "O2", "OU", "OV", "PBX", "PBY", "PJ", "PJA", "PJAL", "PJO", "PJS", "PJSA",
 				"PJSO", "PK", "PKBASE", "PLOF", "PLON", "PR", "PR1", "PR2", "PRB", "PRINT", "PRP", "PZOT", "QF", "QUIT", "RELI", "RF", "RFIT",

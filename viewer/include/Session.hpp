@@ -400,6 +400,8 @@ namespace Viewer {
 		std::string XYPath;
 		int XYColor;
 		std::vector<int> XYLast;
+		/// GSX GSY : XI1 XI2 XF1 XF2 of the gain shifts of SHIF and SHAD, unset : none on that axis
+		std::optional<std::array<double, 4>> GainX, GainY;
 	};
 } // namespace Viewer
 
