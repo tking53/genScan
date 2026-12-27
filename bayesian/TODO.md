@@ -46,11 +46,11 @@ the same responses.
 
 ## 2. The GPU : reading less
 
-An iteration on the GPU is limited by reading the matrix twice (about 53 GB/s on the M1 at 4000 x 65536 ; Triangle: lower
-already halves the 2D parts).
+The GPU stores R in float and only the values inside each row's run (Triangle: lower halves the 2D parts). Its
+iterations are no longer limited by reading R alone (below) ; R is not to be stored in less than float, and the host
+copy stays double (the CPU backend, the double reference, computes with it).
 
-1. **Host memory** : the stored pieces are double ; float would halve them again (the CPU backend's sums stay double).
-2. **Where the folds' time goes** (measured 2026-12-27, M1, 4000 x 36922, runs, Triangle: lower ; GENBAYES_PROFILE
+1. **Where the folds' time goes** (measured 2026-12-27, M1, 4000 x 36922, runs, Triangle: lower ; GENBAYES_PROFILE
    gives each fold kernel's time, GenBayesBench with GENBAYES_WIDTH sweeps the share of the pairs listed) :
    - the batch's fold (K 64, 29 ms) : the 64 multiply-adds per value not 0 and their 64 sums per work-item about
      45 %, reading R about 24 %, the walk of the lists and runs about 25 %, loading the weights 6 %. It makes 122 G
@@ -60,7 +60,7 @@ already halves the 2D parts).
      (below) were slower, so a fourth needs a reason first.
    - the one fit's fold (7.6 ms) : reading R about two thirds (28 GB/s of 50). Not to be sped up by storing R in less
      than float : the user ruled out half precision (2026-12-27) ; some unfoldings need double, not only float.
-3. **The batched fold** (`fold_batch`) is half of a batch's time (42 of 90 ms per iteration at K 64, 4000 x
+2. **The batched fold** (`fold_batch`) is half of a batch's time (42 of 90 ms per iteration at K 64, 4000 x
    36922 ; about 11, 13, 23, 42 ms at K 8, 16, 32, 64). Tried on the M1 (2026-12-27), none faster :
    - a tiled product (`fold_tiled` : blocks of 64 bins, tiles of 32 states of R and w in local memory, 4 bins x 4
      replicas per work-item) : 52 ms at K 64, much slower at small K. R is used by only K / 4 work-items, so staging
@@ -68,17 +68,19 @@ already halves the 2D parts).
    - float4 sums and float4 reads of the weights in `fold_batch` : the same time ;
    - the replicas split across work-items (16, 8 or 4 per work-item, fewer registers) : 52, 87 and 185 ms at K 64,
      the extra reads of R are not served from cache.
-   `fold_batch` reads R once, coalesced : what is left is its arithmetic per read of R. Ideas not tried : 2 bins per
-   work-item (i and i + the work-group size, coalesced) with float4 weights ; half precision for R.
+   `fold_batch` reads R once, coalesced : what is left is its arithmetic per read of R. An idea not tried : 2 bins per
+   work-item (i and i + the work-group size, coalesced) with float4 weights.
 
 ## 3. Smaller things
 
 - **The start** : flat from a config ; `RLOptions::start` takes any start (scaled to the flat start's folded sum). A
-  prior TH1 (`Prior: {File, Hist}`, with the binning of the states) would fill it ; the replicas would need it too
-  (`RichardsonLucyBatch` starts them flat). On the synthetic set of the tests (20 states of 200 keV) a wrong start
+  prior TH1 (`Prior: {File, Hist}`, with the binning of the states) would fill it, for the fit and the replicas
+  (`RichardsonLucyBatch` takes a start per replica, as StartSpread uses). On the synthetic set of the tests (20 states of 200 keV) a wrong start
   is forgotten by the usual stop (within 0.002 of the replica errors, 2026-12-27) ; on 100 states of 40 keV a start
   varying state by state is not, in the quasi-continuum (up to 6 sigma) : Errors.StartSpread puts it in the errors.
 - **chi2 of few counts** : Pearson's (d - f)^2 / f gives spikes where f is near 0 (tails). A Poisson deviance,
   2 (f - d + d ln(d / f)), as an option for `chi2_bins`, `chi2_iter`, the tolerance and the target.
-- **Smoothing between iterations** (regularised Richardson-Lucy) for many close states, if the weights oscillate.
+- **Smoothing between iterations** (regularised Richardson-Lucy) for many close states : on 100 states of 40 keV a
+  weak quasi-continuum stayed under-covered by its errors with StartSpread and Sums (38 to 50 % of its windows within
+  one sigma, 2026-12-27), the bias of the stop that all replicas share ; smoothing is the usual handle on it.
 - **The CPU** stays single threaded by design : it is the reference and the fallback.
