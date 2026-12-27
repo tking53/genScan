@@ -573,15 +573,32 @@ if(CMAKE_BUILD_TYPE STREQUAL "Debug" OR CMAKE_BUILD_TYPE STREQUAL "RelWithDebInf
 	target_compile_definitions(GenScanor PRIVATE DEBUG_MODE)
 endif()
 
-add_custom_command(
-    TARGET GenScanor
-    POST_BUILD
-    COMMAND Python3::Interpreter
-    ${CMAKE_CURRENT_SOURCE_DIR}/scripts/ValidateHistogramSingletons.py
-    --dir ${CMAKE_SOURCE_DIR}
-    --exclude build
-    COMMENT "Simple Checking for Duplicate PLOT IDs using RegisterPlot"
-)
+# histogram names that can collide, read from the processor sources (scripts/CheckPlotNames.py) : a name
+# registered twice in one processor, in a processor and a sub-processor it holds, or that every scan has
+# already stops the build before GenScanor links ; the same name in two processors only warns. It runs
+# again only when one of these sources changes.
+option(GS_CHECK_PLOT_NAMES "Check the histogram names of the processors for collisions during the build" ON)
+if( GS_CHECK_PLOT_NAMES )
+	if( NOT Python3_Interpreter_FOUND )
+		message(WARNING "No python3 found, the histogram names of the processors will not be checked for collisions")
+	else()
+		file(GLOB_RECURSE PLOT_NAME_SOURCES CONFIGURE_DEPENDS
+			${CMAKE_SOURCE_DIR}/processors/*.cpp ${CMAKE_SOURCE_DIR}/processors/*.hpp
+			${CMAKE_SOURCE_DIR}/core/*.cpp ${CMAKE_SOURCE_DIR}/core/*.hpp
+		)
+		add_custom_command(
+			OUTPUT ${CMAKE_BINARY_DIR}/plotnames.stamp
+			COMMAND Python3::Interpreter ${CMAKE_SOURCE_DIR}/scripts/CheckPlotNames.py
+				--dir ${CMAKE_SOURCE_DIR} --stamp ${CMAKE_BINARY_DIR}/plotnames.stamp
+			DEPENDS ${PLOT_NAME_SOURCES} ${CMAKE_SOURCE_DIR}/scripts/CheckPlotNames.py
+			COMMENT "Checking the histogram names of the processors for collisions"
+			VERBATIM
+		)
+		add_custom_target(CheckPlotNames ALL DEPENDS ${CMAKE_BINARY_DIR}/plotnames.stamp)
+		add_dependencies(GenScanor CheckPlotNames)
+		add_test(NAME CheckPlotNames COMMAND Python3::Interpreter ${CMAKE_SOURCE_DIR}/scripts/test/TestCheckPlotNames.py)
+	endif()
+endif()
 
 install(TARGETS GenScanor DESTINATION bin)
 #Configure and install the module file
