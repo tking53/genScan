@@ -164,7 +164,7 @@ namespace {
 	}
 
 	struct Out {
-		std::vector<double> weight, error, tag, norm;
+		std::vector<double> weight, error, tag, norm, fraction, fractionerror;
 		std::vector<int> index;
 	};
 
@@ -182,8 +182,13 @@ namespace {
 		t->SetBranchAddress("error", &e);
 		t->SetBranchAddress("tag", &tag);
 		t->SetBranchAddress("norm", &norm);
+		double fr = 0.0, fe = 0.0;
+		t->SetBranchAddress("fraction", &fr);
+		t->SetBranchAddress("fraction_error", &fe);
 		for (Long64_t k = 0; k < t->GetEntries(); ++k) {
 			t->GetEntry(k);
+			o.fraction.push_back(fr);
+			o.fractionerror.push_back(fe);
 			o.index.push_back(index);
 			o.weight.push_back(w);
 			o.error.push_back(e);
@@ -224,6 +229,12 @@ namespace {
 			total += t[j];
 		}
 		Check(near, "Normalize : the four weights within 3 % of the truth (the counts each puts in the data)");
+		double fs = 0.0, fe0 = 0.0;
+		for (size_t j = 0; j < o.fraction.size(); ++j) {
+			fs += o.fraction[j];
+			fe0 += o.fractionerror[j];
+		}
+		Check(o.fraction.size() == NY and Near(fs, 1.0, 1e-9) and fe0 == 0.0, "without replicas : the fractions sum to 1, no errors");
 		Check(others < 0.02 * total, "Normalize : the states with no counts have less than 2 % of the total (" + std::to_string(others / total) + ")");
 		TFile in(out.c_str(), "READ");
 		auto* data = in.Get<TH1D>("data");
@@ -356,6 +367,23 @@ namespace {
 		}
 		TFile in(out.c_str(), "READ");
 		auto* cov = in.Get<TH2D>("covariance");
+		// the fractions : w / sum w, summing to 1 ; their errors from the replicas, a little below error / sum w (the sum moves
+		// with each weight)
+		double wsum = 0.0, fsum = 0.0;
+		for (size_t j = 0; j < o.weight.size(); ++j) {
+			wsum += o.weight[j];
+			fsum += o.fraction[j];
+		}
+		bool frac = o.fraction.size() == NY and Near(fsum, 1.0, 1e-9);
+		for (size_t j = 0; frac and j < NY; ++j) {
+			frac = frac and Near(o.fraction[j], o.weight[j] / wsum, 1e-12);
+			if (t[j] > 0.0) {
+				std::cout << "state " << j + 1 << " : fraction " << o.fraction[j] << " +- " << o.fractionerror[j] << " (error / sum " << o.error[j] / wsum << ")" << std::endl;
+				frac = frac and o.fractionerror[j] > 0.0 and o.fractionerror[j] < 1.5 * o.error[j] / wsum;
+			}
+		}
+		auto* hf = in.Get<TH1D>("unfolded_fraction");
+		Check(frac and hf and Near(hf->Integral(), 1.0, 1e-9) and Near(hf->GetBinError(8), o.fractionerror[7], 1e-12), "fraction = weight / sum, summing to 1, its error from the replicas ; unfolded_fraction the same");
 		Check(sized and cov and cov->GetNbinsX() == NY and Near(std::sqrt(cov->GetBinContent(8, 8)), o.error[7], 1e-6 * o.error[7]) and u.replicas == 40, "Replicas 40 : errors near the Poisson error of each state's counts, the covariance (its diagonal the errors squared)");
 	}
 

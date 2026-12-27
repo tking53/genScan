@@ -56,6 +56,8 @@ Response:
 
 ## The output file
 
+The weights are reported raw, as fitted : with Normalize the counts each state puts in the data over its whole response, without it in the units of the response (the incident counts for a response per emitted event). weight x sum is what a state accounts for in Range. The fractions w_j / sum w are reported beside them ; they are feeding intensities only when the weights are incident counts (Normalize false, a response per emitted event). Their errors come from the replicas, each replica's fractions from its own weights, so the sum moving with each weight is in them.
+
 | name | what |
 |---|---|
 | data | the data in Range |
@@ -66,8 +68,9 @@ Response:
 | chi2_bins | signed chi2 per bin, sign(d - f) (d - f)^2 / f : positive where the data are above the fit (it underpredicts), negative where below |
 | chi2_iter | chi2 against iteration (TGraph, iteration 0 is the start) |
 | weights_history | the weight of each state against iteration, one TH1 (W_<index>) per state in a THStack : `weights_history->Draw("nostack l")` |
-| unfolded | the weights against the y axis (Matrix2D) or the state number with the tags as labels (List), the errors with Replicas |
-| weights | TTree, one entry per state : index, tag, lo, hi (the y edges), norm, sum (in Range, after Normalize), weight, error |
+| unfolded | the weights (raw, as fitted) against the y axis (Matrix2D) or the state number with the tags as labels (List), the errors with Replicas |
+| unfolded_fraction | the weights as fractions of their sum, w_j / sum w (sum 1), the errors with Replicas |
+| weights | TTree, one entry per state : index, tag, lo, hi (the y edges), norm, sum (in Range, after Normalize), weight, error, fraction, fraction_error |
 | covariance | the covariance of the weights, by state number (with Replicas, up to 2000 states) |
 | config | the yaml config as it was read (TNamed) |
 | result | the iterations, why it stopped, chi2 and ndf (TNamed) |

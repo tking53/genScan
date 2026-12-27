@@ -15,6 +15,8 @@ namespace Bayesian {
 		/// the spread of the weights over the replicas (empty without), their covariance (m x m, row major)
 		std::vector<double> errors;
 		std::vector<double> covariance;
+		/// the spread over the replicas of each fraction w_j / sum w (each replica's fractions from its own weights)
+		std::vector<double> fractionerrors;
 		int replicas = 0;
 	};
 

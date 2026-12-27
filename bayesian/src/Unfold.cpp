@@ -105,6 +105,30 @@ namespace Bayesian {
 		for (double& e : u.errors) {
 			e = std::sqrt(e);
 		}
+		// the fractions w_j / sum w of each replica, their spread
+		std::vector<double> fmean(m, 0.0);
+		std::vector<std::vector<double>> fr;
+		for (const auto& w : all) {
+			double total = 0.0;
+			for (double v : w) {
+				total += v;
+			}
+			std::vector<double> f(m, 0.0);
+			for (size_t j = 0; j < m; ++j) {
+				f[j] = total > 0.0 ? w[j] / total : 0.0;
+				fmean[j] += f[j] / n;
+			}
+			fr.push_back(f);
+		}
+		u.fractionerrors.assign(m, 0.0);
+		for (const auto& f : fr) {
+			for (size_t j = 0; j < m; ++j) {
+				u.fractionerrors[j] += (f[j] - fmean[j]) * (f[j] - fmean[j]) / (n - 1);
+			}
+		}
+		for (double& e : u.fractionerrors) {
+			e = std::sqrt(e);
+		}
 		if (not cov) {
 			spdlog::warn("{} response functions : the covariance ({} values) is not kept, only the errors", m, m * m);
 		}
@@ -150,6 +174,20 @@ namespace Bayesian {
 			}
 		}
 		unfolded->Write();
+		// the weights as fractions of their sum (feeding, when the weights are incident counts : Normalize false)
+		double total = 0.0;
+		for (double v : r.weights) {
+			total += v;
+		}
+		std::unique_ptr<TH1D> fraction(static_cast<TH1D*>(unfolded->Clone("unfolded_fraction")));
+		fraction->SetDirectory(nullptr);
+		fraction->SetTitle("the weights as fractions of their sum, w_j / sum w");
+		for (size_t j = 0; j < m; ++j) {
+			const int b = edges ? bin[j] : static_cast<int>(j) + 1;
+			fraction->SetBinContent(b, total > 0.0 ? r.weights[j] / total : 0.0);
+			fraction->SetBinError(b, u.fractionerrors.empty() ? 0.0 : u.fractionerrors[j]);
+		}
+		fraction->Write();
 		response->Write();
 		// each response times its weight
 		TDirectory* rd = f->mkdir("responses");
@@ -197,7 +235,7 @@ namespace Bayesian {
 		{
 			TTree t("weights", "the weights of the response functions");
 			int index = 0;
-			double tag = 0.0, lo = 0.0, hi = 0.0, norm = 0.0, weight = 0.0, error = 0.0, sum = 0.0;
+			double tag = 0.0, lo = 0.0, hi = 0.0, norm = 0.0, weight = 0.0, error = 0.0, sum = 0.0, frac = 0.0, fracerror = 0.0;
 			t.Branch("index", &index, "index/I");
 			t.Branch("tag", &tag, "tag/D");
 			t.Branch("lo", &lo, "lo/D");
@@ -206,6 +244,8 @@ namespace Bayesian {
 			t.Branch("sum", &sum, "sum/D");
 			t.Branch("weight", &weight, "weight/D");
 			t.Branch("error", &error, "error/D");
+			t.Branch("fraction", &frac, "fraction/D");
+			t.Branch("fraction_error", &fracerror, "fraction_error/D");
 			for (size_t j = 0; j < m; ++j) {
 				index = states[j].index;
 				tag = states[j].tag;
@@ -215,6 +255,8 @@ namespace Bayesian {
 				sum = states[j].sum;
 				weight = r.weights[j];
 				error = u.errors.empty() ? 0.0 : u.errors[j];
+				frac = total > 0.0 ? r.weights[j] / total : 0.0;
+				fracerror = u.fractionerrors.empty() ? 0.0 : u.fractionerrors[j];
 				t.Fill();
 			}
 			t.Write();
