@@ -29,6 +29,10 @@ Iterations: {Max: 5000, Tolerance: 1.0e-6}
 # earlier unfolding's unfolded_levels_feeding ; levels it leaves at 0 start at Floor times its mean
 # Prior: {File: previous.root, Hist: unfolded_levels_feeding, Floor: 1.0e-3}
 
+# the known levels fitted as themselves, the others below From dropped ; from From up pseudo-levels of 1 FWHM
+# (equal incident counts per level, or Density: {Temperature: T}) ; end the fit at the Q value with ResponseRange
+# Levels: {Discrete: {File: levels.txt}, Continuum: {From: 3000, FWHM: [[0, 25], [4000, 120]]}}
+
 # a fixed background added to the folded spectrum, with the binning of the data
 # Background: {File: room.root, Hist: MTAS_total}
 

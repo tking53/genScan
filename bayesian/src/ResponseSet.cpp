@@ -1,6 +1,8 @@
 #include "ResponseSet.hpp"
 
 #include <cmath>
+#include <iterator>
+#include <limits>
 #include <map>
 #include <memory>
 #include <regex>
@@ -191,6 +193,205 @@ namespace Bayesian {
 			++this->NumResponses;
 		}
 		this->States.push_back(std::move(s));
+	}
+
+	void ResponseSet::ReplaceResponses(std::vector<State> states, const std::vector<std::vector<double>>& rs) {
+		const size_t old = this->NumResponses;
+		std::vector<State> scales(std::make_move_iterator(this->States.begin() + static_cast<long>(old)), std::make_move_iterator(this->States.end()));
+		this->States.clear();
+		this->NumResponses = 0;
+		for (size_t j = 0; j < states.size(); ++j) {
+			this->AddState(std::move(states[j]), rs[j]);
+		}
+		for (auto& s : scales) {
+			this->States.push_back(std::move(s));
+		}
+		// the components' free scales moved with the responses before them
+		for (auto& comp : this->components) {
+			if (comp.state >= 0) {
+				comp.state = comp.state - static_cast<int>(old) + static_cast<int>(this->NumResponses);
+			}
+		}
+	}
+
+	void ApplyLevels(const Config& c, ResponseSet& set) {
+		const auto& l = c.levels;
+		const auto& states = set.GetStates();
+		const size_t m = set.Responses();
+		const double from = l.continuum ? l.from : std::numeric_limits<double>::infinity();
+		// each listed level : its states (a y bin containing it, or tags within 0.5 keV : a level's cascades)
+		std::vector<int> discrete(m, -1);
+		for (size_t q = 0; q < l.discrete.size(); ++q) {
+			const double e = l.discrete[q];
+			size_t found = 0;
+			for (size_t j = 0; j < m; ++j) {
+				const State& s = states[j];
+				const bool in = s.hasedges ? (s.lo <= e and (e < s.hi or (e == s.hi and j + 1 == m))) : std::fabs(s.tag - e) <= 0.5;
+				if (not in) {
+					continue;
+				}
+				if (discrete[j] >= 0) {
+					throw std::runtime_error(fmt::format("Levels.Discrete : the levels {:g} and {:g} keV are both in the response function {} : they cannot be fitted apart", l.discrete[static_cast<size_t>(discrete[j])], e, s.name));
+				}
+				discrete[j] = static_cast<int>(q);
+				++found;
+			}
+			if (found == 0) {
+				std::vector<std::pair<double, std::string>> near;
+				for (size_t j = 0; j < m; ++j) {
+					near.emplace_back(std::fabs(states[j].tag - e), fmt::format("{:g}", states[j].tag));
+				}
+				std::sort(near.begin(), near.end());
+				std::vector<std::string> named;
+				for (size_t k = 0; k < near.size() and k < 3; ++k) {
+					named.push_back(near[k].second);
+				}
+				throw std::runtime_error(fmt::format("Levels.Discrete : no response function is at the level {:g} keV (the nearest at {} keV ; ResponseRange may have left it out)", e, fmt::join(named, ", ")));
+			}
+		}
+		// the windows of the pseudo-levels : the states not listed from From up, by tag
+		std::vector<int> window(m, -1);
+		std::vector<double> edges;
+		double top = from;
+		for (size_t j = 0; j < m; ++j) {
+			if (discrete[j] < 0 and states[j].tag >= from) {
+				top = std::max(top, states[j].tag);
+			}
+		}
+		if (l.continuum) {
+			edges = WindowEdges(l.windows, from, top);
+			for (size_t j = 0; j < m; ++j) {
+				const double t = states[j].tag;
+				if (discrete[j] >= 0 or t < from) {
+					continue;
+				}
+				const auto it = std::upper_bound(edges.begin(), edges.end(), t);
+				long k = static_cast<long>(it - edges.begin()) - 1;
+				if (k == static_cast<long>(edges.size()) - 1 and t == edges.back()) {
+					--k;
+				}
+				if (k < 0 or k >= static_cast<long>(edges.size()) - 1) {
+					throw std::runtime_error(fmt::format("Levels.Continuum.Edges [{:g}, {:g}] leave out the response function {} at {:g} keV", edges.front(), edges.back(), states[j].name, t));
+				}
+				window[j] = static_cast<int>(k);
+			}
+		}
+		// the new states in the order of their energies : the discrete ones as they are, one per window not empty
+		struct Item {
+			double key;
+			bool pseudo;
+			size_t index;
+		};
+		std::vector<Item> items;
+		for (size_t j = 0; j < m; ++j) {
+			if (discrete[j] >= 0) {
+				items.push_back({states[j].hasedges ? states[j].lo : states[j].tag, false, j});
+			}
+		}
+		std::vector<std::vector<size_t>> members(edges.empty() ? 0 : edges.size() - 1);
+		for (size_t j = 0; j < m; ++j) {
+			if (window[j] >= 0) {
+				members[static_cast<size_t>(window[j])].push_back(j);
+			}
+		}
+		for (size_t k = 0; k < members.size(); ++k) {
+			if (not members[k].empty()) {
+				items.push_back({edges[k], true, k});
+			}
+		}
+		std::stable_sort(items.begin(), items.end(), [](const Item& a, const Item& b) { return a.key < b.key; });
+		std::vector<State> out;
+		std::vector<std::vector<double>> rs;
+		std::vector<LevelUse> used(m);
+		for (size_t j = 0; j < m; ++j) {
+			used[j].name = states[j].name;
+			used[j].tag = states[j].tag;
+			used[j].lo = states[j].lo;
+			used[j].hi = states[j].hi;
+			used[j].what = 1;
+		}
+		size_t pseudos = 0, inpseudo = 0;
+		for (const Item& it : items) {
+			if (not it.pseudo) {
+				State s = states[it.index];
+				std::vector<double> r = s.r.Dense();
+				used[it.index] = {s.name, s.tag, s.lo, s.hi, 0, static_cast<int>(out.size()), 1.0};
+				out.push_back(std::move(s));
+				rs.push_back(std::move(r));
+				continue;
+			}
+			const auto& mem = members[it.index];
+			// the levels of the window (a level's cascades share its tag), their shares : equal, or e^(E / T)
+			std::map<double, size_t> cascades;
+			for (size_t j : mem) {
+				++cascades[states[j].tag];
+			}
+			double total = 0.0;
+			const double emax = cascades.rbegin()->first;
+			std::map<double, double> share;
+			for (const auto& [e, n] : cascades) {
+				share[e] = l.temperature > 0.0 ? std::exp((e - emax) / l.temperature) : 1.0;
+				total += share[e];
+			}
+			double norm = 0.0, simulated = 0.0, mean = 0.0;
+			for (size_t j : mem) {
+				norm += states[j].norm;
+				simulated += states[j].simulated;
+			}
+			norm /= static_cast<double>(mem.size());
+			simulated /= static_cast<double>(mem.size());
+			// weight x norm x simulated is the pseudo-level's incident counts : member j gets share_j of them, so its part
+			// of the response is share_j (norm x simulated) / (norm_j x simulated_j) r_j
+			State p;
+			p.members.reserve(cascades.size());
+			for (auto& [e, v] : share) {
+				v /= total;
+				p.members.emplace_back(e, v);
+				mean += e * v;
+			}
+			std::vector<double> r(set.Size(), 0.0);
+			for (size_t j : mem) {
+				const State& s = states[j];
+				const double f = share[s.tag] / static_cast<double>(cascades[s.tag]);
+				const double scale = f * norm * simulated / (s.norm * s.simulated);
+				s.r.Each([&](size_t i, double v) { r[i] += scale * v; });
+				used[j] = {s.name, s.tag, s.lo, s.hi, 2, static_cast<int>(out.size()), f};
+			}
+			const double lo = edges[it.index], hi = edges[it.index + 1];
+			p.index = static_cast<int>(out.size()) + 1;
+			p.name = fmt::format("pseudo_{:g}_{:g}", lo, hi);
+			p.tag = mean;
+			p.cascade = fmt::format("a pseudo-level of {} levels ({} response functions), {:g} to {:g} keV", cascades.size(), mem.size(), lo, hi);
+			p.lo = lo;
+			p.hi = hi;
+			p.hasedges = true;
+			p.norm = norm;
+			p.simulated = simulated;
+			out.push_back(std::move(p));
+			rs.push_back(std::move(r));
+			++pseudos;
+			inpseudo += mem.size();
+		}
+		size_t dropped = 0;
+		std::vector<std::string> named;
+		for (size_t j = 0; j < m; ++j) {
+			if (used[j].what == 1) {
+				++dropped;
+				if (named.size() < 5) {
+					named.push_back(fmt::format("{} ({:g} keV)", states[j].name, states[j].tag));
+				}
+			}
+		}
+		size_t kept = 0;
+		for (int d : discrete) {
+			kept += d >= 0 ? 1 : 0;
+		}
+		spdlog::info("Levels : {} discrete level{} ({} response functions), {} pseudo-level{} of {} response functions from {:g} keV ({}), {} response functions below it not listed dropped{}{}", l.discrete.size(), l.discrete.size() == 1 ? "" : "s", kept, pseudos, pseudos == 1 ? "" : "s", inpseudo, from, l.temperature > 0.0 ? fmt::format("their levels as e^(E / {:g} keV)", l.temperature) : std::string("equal incident counts per level"), dropped, named.empty() ? "" : " : ", fmt::format("{}{}", fmt::join(named, ", "), dropped > named.size() ? fmt::format(" and {} more", dropped - named.size()) : std::string()));
+		if (out.empty()) {
+			throw std::runtime_error("Levels : no response function is left (no listed level, and none from Continuum.From up)");
+		}
+		set.ReplaceResponses(std::move(out), rs);
+		set.levelsused = std::move(used);
 	}
 
 	bool ParseCascade(const std::string& name, std::string& nucleus, std::vector<int>& levels) {
@@ -777,6 +978,9 @@ namespace Bayesian {
 		}
 		if (set.Responses() == 0) {
 			throw std::runtime_error("no response function is left to unfold with (see the ones left out above)");
+		}
+		if (c.levels.given) {
+			ApplyLevels(c, set);
 		}
 		if (not c.simulated.given) {
 			spdlog::info("no Simulated : the incident counts and the feeding take the same number of simulated events for every response");

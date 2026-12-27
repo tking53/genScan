@@ -144,34 +144,7 @@ namespace Bayesian {
 	}
 
 	std::vector<double> SumEdges(const Config::SumsConfig& s, double low, double top) {
-		if (not s.edges.empty()) {
-			return s.edges;
-		}
-		std::vector<double> e{std::min(0.0, std::floor(low))};
-		auto fwhm = [&s](double x) {
-			const auto& t = s.fwhm;
-			if (x <= t.front().first) {
-				return t.front().second;
-			}
-			if (x >= t.back().first) {
-				return t.back().second;
-			}
-			size_t k = 1;
-			while (t[k].first < x) {
-				++k;
-			}
-			const double f = (x - t[k - 1].first) / (t[k].first - t[k - 1].first);
-			return t[k - 1].second + f * (t[k].second - t[k - 1].second);
-		};
-		while (e.back() <= top) {
-			double w = s.width;
-			if (w <= 0.0) {
-				const double first = s.factor * fwhm(e.back());
-				w = s.factor * fwhm(e.back() + 0.5 * first);
-			}
-			e.push_back(e.back() + w);
-		}
-		return e;
+		return WindowEdges(s, std::min(0.0, std::floor(low)), top);
 	}
 
 	namespace {
@@ -306,6 +279,22 @@ namespace Bayesian {
 		return f;
 	}
 
+	std::string LevelsText(const Config& c, const ResponseSet& set) {
+		if (not c.levels.given) {
+			return std::string();
+		}
+		size_t discrete = 0, dropped = 0, inpseudo = 0, pseudos = 0;
+		for (const auto& v : set.levelsused) {
+			discrete += v.what == 0 ? 1 : 0;
+			dropped += v.what == 1 ? 1 : 0;
+			inpseudo += v.what == 2 ? 1 : 0;
+		}
+		for (size_t j = 0; j < set.Responses(); ++j) {
+			pseudos += set.GetStates()[j].members.empty() ? 0 : 1;
+		}
+		return fmt::format(" ; Levels : {} discrete levels ({} response functions), {} pseudo-levels of {} from {:g} keV ({}), {} dropped", c.levels.discrete.size(), discrete, pseudos, inpseudo, c.levels.continuum ? c.levels.from : 0.0, c.levels.temperature > 0.0 ? fmt::format("e^(E / {:g})", c.levels.temperature) : std::string("flat"), dropped);
+	}
+
 	PriorStart PriorWeights(const Config& c, const ResponseSet& set, const Levels& levels) {
 		const std::string& file = c.prior.ref.file;
 		const std::string& hist = c.prior.ref.hist;
@@ -326,10 +315,38 @@ namespace Bayesian {
 		std::vector<bool> off(nl, false);
 		double sum = 0.0;
 		size_t good = 0;
+		// a pseudo-level (Levels.Continuum) : the prior summed over its levels
+		const auto& all = set.GetStates();
+		std::vector<const State*> pseudo(nl, nullptr);
+		for (size_t j = 0; j < set.Responses(); ++j) {
+			if (not all[j].members.empty()) {
+				pseudo[levels.of[j]] = &all[j];
+			}
+		}
+		auto at = [&](double e, bool& outside) {
+			const int b = h->GetXaxis()->FindFixBin(e);
+			outside = b < 1 or b > h->GetNbinsX();
+			return outside ? 0.0 : h->GetBinContent(b);
+		};
 		for (size_t k = 0; k < nl; ++k) {
-			const int b = h->GetXaxis()->FindFixBin(levels.energies[k]);
-			off[k] = b < 1 or b > h->GetNbinsX();
-			value[k] = off[k] ? 0.0 : h->GetBinContent(b);
+			if (pseudo[k] != nullptr) {
+				double v = 0.0;
+				bool any = false;
+				for (const auto& [e, share] : pseudo[k]->members) {
+					bool outside = false;
+					const double x = at(e, outside);
+					if (not outside and x > 0.0 and std::isfinite(x)) {
+						v += x;
+						any = true;
+					}
+				}
+				off[k] = not any;
+				value[k] = v;
+			} else {
+				bool outside = false;
+				value[k] = at(levels.energies[k], outside);
+				off[k] = outside;
+			}
 			if (value[k] > 0.0 and std::isfinite(value[k])) {
 				sum += value[k];
 				++good;
@@ -678,6 +695,56 @@ namespace Bayesian {
 			}
 			li.Write();
 			lf.Write();
+			if (c.levels.given) {
+				// each pseudo-level's feeding spread over its levels by the assumed shares, the discrete levels as they are
+				double ptop = top;
+				for (size_t j = 0; j < m; ++j) {
+					for (const auto& [e, share] : states[j].members) {
+						ptop = std::max(ptop, std::floor(e) + 1.0);
+					}
+				}
+				const int pb = static_cast<int>(ptop - low);
+				TH1D ps("pseudo_feeding", "the feeding per level, each pseudo-level's spread over its levels as assumed (Levels.Density), sum 1;level (keV)", pb, low, ptop);
+				ps.SetDirectory(nullptr);
+				auto add = [&](double e, double v, double ev) {
+					const int b = ps.FindBin(e);
+					ps.SetBinContent(b, ps.GetBinContent(b) + v);
+					ps.SetBinError(b, std::hypot(ps.GetBinError(b), ev));
+				};
+				for (size_t j = 0; j < m; ++j) {
+					const double fe = u.values.feeding[j], ee = err(u.errorsof.feeding, j);
+					if (states[j].members.empty()) {
+						add(states[j].tag, fe, ee);
+					} else {
+						for (const auto& [e, share] : states[j].members) {
+							add(e, share * fe, share * ee);
+						}
+					}
+				}
+				ps.Write();
+				TTree lu("levels_used", "Levels : each response function as loaded, what = 0 a discrete level, 1 dropped, 2 in a pseudo-level (state : the one it is or is in, share : of its incident counts)");
+				std::string name;
+				double tag = 0.0, lo = 0.0, hi = 0.0, share = 0.0;
+				int what = 0, state = 0;
+				lu.Branch("name", &name);
+				lu.Branch("tag", &tag, "tag/D");
+				lu.Branch("lo", &lo, "lo/D");
+				lu.Branch("hi", &hi, "hi/D");
+				lu.Branch("what", &what, "what/I");
+				lu.Branch("state", &state, "state/I");
+				lu.Branch("share", &share, "share/D");
+				for (const auto& v : set.levelsused) {
+					name = v.name;
+					tag = v.tag;
+					lo = v.lo;
+					hi = v.hi;
+					what = v.what;
+					state = v.state;
+					share = v.share;
+					lu.Fill();
+				}
+				lu.Write();
+			}
 			TTree t("levels", "the feeding per level, its cascades summed");
 			double level = 0.0, inc = 0.0, incerr = 0.0, feed = 0.0, feederr = 0.0;
 			int cascades = 0;
@@ -982,7 +1049,7 @@ namespace Bayesian {
 		if (u.priorchi2 > 0.0) {
 			per += fmt::format(" ; the priors add {:.6g} to chi2", u.priorchi2);
 		}
-		TNamed("result", (fmt::format("{} iterations, stopped by {} ; {} {:.8g}, ndf {} (at the end in double : Pearson chi2 {:.8g}, Poisson deviance {:.8g}) ; {} response functions, {} measured cells{}{}", r.iterations, r.stop, u.deviance ? "the Poisson deviance" : "chi2 (Pearson)", r.chi2.back(), r.ndf, u.pearsonchi2, u.poissondeviance, m, set.Size(), per, u.replicas > 0 ? fmt::format(" ; errors from {} replicas{}", u.replicas, u.startspread > 1.0 ? fmt::format(", each from its own start (StartSpread {})", u.startspread) : std::string()) : std::string()) + (c.prior.given ? fmt::format(" ; started from Prior {} of {}{}", c.prior.ref.hist, c.prior.ref.file, u.priorfloored > 0 ? fmt::format(", {} levels at its floor", u.priorfloored) : std::string()) : std::string())).c_str()).Write();
+		TNamed("result", (fmt::format("{} iterations, stopped by {} ; {} {:.8g}, ndf {} (at the end in double : Pearson chi2 {:.8g}, Poisson deviance {:.8g}) ; {} response functions, {} measured cells{}{}", r.iterations, r.stop, u.deviance ? "the Poisson deviance" : "chi2 (Pearson)", r.chi2.back(), r.ndf, u.pearsonchi2, u.poissondeviance, m, set.Size(), per, u.replicas > 0 ? fmt::format(" ; errors from {} replicas{}", u.replicas, u.startspread > 1.0 ? fmt::format(", each from its own start (StartSpread {})", u.startspread) : std::string()) : std::string()) + (c.prior.given ? fmt::format(" ; started from Prior {} of {}{}", c.prior.ref.hist, c.prior.ref.file, u.priorfloored > 0 ? fmt::format(", {} levels at its floor", u.priorfloored) : std::string()) : std::string()) + LevelsText(c, set)).c_str()).Write();
 		f->Close();
 	}
 

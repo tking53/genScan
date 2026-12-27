@@ -100,6 +100,8 @@ namespace Bayesian {
 		double floor = 0.0;
 	};
 	PriorStart PriorWeights(const Config& c, const ResponseSet& set, const Levels& levels);
+	/// the result's words on Levels (empty without it)
+	std::string LevelsText(const Config& c, const ResponseSet& set);
 	/// writes the output ROOT file (see the README for what is in it)
 	void WriteOutput(const Config& c, const ResponseSet& set, const UnfoldResult& u, const std::string& path);
 	/// loads, unfolds and writes prefix.root (the config's Output) ; throws with a message on any problem

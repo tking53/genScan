@@ -75,6 +75,20 @@ namespace Bayesian {
 		/// a scale : where it starts, its gaussian prior (sigma 0 : none)
 		double start = 1.0;
 		double priormean = 0.0, priorsigma = 0.0;
+		/// a pseudo-level (Levels.Continuum) : its levels (energy, their share of its incident counts), empty otherwise
+		std::vector<std::pair<double, double>> members;
+	};
+
+	/// what Levels did with each state as loaded
+	struct LevelUse {
+		std::string name;
+		double tag = 0.0, lo = 0.0, hi = 0.0;
+		/// 0 : a discrete level, 1 : dropped (below Continuum.From, not listed), 2 : in a pseudo-level
+		int what = 0;
+		/// the state it is (discrete) or is in (pseudo-level), -1 dropped
+		int state = -1;
+		/// its share of the pseudo-level's incident counts (1 discrete, 0 dropped)
+		double share = 0.0;
 	};
 
 	/// one background component of a spectrum, as read (its cut cells, not scaled)
@@ -129,6 +143,11 @@ namespace Bayesian {
 			/// a state, r its response over the whole measured vector (kept by runs) ; its span and sums are found here
 			/// (the scales after the response functions)
 			void AddState(State s, const std::vector<double>& r);
+			/// the response functions replaced by these (each with its response over the measured vector), the free
+			/// background scales kept after them
+			void ReplaceResponses(std::vector<State> states, const std::vector<std::vector<double>>& rs);
+			/// Levels : each state as loaded and what became of it, empty without Levels
+			std::vector<LevelUse> levelsused;
 			/// where each row starts, then the size of the vector ; the rows
 			const std::vector<size_t>& RowStarts() const { return this->Starts; }
 			size_t Rows() const { return this->Starts.size() - 1; }
@@ -163,6 +182,10 @@ namespace Bayesian {
 			std::vector<Segment> Segments;
 			std::vector<State> States;
 	};
+
+	/// Levels (Config::LevelsConfig) : the discrete levels kept, the other states below Continuum.From dropped, those
+	/// from it summed into pseudo-levels ; refused when a listed level has no state or two levels share one
+	void ApplyLevels(const Config& c, ResponseSet& set);
 
 	/// the largest count a float holds exactly, 2^24 : the GPU (float) rounds counts above it
 	constexpr double FloatExact = 16777216.0;

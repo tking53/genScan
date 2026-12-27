@@ -2,6 +2,7 @@
 #include "BayesConfig.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <filesystem>
 #include <fnmatch.h>
 #include <fstream>
@@ -277,6 +278,9 @@ namespace Bayesian {
 		if (c.prior.given) {
 			inputs.push_back({"the Prior file", c.prior.ref.file});
 		}
+		if (not c.levels.discretefile.empty()) {
+			inputs.push_back({"the Levels.Discrete file", c.levels.discretefile});
+		}
 		if (not c.path.empty()) {
 			inputs.push_back({"the config", c.path});
 		}
@@ -295,6 +299,118 @@ namespace Bayesian {
 				}
 			}
 		}
+	}
+
+	namespace {
+		/// the windows of Sums or Levels.Continuum : exactly one of Width, Edges, FWHM (with Factor)
+		void Windows(const YAML::Node& su, const std::string& where, const std::string& path, Config::SumsConfig& s) {
+			s.given = true;
+		const int ways = (su["Width"] ? 1 : 0) + (su["Edges"] ? 1 : 0) + (su["FWHM"] ? 1 : 0);
+		if (ways != 1) {
+			Fail(path, where + " needs exactly one of Width (keV), Edges (a list, keV) or FWHM (a list of [energy, fwhm], keV)");
+		}
+		if (su["Width"]) {
+			s.width = Value<double>(su, "Width", where + ".", path);
+			if (not std::isfinite(s.width) or s.width <= 0.0) {
+				Fail(path, where + ".Width must be above 0 (keV)");
+			}
+		}
+		if (su["Edges"]) {
+			s.edges = Value<std::vector<double>>(su, "Edges", where + ".", path);
+			bool rising = s.edges.size() >= 2;
+			for (size_t k = 0; k < s.edges.size(); ++k) {
+				rising = rising and std::isfinite(s.edges[k]) and (k == 0 or s.edges[k] > s.edges[k - 1]);
+			}
+			if (not rising) {
+				Fail(path, where + ".Edges must be 2 or more energies, rising (keV)");
+			}
+		}
+		if (su["FWHM"]) {
+			for (const auto& p : Value<std::vector<std::vector<double>>>(su, "FWHM", where + ".", path)) {
+				if (p.size() != 2 or not std::isfinite(p[0]) or not std::isfinite(p[1]) or p[1] <= 0.0 or (not s.fwhm.empty() and p[0] <= s.fwhm.back().first)) {
+					Fail(path, where + ".FWHM must be [energy, fwhm] pairs (keV), the energies rising, each fwhm above 0");
+				}
+				s.fwhm.emplace_back(p[0], p[1]);
+			}
+			if (s.fwhm.empty()) {
+				Fail(path, where + ".FWHM is empty");
+			}
+		}
+		if (su["Factor"]) {
+			if (not su["FWHM"]) {
+				Fail(path, where + ".Factor goes with FWHM (the windows are Factor x FWHM wide)");
+			}
+			s.factor = Value<double>(su, "Factor", where + ".", path);
+			if (not std::isfinite(s.factor) or s.factor <= 0.0) {
+				Fail(path, where + ".Factor must be above 0");
+			}
+		}
+		}
+	}
+
+	std::vector<double> WindowEdges(const Config::SumsConfig& s, double first, double top) {
+		if (not s.edges.empty()) {
+			return s.edges;
+		}
+		std::vector<double> e{first};
+		auto fwhm = [&s](double x) {
+			const auto& t = s.fwhm;
+			if (x <= t.front().first) {
+				return t.front().second;
+			}
+			if (x >= t.back().first) {
+				return t.back().second;
+			}
+			size_t k = 1;
+			while (t[k].first < x) {
+				++k;
+			}
+			const double f = (x - t[k - 1].first) / (t[k].first - t[k - 1].first);
+			return t[k - 1].second + f * (t[k].second - t[k - 1].second);
+		};
+		while (e.back() <= top) {
+			double w = s.width;
+			if (w <= 0.0) {
+				const double half = s.factor * fwhm(e.back());
+				w = s.factor * fwhm(e.back() + 0.5 * half);
+			}
+			e.push_back(e.back() + w);
+		}
+		return e;
+	}
+
+	std::vector<double> ReadEnergies(const std::string& file) {
+		std::ifstream in(file);
+		if (not in) {
+			throw std::runtime_error("cannot read the levels file " + file);
+		}
+		std::vector<double> e;
+		std::string line;
+		int n = 0;
+		while (std::getline(in, line)) {
+			++n;
+			const size_t hash = line.find('#');
+			if (hash != std::string::npos) {
+				line.erase(hash);
+			}
+			std::replace(line.begin(), line.end(), ',', ' ');
+			std::istringstream words(line);
+			std::string w;
+			while (words >> w) {
+				size_t used = 0;
+				double v = 0.0;
+				try {
+					v = std::stod(w, &used);
+				} catch (const std::exception&) {
+					used = 0;
+				}
+				if (used != w.size() or not std::isfinite(v)) {
+					throw std::runtime_error(file + " line " + std::to_string(n) + " : " + w + " is not an energy (keV)");
+				}
+				e.push_back(v);
+			}
+		}
+		return e;
 	}
 
 	Config LoadConfig(const std::string& path) {
@@ -320,7 +436,7 @@ namespace Bayesian {
 		if (not doc.IsMap()) {
 			Fail(path, "the config must be a map of keys (Data:, Response:, ...)");
 		}
-		CheckKeys(doc, {"Data", "Response", "Range", "ResponseRange", "Normalize", "NormalizeOn", "Simulated", "Iterations", "Background", "Errors", "Sums", "Prior", "History", "WriteResponses", "Compute", "Output"}, "", path);
+		CheckKeys(doc, {"Data", "Response", "Range", "ResponseRange", "Normalize", "NormalizeOn", "Simulated", "Iterations", "Background", "Errors", "Sums", "Prior", "Levels", "History", "WriteResponses", "Compute", "Output"}, "", path);
 		// the spectra : one map (Range and Background may be beside it) or a list
 		const YAML::Node data = doc["Data"];
 		if (not data) {
@@ -580,47 +696,66 @@ namespace Bayesian {
 		}
 		if (const YAML::Node su = doc["Sums"]) {
 			CheckKeys(su, {"Width", "Edges", "FWHM", "Factor"}, "Sums", path);
-			auto& s = c.sums;
-			s.given = true;
-			const int ways = (su["Width"] ? 1 : 0) + (su["Edges"] ? 1 : 0) + (su["FWHM"] ? 1 : 0);
-			if (ways != 1) {
-				Fail(path, "Sums needs exactly one of Width (keV), Edges (a list, keV) or FWHM (a list of [energy, fwhm], keV)");
-			}
-			if (su["Width"]) {
-				s.width = Value<double>(su, "Width", "Sums.", path);
-				if (not std::isfinite(s.width) or s.width <= 0.0) {
-					Fail(path, "Sums.Width must be above 0 (keV)");
-				}
-			}
-			if (su["Edges"]) {
-				s.edges = Value<std::vector<double>>(su, "Edges", "Sums.", path);
-				bool rising = s.edges.size() >= 2;
-				for (size_t k = 0; k < s.edges.size(); ++k) {
-					rising = rising and std::isfinite(s.edges[k]) and (k == 0 or s.edges[k] > s.edges[k - 1]);
-				}
-				if (not rising) {
-					Fail(path, "Sums.Edges must be 2 or more energies, rising (keV)");
-				}
-			}
-			if (su["FWHM"]) {
-				for (const auto& p : Value<std::vector<std::vector<double>>>(su, "FWHM", "Sums.", path)) {
-					if (p.size() != 2 or not std::isfinite(p[0]) or not std::isfinite(p[1]) or p[1] <= 0.0 or (not s.fwhm.empty() and p[0] <= s.fwhm.back().first)) {
-						Fail(path, "Sums.FWHM must be [energy, fwhm] pairs (keV), the energies rising, each fwhm above 0");
+			Windows(su, "Sums", path, c.sums);
+		}
+		if (const YAML::Node lv = doc["Levels"]) {
+			CheckKeys(lv, {"Discrete", "Continuum", "Density"}, "Levels", path);
+			auto& l = c.levels;
+			l.given = true;
+			if (const YAML::Node d = lv["Discrete"]) {
+				if (d.IsMap()) {
+					CheckKeys(d, {"File"}, "Levels.Discrete", path);
+					l.discretefile = Text(d, "File", "Levels.Discrete", path);
+					try {
+						l.discrete = ReadEnergies(l.discretefile);
+					} catch (const std::runtime_error& e) {
+						Fail(path, std::string("Levels.Discrete : ") + e.what());
 					}
-					s.fwhm.emplace_back(p[0], p[1]);
+				} else {
+					l.discrete = Value<std::vector<double>>(lv, "Discrete", "Levels.", path);
 				}
-				if (s.fwhm.empty()) {
-					Fail(path, "Sums.FWHM is empty");
+				std::sort(l.discrete.begin(), l.discrete.end());
+				for (size_t k = 0; k < l.discrete.size(); ++k) {
+					if (not std::isfinite(l.discrete[k]) or l.discrete[k] < 0.0) {
+						Fail(path, "Levels.Discrete : the level energies must be 0 or more (keV)");
+					}
+					if (k > 0 and l.discrete[k] == l.discrete[k - 1]) {
+						Fail(path, fmt::format("Levels.Discrete : the level {:g} keV is listed twice", l.discrete[k]));
+					}
 				}
 			}
-			if (su["Factor"]) {
-				if (not su["FWHM"]) {
-					Fail(path, "Sums.Factor goes with FWHM (the windows are Factor x FWHM wide)");
+			if (const YAML::Node co = lv["Continuum"]) {
+				CheckKeys(co, {"From", "Width", "Edges", "FWHM", "Factor"}, "Levels.Continuum", path);
+				l.continuum = true;
+				Windows(co, "Levels.Continuum", path, l.windows);
+				if (co["From"]) {
+					l.from = Value<double>(co, "From", "Levels.Continuum.", path);
+				} else if (not l.windows.edges.empty()) {
+					l.from = l.windows.edges.front();
+				} else {
+					Fail(path, "Levels.Continuum needs From (keV), where the pseudo-levels start (with Edges, the first edge by default)");
 				}
-				s.factor = Value<double>(su, "Factor", "Sums.", path);
-				if (not std::isfinite(s.factor) or s.factor <= 0.0) {
-					Fail(path, "Sums.Factor must be above 0");
+				if (not std::isfinite(l.from)) {
+					Fail(path, "Levels.Continuum.From must be an energy (keV)");
 				}
+			}
+			if (const YAML::Node de = lv["Density"]) {
+				if (de.IsMap()) {
+					CheckKeys(de, {"Temperature"}, "Levels.Density", path);
+					l.temperature = Value<double>(de, "Temperature", "Levels.Density.", path);
+					if (not std::isfinite(l.temperature) or l.temperature <= 0.0) {
+						Fail(path, "Levels.Density.Temperature must be above 0 (keV)");
+					}
+				} else {
+					std::string s = Value<std::string>(lv, "Density", "Levels.", path);
+					std::transform(s.begin(), s.end(), s.begin(), [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+					if (s != "flat") {
+						Fail(path, "Levels.Density " + s + " is not known : flat (the default, equal incident counts per level) or {Temperature: T} (keV, e^(E / T))");
+					}
+				}
+			}
+			if (l.discrete.empty() and not l.continuum) {
+				Fail(path, "Levels needs Discrete (the known levels), Continuum (the pseudo-levels) or both");
 			}
 		}
 		if (const YAML::Node hi = doc["History"]) {

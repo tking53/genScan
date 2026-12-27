@@ -36,6 +36,7 @@ its line in the README, a commented line in configs/Bayesian (the tests read tho
 - Starts : `Prior: {File, Hist, Floor}` (a feeding per level, its shape), `Errors.StartSpread` ; on 100 states of 40
   keV a start varying state by state is not forgotten in the quasi-continuum (up to 6 sigma) : StartSpread puts it in
   the errors, and a two-pass prior (the fit's own result) makes its errors smaller, not better (README).
+- Discrete levels and pseudo-levels : `Levels: {Discrete, Continuum, Density}` (2026-12-27).
 - Packed triangles : `Triangle: lower` per TH2 spectrum (22 ms per iteration on the M1 at 4000 x 36922 against 38 ms
   dense).
 
@@ -94,6 +95,6 @@ copy stays double (the CPU backend, the double reference, computes with it).
   an unresolved continuum among discrete levels the usual way is to fit the discrete levels as such and only the
   continuum with pseudo-levels. Two lessons kept for any such kernel : in float the penalty's (a + b)^2 underflows
   for weights near 1e-38 (0 / 0, NaN spreading to every weight) ; write it as 1/2 r (1 + 2 q), r = (a - b) / (a + b),
-  q = b / (a + b). The weak continuum's under-covered errors (38 to 50 % of its windows within one sigma with
-  StartSpread and Sums) stay open.
+  q = b / (a + b). The weak continuum's under-covered errors are answered by `Levels` (README) : 100 % of its
+  pseudo-levels within one sigma when its model holds.
 - **The CPU** stays single threaded by design : it is the reference and the fallback.

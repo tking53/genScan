@@ -1925,6 +1925,190 @@ namespace {
 		Check(filled, "the tree replicas batched on the GPU : the iterations and chi2 of each replica");
 	}
 
+	/// Levels : one state per window as no Levels, a set made by the model recovered within its errors, the rules
+	/// (a level without a state, two in one, the dropped, a level above From, cascades, Temperature), the GPU, Prior on
+	/// pseudo-levels, the outputs, bad configs refused
+	void TestLevels(const Files& f, const std::string& base) {
+		const std::string dir = f.dir;
+		auto run = [&](const std::string& name, const std::string& extra, const std::string& data = "") {
+			return Bayesian::RunUnfold(Bayesian::ParseConfig(Matrix(f, dir + "/" + name + ".root", extra, data), name));
+		};
+		auto load = [&](const std::string& extra) {
+			return Bayesian::LoadResponses(Bayesian::ParseConfig(Matrix(f, dir + "/lv_load.root", extra), "lv"));
+		};
+		const std::string it = "Iterations: {Max: 300, Tolerance: 0}\nErrors: {Replicas: 8, Seed: 3}\n";
+		// one state per window : the fit of no Levels
+		const auto none = run("lv_none", it);
+		const auto one = run("lv_one", it + "Levels: {Continuum: {From: 0, Width: 200}}\n");
+		bool same = none.fit.weights.size() == one.fit.weights.size();
+		for (size_t j = 0; same and j < none.fit.weights.size(); ++j) {
+			same = Near(one.fit.weights[j], none.fit.weights[j], 1e-12 * std::fabs(none.fit.weights[j]) + 1e-300) and Near(one.errors[j], none.errors[j], 1e-10 * none.errors[j] + 1e-300);
+		}
+		Check(same, "Levels with one state per pseudo-level : the weights and errors of no Levels");
+		// a set made by the model : levels at 500 and 1500 keV, the states from 2400 keV fed in equal pairs
+		const std::string mdata = dir + "/lv_modeldata.root";
+		std::vector<double> truth(NY, 0.0);
+		truth[2] = 300000.0;
+		truth[7] = 400000.0;
+		const double pairs[4] = {60000.0, 30000.0, 90000.0, 20000.0};
+		for (int q = 0; q < 4; ++q) {
+			truth[12 + 2 * q] = truth[13 + 2 * q] = pairs[q];
+		}
+		{
+			TFile in(f.resp.c_str(), "READ");
+			auto* m = in.Get<TH2D>("resp");
+			std::mt19937_64 rng(99);
+			TH1D d("data", "", NX, 0, XMAX);
+			for (int i = 0; i < NX; ++i) {
+				double mu = 0.0;
+				for (int j = 0; j < NY; ++j) {
+					mu += truth[j] * m->GetBinContent(i + 1, j + 1) / 1.0e6;
+				}
+				std::poisson_distribution<long long> p(mu);
+				d.SetBinContent(i + 1, mu > 0.0 ? static_cast<double>(p(rng)) : 0.0);
+			}
+			TFile out(mdata.c_str(), "RECREATE");
+			d.Write();
+		}
+		const std::string lv = "Levels: {Discrete: [500, 1500], Continuum: {From: 2400, Width: 400}}\n";
+		const auto mo = run("lv_model", "Iterations: {Max: 20000, Tolerance: 1.0e-9}\nErrors: {Replicas: 50, Seed: 5}\n" + lv, mdata);
+		double tsum = 0.0;
+		for (double v : truth) {
+			tsum += v;
+		}
+		const std::vector<double> expect{truth[2] / tsum, truth[7] / tsum, 2 * pairs[0] / tsum, 2 * pairs[1] / tsum, 2 * pairs[2] / tsum, 2 * pairs[3] / tsum};
+		bool rec = mo.values.feeding.size() == 6;
+		double worst = 0.0;
+		for (size_t j = 0; rec and j < 6; ++j) {
+			worst = std::max(worst, std::fabs(mo.values.feeding[j] - expect[j]) / mo.errorsof.feeding[j]);
+		}
+		std::cout << "Levels on a set made by the model : 2 levels and 4 pseudo-levels within " << worst << " sigma, chi2/ndf " << mo.fit.chi2.back() / mo.fit.ndf << std::endl;
+		size_t dropped = 0;
+		for (const auto& v : Bayesian::LoadResponses(Bayesian::ParseConfig(Matrix(f, dir + "/lv_m2.root", lv, mdata), "lv")).levelsused) {
+			dropped += v.what == 1 ? 1 : 0;
+		}
+		Check(rec and worst < 3.0 and mo.fit.chi2.back() / mo.fit.ndf < 1.3 and dropped == 10, "Levels on a set made by the model : the levels' and pseudo-levels' feeding within 3 sigma, chi2/ndf below 1.3, the 10 states below From not listed dropped");
+		{
+			TFile in((dir + "/lv_model.root").c_str(), "READ");
+			auto* ps = in.Get<TH1D>("pseudo_feeding");
+			auto* lu = in.Get<TTree>("levels_used");
+			auto* res = in.Get<TNamed>("result");
+			const bool ok = ps != nullptr and lu != nullptr and res != nullptr and Near(ps->Integral(), 1.0, 1e-9) and lu->GetEntries() == NY and Near(ps->GetBinContent(ps->FindBin(2500.0)), 0.5 * mo.values.feeding[2], 1e-12) and std::string(res->GetTitle()).find("Levels : 2 discrete levels") != std::string::npos;
+			Check(ok, "Levels : pseudo_feeding (a pseudo-level's feeding half on each of its two levels, sum 1), levels_used, the result");
+		}
+		// the rules
+		Check(Throws([&] { load("Levels: {Discrete: [500, 9999]}\n"); }, "no response function is at the level 9999"), "Levels : a listed level without a state refused, the nearest named");
+		Check(Throws([&] { load("Levels: {Discrete: [450, 520]}\n"); }, "cannot be fitted apart"), "Levels : two listed levels in one state refused");
+		{
+			const auto s = load("Levels: {Discrete: [500, 1500, 2500], Continuum: {From: 2400, Width: 400}}\n");
+			const auto& st = s.GetStates();
+			bool alone = false;
+			for (size_t j = 0; j < s.Responses(); ++j) {
+				alone = alone or (st[j].members.empty() and st[j].tag == 2500.0);
+			}
+			Check(alone and s.Responses() == 3 + 4 and st[3].members.size() == 1 and st[3].members[0].first == 2700.0, "Levels : a listed level above From stays its own state, its window's other level a pseudo-level");
+		}
+		{
+			const auto s = load("Levels: {Continuum: {From: 2400, Width: 800}, Density: {Temperature: 400}}\n");
+			const auto& mem = s.GetStates()[0].members;
+			Check(s.Responses() == 2 and mem.size() == 4 and Near(mem[1].second / mem[0].second, std::exp(200.0 / 400.0), 1e-12) and Near(mem[0].second + mem[1].second + mem[2].second + mem[3].second, 1.0, 1e-12), "Levels Density Temperature : the levels of a pseudo-level as e^(E / T), their shares summing to 1");
+		}
+		// the cascades : a level's cascades kept together, sharing its part equally
+		{
+			const CFiles cf = MakeCascades(base + "/levels");
+			const auto c0 = Bayesian::ParseConfig(CascadeConfig(cf, base + "/levels/c0.root", ""), "c0");
+			const auto s0 = Bayesian::LoadResponses(c0);
+			const auto lv0 = Bayesian::FindLevels(s0);
+			double many = -1.0;
+			int n = 0;
+			for (size_t k = 0; k < lv0.energies.size(); ++k) {
+				if (lv0.cascades[k] > 1) {
+					many = lv0.energies[k];
+					n = lv0.cascades[k];
+				}
+			}
+			const auto cd = Bayesian::ParseConfig(CascadeConfig(cf, base + "/levels/cd.root", fmt::format("Levels: {{Discrete: [{:g}], Continuum: {{From: 0, Width: 100000}}}}\n", many)), "cd");
+			const auto sd = Bayesian::LoadResponses(cd);
+			size_t kept = 0;
+			bool shares = true;
+			const double levels = static_cast<double>(lv0.energies.size() - 1);
+			for (const auto& v : sd.levelsused) {
+				kept += v.what == 0 ? 1 : 0;
+				if (v.what == 2) {
+					size_t k = 0;
+					while (lv0.energies[k] != v.tag) {
+						++k;
+					}
+					shares = shares and Near(v.share, 1.0 / (levels * lv0.cascades[k]), 1e-12);
+				}
+			}
+			Check(many > 0.0 and kept == static_cast<size_t>(n) and shares and sd.Responses() == static_cast<size_t>(n) + 1, "Levels with cascades : a listed level's cascades kept, the others' shares 1 / (levels x their cascades)");
+			const auto ur = Bayesian::RunUnfold(cd);
+			Check(ur.fit.iterations > 0 and ur.values.feeding.size() == static_cast<size_t>(n) + 1, "Levels with cascades : the unfolding runs");
+		}
+		// Prior on pseudo-levels : summed over their levels
+		{
+			const std::string pf = dir + "/lv_prior.root";
+			{
+				TFile out(pf.c_str(), "RECREATE");
+				TH1D h("flat", "", 40, 0, XMAX);
+				for (int i = 1; i <= 40; ++i) {
+					h.SetBinContent(i, 7.0);
+				}
+				h.Write();
+			}
+			const auto c = Bayesian::ParseConfig(Matrix(f, dir + "/lv_p.root", lv + "Prior: {File: " + pf + ", Hist: flat}\n"), "lv_p");
+			const auto s = Bayesian::LoadResponses(c);
+			const auto p = Bayesian::PriorWeights(c, s, Bayesian::FindLevels(s));
+			const auto& st = s.GetStates();
+			Check(Near(p.weights[0] * st[0].norm * st[0].simulated, 7.0, 1e-12) and Near(p.weights[2] * st[2].norm * st[2].simulated, 14.0, 1e-12) and p.floored == 0, "Prior with pseudo-levels : a pseudo-level's prior the sum over its levels");
+		}
+		// the GPU, the batch and the tree
+		if (not Bayesian::GpuDevices().empty()) {
+			const std::string g = "Iterations: {Max: 300, Tolerance: 0}\nCompute: {Device: gpu}\n" + lv;
+			const auto g1 = run("lv_g1", g + "Errors: {Replicas: 8, Seed: 3, Batch: 1}\n", mdata);
+			const auto g8 = run("lv_g8", g + "Errors: {Replicas: 8, Seed: 3, Batch: 8}\n", mdata);
+			const auto c1 = run("lv_c1", "Iterations: {Max: 300, Tolerance: 0}\n" + lv + "Errors: {Replicas: 8, Seed: 3}\n", mdata);
+			double we = 0.0, ww = 0.0;
+			for (size_t j = 0; j < g1.errors.size(); ++j) {
+				we = std::max(we, std::fabs(g1.errors[j] - g8.errors[j]) / g1.errors[j]);
+				ww = std::max(ww, std::fabs(g1.fit.weights[j] - c1.fit.weights[j]) / c1.fit.weights[j]);
+			}
+			std::cout << "Levels on the GPU : weights within " << ww << " of the CPU, Batch 8 errors within " << we << " of one by one" << std::endl;
+			Check(ww < 1e-4 and we < 1e-3, "Levels on the GPU : the CPU's weights, batched as one by one");
+			CheckTree(dir + "/lv_g8.root", g8, "Levels batched on the GPU");
+		}
+		// a text file of levels
+		{
+			const std::string lf = dir + "/levels.txt";
+			{
+				std::ofstream out(lf);
+				out << "# the known levels\n500, 1500   # two\n\n2500\n";
+			}
+			const auto c = Bayesian::ParseConfig(Matrix(f, dir + "/lv_t.root", "Levels: {Discrete: {File: " + lf + "}}\n"), "lv_t");
+			Check(c.levels.discrete == std::vector<double>{500.0, 1500.0, 2500.0}, "Levels.Discrete File : the energies, with comments, commas and blank lines");
+			{
+				std::ofstream out(dir + "/levels_bad.txt");
+				out << "500 1500keV\n";
+			}
+			Check(Throws([&] { Bayesian::ParseConfig(Matrix(f, dir + "/lv_t2.root", "Levels: {Discrete: {File: " + dir + "/levels_bad.txt}}\n"), "lv_t2"); }, "line 1 : 1500keV is not an energy"), "Levels.Discrete File : a word that is not a number refused, its line named");
+			// a levels file named as the output's log
+			std::filesystem::copy_file(lf, dir + "/lv_t3.log", std::filesystem::copy_options::overwrite_existing);
+			Check(Throws([&] { Bayesian::RunUnfold(Bayesian::ParseConfig(Matrix(f, dir + "/lv_t3", "Levels: {Discrete: {File: " + dir + "/lv_t3.log}}\n"), "lv_t3")); }, "overwritten"), "Levels.Discrete File : an Output that would overwrite it refused");
+		}
+		// refused
+		auto refused = [&](const std::string& levels, const std::string& part, const std::string& what) {
+			Check(Throws([&] { load("Levels: " + levels + "\n"); }, part), "Levels : " + what + " refused");
+		};
+		refused("{Continuum: {Width: 400}}", "needs From", "a Continuum without From");
+		refused("{Continuum: {From: 2400, Edges: []}}", "Edges must be 2 or more", "empty Edges");
+		refused("{Continuum: {From: 2400, Width: 400}, Density: {Temperature: 0}}", "Temperature must be above 0", "Temperature 0");
+		refused("{Continuum: {From: 2400, Width: 400}, Density: bsfg}", "is not known", "an unknown Density");
+		refused("{Density: flat}", "needs Discrete", "Levels with neither Discrete nor Continuum");
+		refused("{Discrete: [500, 500]}", "listed twice", "a level listed twice");
+		refused("{Continuum: {From: 2400, Edges: [2400, 3000]}}", "leave out the response function", "Edges that leave out a state");
+	}
+
 	/// Prior : a flat prior as no prior, the truth's shape converging sooner to the same weights, the floor, a level off
 	/// its axis, the cascades sharing a level, the replicas from it, the output, bad configs refused
 	void TestPrior(const Files& f, const std::string& base) {
@@ -2358,6 +2542,7 @@ int main() {
 	TestReplicaTree(f);
 	TestDeviance(f);
 	TestPrior(f, dir);
+	TestLevels(f, dir);
 	if (std::getenv("GENBAYES_TEST_KEEP")) {
 		std::cout << "the test files are kept in " << dir << std::endl;
 	} else {

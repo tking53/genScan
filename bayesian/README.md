@@ -126,6 +126,8 @@ Per spectrum `<name>` (TH1, or TH2 for a TH2 spectrum ; the cells left out by Tr
 | chi2_bins/&lt;name&gt; | signed chi2 per bin, sign(d - f) (d - f)^2 / f : positive where the data are above the fit (it underpredicts), negative where below |
 | deviance_bins/&lt;name&gt; | signed Poisson deviance per bin, sign(d - f) 2 (f - d + d ln(d / f)) |
 | prior_start | with Prior : the weights the fit started from (the prior divided among cascades, over norm x simulated, floored, scaled) |
+| pseudo_feeding | with Levels : the feeding per level (1 keV bins), each pseudo-level's spread over its levels by the assumed shares |
+| levels_used (TTree) | with Levels : each response function as loaded, what became of it (what, state, share) |
 | chi2_iter_spectra/&lt;name&gt; | the chi2 of that spectrum against iteration, at the history points (with several spectra) |
 | response/&lt;name&gt; | 1D spectra only : the response functions as used (Range, ResponseRange, Normalize), x the measured axis, y the states (up to 2e7 values, any size with WriteResponses) |
 | responses/R_&lt;index&gt;/&lt;name&gt; | with WriteResponses : each response times its weight, its part of the data |
@@ -222,6 +224,33 @@ Sums: {FWHM: [[0, 25], [1000, 50], [4000, 120]], Factor: 1}  # Factor x the FWHM
 ```
 
 The FWHM table is (energy, FWHM) in keV, linear between its points and constant beyond. Per window the incident counts, the feedings and the fractions of its levels are summed (`sums`, `unfolded_sums`, `unfolded_sums_feeding`, and a table in the log) ; the errors are the spread of the replicas' own sums, so the anticorrelations of neighbouring levels are in them (no errors without replicas). Levels outside the windows are in no sum (a warning). Two neighbouring levels in different windows that the replicas anticorrelate below -0.5 are warned about : the data barely tell them apart, a wider window or an edge moved keeps them together. On a synthetic set of 40 keV states (FWHM 24 to 118 keV) the windows of 1 FWHM held the truth within one sigma for 93 % of the resolved windows and 38 % of a weak quasi-continuum's (50 % with StartSpread 3, or with 2 FWHM) : summing helps, it does not make an unresolved continuum's errors whole.
+
+**Discrete levels and pseudo-levels (Levels).** Every response function is otherwise a free weight, also between the known levels and state by state through a quasi-continuum the detector cannot resolve ; the fit then spreads a strong level into its empty neighbours and scatters the continuum, and its errors do not cover it. `Levels` fits what the data can tell apart instead :
+
+```yaml
+Levels:
+  Discrete: [76, 500, 1500, 2260, 3260]          # keV ; or Discrete: {File: levels.txt} (numbers, blanks or commas, # comments)
+  Continuum: {From: 3000, FWHM: [[0, 23.55], [4000, 117.75]], Factor: 1}   # or Width: 100, or Edges: [...]
+  Density: flat                                   # (the default) or {Temperature: 500} (keV)
+```
+
+- Each listed level is fitted as itself : the y bin that holds it (Matrix2D), or the tags within 0.5 keV (List, Files : all of its cascades). A listed level without a response function, or two listed levels in one, is refused. Listed levels above From (a strong level inside the continuum) stay their own states.
+- Below From, the response functions not listed are dropped : the level scheme is taken as complete there.
+- From From up, the others are summed into pseudo-levels, the windows as `Sums` (Width, Edges, FWHM x Factor). One weight per pseudo-level ; its levels are in a fixed ratio of incident counts, equal (flat) or e^(E / T), a level's cascades sharing its part equally : its response is the sum of share_j (norm x simulated) / (norm_j x simulated_j) r_j, norm and simulated the means of its members', so weight x norm x simulated is its incident counts as for any state.
+- The pseudo-levels are states as the others : the replicas, the tree, Sums, Prior (summed over a pseudo-level's levels), the GPU. `levels_used` (a TTree) says what became of every response function as loaded (what 0 discrete, 1 dropped, 2 in a pseudo-level ; state, share) ; `pseudo_feeding` spreads each pseudo-level's feeding over its levels by the assumed shares, on the 1 keV axis of `unfolded_levels_feeding`, to compare with an unfolding without Levels.
+- A pseudo-level must not span where the feeding stops (the Q value) : a window holding fed and unfed levels breaks its fixed ratio, and the misfit goes into its neighbours (6 sigma on the hard set below). End the fit there with ResponseRange.
+
+On the hard test set (100 states of 40 keV, FWHM 24 to 118 keV, strong levels at 500, 1500, 2260 and 3260 keV, weak ones every 280 keV, a flat quasi-continuum 3000 to 3800 keV ; ResponseRange [0, 3800], Tolerance 1e-8, 100 replicas ; feeding within one sigma of the truth) :
+
+| | resolved levels | levels in the continuum | continuum windows | continuum RMS (feeding) | strong levels' bias (sigma) | chi2/ndf | states | iterations |
+|---|---|---|---|---|---|---|---|---|
+| none (Sums on the same windows) | 71 % | 75 % | 57 % (7) | 4.4e-4 | +0.1 to -1.2 | 1.104 | 95 | 6587 |
+| Levels, every level listed | 86 % | 100 % | 100 % (6) | 1.4e-4 | +0.0 to +0.8 | 1.021 | 25 | 721 |
+| Levels, 3 weak levels in the continuum not listed | 86 % | 0 % (1) | 43 % (7) | 7.0e-4 | +0.0 to +1.2 | 1.199 | 23 | 725 |
+| Levels, Factor 0.5 | 86 % | 100 % | 85 % (13) | 5.4e-4 | +0.2 to +0.8 | 1.027 | 31 | 2674 |
+| Levels, Factor 2 | 86 % | 100 % | 67 % (3) | 1.9e-4 | +0.4 to +0.8 | 1.014 | 22 | 644 |
+
+The continuum's errors cover it once its model holds, with 3 x less scatter and 9 x fewer iterations. A level missing from the list breaks the model : its window and the neighbours go wrong, and chi2/ndf rising (1.02 to 1.20 here) is the sign. Pseudo-levels of 1 FWHM are the balance ; half of it is near the states' own width.
 
 **A prior start (Prior).** `Prior: {File: previous.root, Hist: unfolded_levels_feeding, Floor: 1.0e-3}` starts the fit and every replica from the shape of a TH1 in place of the flat start, still scaled to the flat start's folded sum (the shape, not the counts). The TH1 is read as the feeding per level along x (keV, any units) : each level takes the bin of its energy, shared equally by its cascades (Files), and divided by norm x simulated (incident = weight x norm x simulated), so GenBayesUnfold's own `unfolded_levels_feeding` or `unfolded_feeding`, or an earlier measurement, can be given as it is. A weight that starts at 0 stays 0 : levels where the prior is 0, below 0 or off its axis start at Floor (1e-3 by default) times the prior's mean over the others, counted and named in the log ; Floor 0 refuses them. With StartSpread each replica starts from the prior times its factors (the factors are in the tree). `prior_start` holds the start used, and the result names the prior. On the hard test set (100 states, a quasi-continuum) :
 

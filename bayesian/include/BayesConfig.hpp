@@ -123,6 +123,21 @@ namespace Bayesian {
 			std::vector<std::pair<double, double>> fwhm;
 			double factor = 1.0;
 		} sums;
+		/// Levels : the known discrete levels (Discrete, a list or a text file, keV) are fitted as themselves and the
+		/// other states below Continuum.From dropped ; the states from From up are summed into pseudo-levels of the
+		/// windows Width, Edges or FWHM x Factor (as Sums), their levels in a fixed ratio : equal incident counts
+		/// (Density flat) or e^(E / Temperature) ; a level's cascades share its part equally
+		struct LevelsConfig {
+			bool given = false;
+			std::vector<double> discrete;
+			/// Discrete: {File} : read when the config is parsed
+			std::string discretefile;
+			bool continuum = false;
+			double from = 0.0;
+			SumsConfig windows;
+			/// 0 : flat
+			double temperature = 0.0;
+		} levels;
 		/// Prior : {File, Hist} a TH1 of the feeding per level (any units) the fit and the replicas start from, its
 		/// shape only ; levels where it is 0, negative or off its axis start at Floor times its mean (0 : refused)
 		struct PriorConfig {
@@ -154,6 +169,10 @@ namespace Bayesian {
 	/// throws when prefix.root or prefix.log is one of the inputs (the data, a response, a background, the config),
 	/// as the same file on disk (links and ./ included), before anything is written
 	void CheckOutputs(const Config& c);
+	/// the windows of s (Width, FWHM x Factor ; Edges as given) from first to past top
+	std::vector<double> WindowEdges(const Config::SumsConfig& s, double first, double top);
+	/// the energies of a text file : numbers separated by blanks, commas or new lines, # to the end of a line a comment
+	std::vector<double> ReadEnergies(const std::string& file);
 }
 
 #endif
