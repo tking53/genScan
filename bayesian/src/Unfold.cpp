@@ -288,21 +288,32 @@ namespace Bayesian {
 		}
 	}
 
+	std::vector<std::vector<double>> StartFactors(unsigned int seed, double spread, int replicas, size_t states) {
+		std::vector<std::vector<double>> f;
+		if (not (spread > 1.0)) {
+			return f;
+		}
+		// their own generator, so the Poisson copies are those without StartSpread ; replica by replica, state by state
+		std::mt19937_64 startrng(static_cast<unsigned long long>(seed) ^ 0x9E3779B97F4A7C15ULL);
+		std::normal_distribution<double> gauss(0.0, std::log(spread));
+		for (int k = 0; k < replicas; ++k) {
+			std::vector<double> s(states);
+			for (double& v : s) {
+				v = std::exp(gauss(startrng));
+			}
+			f.push_back(std::move(s));
+		}
+		return f;
+	}
+
 	void Replicas(RLBackend& backend, const ResponseSet& set, const RLOptions& o, int n, unsigned int seed, UnfoldResult& u, int batch, double spread) {
 		const size_t m = set.GetStates().size();
 		std::mt19937_64 rng(seed);
-		// the starts : their own generator, so the Poisson copies are those without StartSpread ; replica by replica
-		std::mt19937_64 startrng(static_cast<unsigned long long>(seed) ^ 0x9E3779B97F4A7C15ULL);
-		std::normal_distribution<double> gauss(0.0, std::log(std::max(spread, 1.0)));
+		// the starts : one factor per state (the free scales' are drawn and not used), replica by replica
+		u.replicastarts = StartFactors(seed, spread, n, m);
+		size_t nextstart = 0;
 		auto startof = [&]() {
-			std::vector<double> s;
-			if (spread > 1.0) {
-				s.resize(m);
-				for (double& v : s) {
-					v = std::exp(gauss(startrng));
-				}
-			}
-			return s;
+			return nextstart < u.replicastarts.size() ? u.replicastarts[nextstart++] : std::vector<double>();
 		};
 		if (spread > 1.0) {
 			spdlog::info("each replica starts from its own start : the flat one times a factor per state within {} of 1 (one sigma, Errors.StartSpread), the errors include the start", spread);
@@ -661,6 +672,11 @@ namespace Bayesian {
 			}
 			t.Branch("level_incident", &linc);
 			t.Branch("level_feeding", &lfeed);
+			std::vector<double> start;
+			const bool starts = u.replicastarts.size() == u.replicaweights.size();
+			if (starts) {
+				t.Branch("start", &start);
+			}
 			const bool sums = not u.sumedges.empty();
 			const size_t nw = sums ? u.sumedges.size() - 1 : 0;
 			if (sums) {
@@ -681,6 +697,9 @@ namespace Bayesian {
 				feeding = d.feeding;
 				linc = d.levelincident;
 				lfeed = d.levelfeeding;
+				if (starts) {
+					start.assign(u.replicastarts[k].begin(), u.replicastarts[k].begin() + static_cast<long>(m));
+				}
 				if (sums) {
 					const std::vector<double> v = WindowValues(u.sumof, nw, d);
 					sinc.assign(v.begin(), v.begin() + static_cast<long>(nw));
@@ -708,6 +727,9 @@ namespace Bayesian {
 			for (size_t j = 0; j < m; ++j) {
 				alias("weight_" + states[j].name, fmt::format("weight[{}]", j));
 				alias("feeding_" + states[j].name, fmt::format("feeding[{}]", j));
+				if (starts) {
+					alias("start_" + states[j].name, fmt::format("start[{}]", j));
+				}
 			}
 			for (size_t j = m; j < mall; ++j) {
 				alias("scale_" + states[j].name, fmt::format("scale[{}]", j - m));
@@ -722,7 +744,7 @@ namespace Bayesian {
 				alias("sum_incident_" + w, fmt::format("sum_incident[{}]", q));
 			}
 			t.Write();
-			spdlog::info("the tree replicas : {} entries of {} values each", t.GetEntries(), 4 * m + (mall - m) + 2 * u.levels.energies.size() + 3 * nw);
+			spdlog::info("the tree replicas : {} entries of {} values each", t.GetEntries(), (starts ? 5 : 4) * m + (mall - m) + 2 * u.levels.energies.size() + 3 * nw);
 		}
 		// chi2 against iteration
 		{

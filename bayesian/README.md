@@ -143,7 +143,7 @@ For the states and the fit :
 | weights | TTree, one entry per state : index, name, cascade (its levels as text), tag and level (the same), lo, hi, norm, sum and sum_&lt;spectrum&gt; (in the ranges, after Normalize), weight, error, fraction, fraction_error, simulated, incident, incident_error, feeding, feeding_error |
 | levels | TTree, one entry per feeding level : level, cascades (how many), incident, incident_error, feeding, feeding_error |
 | unfolded_sums, unfolded_sums_feeding | with Sums : the incident counts and the feeding summed over each window, the windows as bins |
-| replicas | with Errors.Replicas (unless Errors: {Tree: false}) : TTree, one entry per replica : replica, iterations, chi2, and vectors in the order of weights, levels and sums : weight, fraction, incident, feeding, scale (the free background scales), level_incident, level_feeding, sum_incident, sum_feeding, sum_fraction (with Sums). Aliases name the values : weight_<state>, feeding_<state>, scale_<scale>, level_feeding_<E>, level_incident_<E>, sum_feeding_<lo>_<hi>, sum_incident_<lo>_<hi> (other characters as _, a . as p, a - as m) |
+| replicas | with Errors.Replicas (unless Errors: {Tree: false}) : TTree, one entry per replica : replica, iterations, chi2, and vectors in the order of weights, levels and sums : weight, fraction, incident, feeding, scale (the free background scales), level_incident, level_feeding, sum_incident, sum_feeding, sum_fraction (with Sums), start (with StartSpread : each replica's start factor per state). Aliases name the values : weight_<state>, feeding_<state>, start_<state>, scale_<scale>, level_feeding_<E>, level_incident_<E>, sum_feeding_<lo>_<hi>, sum_incident_<lo>_<hi> (other characters as _, a . as p, a - as m) |
 | sums | with Sums : TTree, one entry per window with levels : lo, hi, levels (how many), incident, incident_error, feeding, feeding_error, fraction, fraction_error |
 | scales | TTree, one entry per free background scale : name (its Group), components, start, scale, error, prior_mean, prior_sigma, pull ((scale - mean) / sigma) |
 | scale_&lt;name&gt; | each free scale (TParameter&lt;double&gt;) |
@@ -203,7 +203,11 @@ replicas->Draw("level_feeding_3200")                       // the distribution o
 replicas->Draw("level_feeding_3200:level_feeding_3300")    // two levels against each other : the anticorrelation
 replicas->Draw("feeding[3]")                               // by index, the order of the tree weights
 replicas->Draw("sum_feeding_3000_3200", "chi2 < 1000")     // a window, a cut on the replicas' chi2
+replicas->Draw("feeding_<state>:start_<state>")            // with StartSpread : a trend means the data do not fix that state
+replicas->Draw("log(start_<state>)")                       // a gaussian of width ln StartSpread
 ```
+
+With `StartSpread` above 1 the branch `start` holds each replica's start factor per response state (as drawn, before the start is scaled to the flat start's folded sum ; the free scales keep their Start and have none), with the aliases `start_<state>`.
 
 A pull uses the central values from `levels` (or `weights`, `sums`) : `replicas->Draw("(level_feeding_3200 - F) / E")` with that level's feeding F and feeding_error E. Its size is about 8 bytes x replicas x (4 x states + 2 x levels + 3 x windows) before compression ; `Errors: {Tree: false}` leaves it out.
 

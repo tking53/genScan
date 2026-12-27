@@ -53,6 +53,8 @@ namespace Bayesian {
 		std::vector<int> replicaiterations;
 		/// the chi2 each replica stopped at
 		std::vector<double> replicachi2;
+		/// with StartSpread : each replica's start factor per state (all states ; the free scales' unused), empty without
+		std::vector<std::vector<double>> replicastarts;
 		int replicas = 0;
 		/// Errors.StartSpread the replicas started with (1 : flat)
 		double startspread = 1.0;
@@ -79,6 +81,9 @@ namespace Bayesian {
 	/// data were (on the same backend), and their spread
 	/// on a GPU backend batch (2 or more) replicas at once share each read of the matrix, the same copies
 	void Replicas(RLBackend& backend, const ResponseSet& set, const RLOptions& o, int n, unsigned int seed, UnfoldResult& u, int batch = 1, double spread = 1.0);
+	/// the start factors of Errors.StartSpread : per replica (in order) one per state, exp of a gaussian of width
+	/// ln spread, from their own generator of the seed ; empty for spread 1
+	std::vector<std::vector<double>> StartFactors(unsigned int seed, double spread, int replicas, size_t states);
 	/// writes the output ROOT file (see the README for what is in it)
 	void WriteOutput(const Config& c, const ResponseSet& set, const UnfoldResult& u, const std::string& path);
 	/// loads, unfolds and writes prefix.root (the config's Output) ; throws with a message on any problem

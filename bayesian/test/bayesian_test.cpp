@@ -64,6 +64,40 @@ namespace {
 		return var;
 	}
 
+	/// the start branch of an output's tree replicas : each entry's factors of the response states, and the alias of the
+	/// first state, empty when there is no branch
+	struct Starts {
+		std::vector<std::vector<double>> factors;
+		std::vector<double> alias, first;
+	};
+
+	Starts ReadStarts(const std::string& path) {
+		Starts s;
+		TFile in(path.c_str(), "READ");
+		auto* t = in.Get<TTree>("replicas");
+		if (t == nullptr or t->GetBranch("start") == nullptr) {
+			return s;
+		}
+		std::vector<double>* p = nullptr;
+		t->SetBranchAddress("start", &p);
+		for (long long k = 0; k < t->GetEntries(); ++k) {
+			t->GetEntry(k);
+			s.factors.push_back(*p);
+		}
+		t->ResetBranchAddresses();
+		for (auto* o : *t->GetListOfAliases()) {
+			const std::string n = o->GetName();
+			if (n.rfind("start_", 0) == 0) {
+				const long long c = t->Draw(n.c_str(), "", "goff");
+				s.alias.assign(t->GetV1(), t->GetV1() + c);
+				const long long c0 = t->Draw("start[0]", "", "goff");
+				s.first.assign(t->GetV1(), t->GetV1() + c0);
+				break;
+			}
+		}
+		return s;
+	}
+
 	/// the tree replicas of an output against its run : one entry per replica, the spread of every branch the
 	/// reported errors bit for bit (the weights and free scales, fractions, incident counts, feedings, levels, Sums)
 	void CheckTree(const std::string& path, const Bayesian::UnfoldResult& u, const std::string& what) {
@@ -1614,6 +1648,26 @@ namespace {
 		const auto s1 = run("ss_a", "Errors: {Replicas: 8, Seed: 3, StartSpread: 2}\n");
 		const auto s2 = run("ss_b", "Errors: {Replicas: 8, Seed: 3, StartSpread: 2}\n");
 		CheckTree(dir + "/ss_a.root", s1, "StartSpread 2 on the CPU");
+		{
+			// the factors used, stored : StartFactors of the seed, the response states' ; none with StartSpread 1
+			const auto expect = Bayesian::StartFactors(3, 2.0, 8, s1.fit.weights.size());
+			const auto got = ReadStarts(dir + "/ss_a.root");
+			bool same = got.factors.size() == 8 and s1.replicastarts == expect;
+			double mean = 0.0, sq = 0.0, n = 0.0;
+			for (size_t k = 0; same and k < 8; ++k) {
+				same = got.factors[k].size() == s1.values.feeding.size() and std::equal(got.factors[k].begin(), got.factors[k].end(), expect[k].begin());
+				for (double v : got.factors[k]) {
+					mean += std::log(v);
+					sq += std::log(v) * std::log(v);
+					n += 1.0;
+				}
+			}
+			const double sd = n > 1.0 ? std::sqrt((sq - mean * mean / n) / (n - 1.0)) : 0.0;
+			mean = n > 0.0 ? mean / n : 0.0;
+			std::cout << "the start factors of StartSpread 2 : ln of them, mean " << mean << ", sigma " << sd << " (ln 2 " << std::log(2.0) << ") over " << n << std::endl;
+			Check(same and std::fabs(mean) < 0.15 and std::fabs(sd - std::log(2.0)) < 0.12 and not got.alias.empty() and got.alias == got.first, "the tree's start : the factors StartFactors gives for the seed, one per response state, ln of them a gaussian of width ln 2, the alias start_<state> as start[0]");
+			Check(ReadStarts(dir + "/ss_off.root").factors.empty() and ReadStarts(dir + "/ss_one.root").factors.empty(), "the tree's start : none without StartSpread or with 1");
+		}
 		CheckTree(dir + "/ss_off.root", off, "Seed 3 on the CPU");
 		Check(s1.errors == s2.errors and s1.errors != off.errors and s1.fit.weights == off.fit.weights, "Errors.StartSpread 2 : the same errors run twice, other than flat starts, the fit itself unchanged");
 		// two states of the same response (the 7th, fed, copied into the 8th) : the data fix only their sum
@@ -1648,6 +1702,15 @@ namespace {
 		const auto g8 = run("ss_g8", "Errors: {Replicas: 8, Seed: 3, StartSpread: 2, Batch: 8}\nCompute: {Device: gpu}\n");
 		CheckTree(dir + "/ss_g1.root", g1, "StartSpread 2 on the GPU one by one");
 		CheckTree(dir + "/ss_g8.root", g8, "StartSpread 2 batched on the GPU (Batch 8)");
+		{
+			const auto expect = Bayesian::StartFactors(3, 2.0, 8, g8.fit.weights.size());
+			const auto a = ReadStarts(dir + "/ss_g1.root"), b = ReadStarts(dir + "/ss_g8.root");
+			bool same = a.factors.size() == 8 and b.factors.size() == 8 and a.factors == b.factors;
+			for (size_t k = 0; same and k < 8; ++k) {
+				same = std::equal(b.factors[k].begin(), b.factors[k].end(), expect[k].begin());
+			}
+			Check(same, "the tree's start on the GPU : the same factors one by one and batched, those of StartFactors");
+		}
 		double worst = 0.0, top = 0.0;
 		for (size_t k = 0; k < g1.replicaweights.size(); ++k) {
 			for (size_t j = 0; j < g1.replicaweights[k].size(); ++j) {
