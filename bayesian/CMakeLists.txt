@@ -1,0 +1,53 @@
+# GenBayesUnfold : Richardson-Lucy (Bayesian) unfolding of a spectrum with a set of response functions, from a yaml config
+file(GLOB src_files ${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp)
+file(GLOB header_files ${CMAKE_CURRENT_SOURCE_DIR}/include/*.hpp)
+
+list(APPEND ALL_DOC_HEADERS ${header_files})
+list(APPEND ALL_DOC_SRC ${src_files})
+set(ALL_DOC_HEADERS ${ALL_DOC_HEADERS} PARENT_SCOPE)
+set(ALL_DOC_SRC ${ALL_DOC_SRC} PARENT_SCOPE)
+
+# everything but main, so the tests call it directly
+set(core_files ${src_files})
+list(REMOVE_ITEM core_files ${CMAKE_CURRENT_SOURCE_DIR}/src/bayesianmain.cpp)
+
+add_library(GenBayesCore STATIC ${core_files})
+target_include_directories(GenBayesCore PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_link_libraries(GenBayesCore PUBLIC ${ROOT_LIBRARIES} yaml-cpp::yaml-cpp)
+
+add_executable(GenBayesUnfold src/bayesianmain.cpp)
+target_link_libraries(GenBayesUnfold PRIVATE GenBayesCore)
+list(APPEND EXE_LIST GenBayesUnfold)
+
+add_executable(GenBayesTest test/bayesian_test.cpp)
+target_link_libraries(GenBayesTest PRIVATE GenBayesCore)
+add_test(NAME GenBayesUnfold COMMAND GenBayesTest WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+
+set(ALL_TARGETS GenBayesCore GenBayesUnfold GenBayesTest)
+if( EXTERNAL_DEPS )
+	foreach(CURR ${ALL_TARGETS})
+		add_dependencies(${CURR} ${EXTERNAL_DEPS})
+	endforeach()
+endif()
+if( USE_SYSTEM_FMT )
+	foreach( CURR IN LISTS ALL_TARGETS )
+		target_link_libraries(${CURR} PRIVATE fmt::fmt)
+	endforeach()
+endif()
+if( USE_SYSTEM_SPDLOG )
+	foreach( CURR IN LISTS ALL_TARGETS )
+		target_link_libraries(${CURR} PRIVATE spdlog::spdlog_header_only)
+	endforeach()
+endif()
+if( USE_SYSTEM_BOOST )
+	target_link_libraries(GenBayesUnfold PRIVATE Boost::program_options)
+else()
+	target_link_libraries(GenBayesUnfold PRIVATE ${BOOST_EXTERNAL_INSTALL_LOCATION}/${CMAKE_INSTALL_LIBDIR}/libboost_program_options.a)
+endif()
+if(CMAKE_BUILD_TYPE STREQUAL "Debug" OR CMAKE_BUILD_TYPE STREQUAL "RelWithDebInfo")
+	foreach( CURR IN LISTS ALL_TARGETS )
+		target_compile_definitions(${CURR} PRIVATE DEBUG_MODE)
+	endforeach()
+endif()
+
+install(TARGETS ${EXE_LIST} DESTINATION bin)
