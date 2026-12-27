@@ -43,6 +43,64 @@ namespace {
 		return std::fabs(a - b) <= tol;
 	}
 
+	/// the spread over the replicas, as GenBayesUnfold computes the errors
+	std::vector<double> SpreadOf(const std::vector<std::vector<double>>& values) {
+		const size_t m = values.empty() ? 0 : values.front().size();
+		const double n = static_cast<double>(values.size());
+		std::vector<double> mean(m, 0.0), var(m, 0.0);
+		for (const auto& v : values) {
+			for (size_t j = 0; j < m; ++j) {
+				mean[j] += v[j] / n;
+			}
+		}
+		for (const auto& v : values) {
+			for (size_t j = 0; j < m; ++j) {
+				var[j] += (v[j] - mean[j]) * (v[j] - mean[j]) / (n - 1.0);
+			}
+		}
+		for (double& x : var) {
+			x = std::sqrt(x);
+		}
+		return var;
+	}
+
+	/// the tree replicas of an output against its run : one entry per replica, the spread of every branch the
+	/// reported errors bit for bit (the weights and free scales, fractions, incident counts, feedings, levels, Sums)
+	void CheckTree(const std::string& path, const Bayesian::UnfoldResult& u, const std::string& what) {
+		TFile in(path.c_str(), "READ");
+		auto* t = in.Get<TTree>("replicas");
+		if (t == nullptr) {
+			Check(false, "the tree replicas of " + what + " : missing");
+			return;
+		}
+		const std::vector<std::string> names{"weight", "scale", "fraction", "incident", "feeding", "level_incident", "level_feeding", "sum_feeding"};
+		std::map<std::string, std::vector<double>*> at;
+		std::map<std::string, std::vector<std::vector<double>>> values;
+		for (const auto& n : names) {
+			if (t->GetBranch(n.c_str()) != nullptr) {
+				at[n] = nullptr;
+				t->SetBranchAddress(n.c_str(), &at[n]);
+			}
+		}
+		for (long long k = 0; k < t->GetEntries(); ++k) {
+			t->GetEntry(k);
+			for (auto& [n, p] : at) {
+				values[n].push_back(*p);
+			}
+		}
+		t->ResetBranchAddresses();
+		const size_t m = u.values.feeding.size();
+		const std::vector<double> weights(u.errors.begin(), u.errors.begin() + static_cast<long>(m)), scales(u.errors.begin() + static_cast<long>(m), u.errors.end());
+		std::vector<double> sums;
+		for (const auto& s : u.sums) {
+			sums.push_back(s.feedingerror);
+		}
+		bool ok = t->GetEntries() == u.replicas and SpreadOf(values["weight"]) == weights and SpreadOf(values["fraction"]) == u.errorsof.fraction and SpreadOf(values["incident"]) == u.errorsof.incident and SpreadOf(values["feeding"]) == u.errorsof.feeding and SpreadOf(values["level_incident"]) == u.errorsof.levelincident and SpreadOf(values["level_feeding"]) == u.errorsof.levelfeeding;
+		ok = ok and (scales.empty() ? at.count("scale") == 0 : SpreadOf(values["scale"]) == scales);
+		ok = ok and (u.sums.empty() ? at.count("sum_feeding") == 0 : SpreadOf(values["sum_feeding"]) == sums);
+		Check(ok, "the tree replicas of " + what + " : " + std::to_string(t->GetEntries()) + " entries, the spread of every branch the errors bit for bit");
+	}
+
 	// x : 400 bins of 10 keV ; y : 20 states of 200 keV (centres 100 to 3900)
 	constexpr int NX = 400, NY = 20;
 	constexpr double XMAX = 4000.0;
@@ -790,6 +848,7 @@ namespace {
 		// the joint fit with Simulated, and replicas
 		const std::string a = base + "/joint.root";
 		const auto u = Bayesian::RunUnfold(Bayesian::ParseConfig(CascadeConfig(f, a, fit + Simulated + "Errors: {Replicas: 20, Seed: 5}\n"), "joint"));
+		CheckTree(a, u, "three spectra of cascades (Files, levels of several cascades)");
 		double tsum = 0.0;
 		for (const auto& k : cs) {
 			tsum += k.truth;
@@ -1033,6 +1092,7 @@ namespace {
 		const auto t = Detected();
 		// both free
 		const auto u = Bayesian::RunUnfold(Bayesian::ParseConfig(BgConfig(f, b, f.dir + "/bg_free.root", room + dau, "Errors: {Replicas: 20, Seed: 3}\n"), "bgfree"));
+		CheckTree(f.dir + "/bg_free.root", u, "free background scales");
 		Check(u.fit.weights.size() == NY + 2, "two free scales : two more weights after the response functions");
 		if (u.fit.weights.size() != NY + 2) {
 			return;
@@ -1135,6 +1195,8 @@ namespace {
 			std::string offs = low;
 			offs.replace(offs.find("Scale: free}"), 12, "Scale: free, Resample: false}");
 			const auto off = Bayesian::RunUnfold(Bayesian::ParseConfig(cfg(offs, f.dir + "/bg_nors.root"), "nors"));
+			CheckTree(f.dir + "/bg_rs.root", on, "free scales, the backgrounds resampled");
+			CheckTree(f.dir + "/bg_nors.root", off, "free scales, Resample: false");
 			std::cout << "a room of few counts : its scale's error " << on.errors[NY] << " resampled, " << off.errors[NY] << " not" << std::endl;
 			Check(on.errors[NY] > 1.2 * off.errors[NY], "Resample : the error of a scale of few counts grows when its histogram is resampled");
 		}
@@ -1235,6 +1297,8 @@ namespace {
 			const std::string it = "Iterations: {Max: 400, Tolerance: 0}\nCompute: {Device: gpu}\n" + Simulated;
 			const auto a = Bayesian::RunUnfold(Bayesian::ParseConfig(CascadeConfig(cf, base + "/batch/ca.root", it + "Errors: {Replicas: 20, Seed: 6, Batch: 32}\n"), "ca"));
 			const auto b = Bayesian::RunUnfold(Bayesian::ParseConfig(CascadeConfig(cf, base + "/batch/cb.root", it + "Errors: {Replicas: 20, Seed: 6, Batch: 1}\n"), "cb"));
+			CheckTree(base + "/batch/ca.root", a, "cascades batched on the GPU (Batch 32)");
+			CheckTree(base + "/batch/cb.root", b, "cascades one by one on the GPU");
 			double lv = 0.0;
 			for (size_t k = 0; k < a.errorsof.levelfeeding.size(); ++k) {
 				lv = std::max(lv, std::fabs(a.errorsof.levelfeeding[k] - b.errorsof.levelfeeding[k]) / b.errorsof.levelfeeding[k]);
@@ -1255,6 +1319,8 @@ namespace {
 			};
 			const auto a = Bayesian::RunUnfold(Bayesian::ParseConfig(cfg(f.dir + "/bsa.root", 16), "bsa"));
 			const auto b = Bayesian::RunUnfold(Bayesian::ParseConfig(cfg(f.dir + "/bsb.root", 1), "bsb"));
+			CheckTree(f.dir + "/bsa.root", a, "free scales with a prior, resampled, batched on the GPU (Batch 16)");
+			CheckTree(f.dir + "/bsb.root", b, "free scales with a prior, resampled, one by one on the GPU");
 			const double worst = WorstReplica(a, b, 1e-3);
 			const double es = std::fabs(a.errors[NY] - b.errors[NY]) / b.errors[NY], ed = std::fabs(a.errors[NY + 1] - b.errors[NY + 1]) / b.errors[NY + 1];
 			std::cout << "free scales with a prior, resampled, Batch 16 (24 replicas) : each replica within " << worst << ", the scales' errors within " << es << " and " << ed << " (" << a.errors[NY] << ", " << a.errors[NY + 1] << ")" << std::endl;
@@ -1547,6 +1613,8 @@ namespace {
 		Check(off.errors == one.errors, "Errors.StartSpread 1 : the same errors bit for bit as without it");
 		const auto s1 = run("ss_a", "Errors: {Replicas: 8, Seed: 3, StartSpread: 2}\n");
 		const auto s2 = run("ss_b", "Errors: {Replicas: 8, Seed: 3, StartSpread: 2}\n");
+		CheckTree(dir + "/ss_a.root", s1, "StartSpread 2 on the CPU");
+		CheckTree(dir + "/ss_off.root", off, "Seed 3 on the CPU");
 		Check(s1.errors == s2.errors and s1.errors != off.errors and s1.fit.weights == off.fit.weights, "Errors.StartSpread 2 : the same errors run twice, other than flat starts, the fit itself unchanged");
 		// two states of the same response (the 7th, fed, copied into the 8th) : the data fix only their sum
 		const std::string twin = dir + "/twin.root";
@@ -1578,6 +1646,8 @@ namespace {
 		}
 		const auto g1 = run("ss_g1", "Errors: {Replicas: 8, Seed: 3, StartSpread: 2, Batch: 1}\nCompute: {Device: gpu}\n");
 		const auto g8 = run("ss_g8", "Errors: {Replicas: 8, Seed: 3, StartSpread: 2, Batch: 8}\nCompute: {Device: gpu}\n");
+		CheckTree(dir + "/ss_g1.root", g1, "StartSpread 2 on the GPU one by one");
+		CheckTree(dir + "/ss_g8.root", g8, "StartSpread 2 batched on the GPU (Batch 8)");
 		double worst = 0.0, top = 0.0;
 		for (size_t k = 0; k < g1.replicaweights.size(); ++k) {
 			for (size_t j = 0; j < g1.replicaweights[k].size(); ++j) {
@@ -1652,6 +1722,7 @@ namespace {
 		const auto split = run("sums_split", "Errors: {Replicas: 16, Seed: 5, StartSpread: 2}\nSums: {Width: 400}\n", twin);
 		const auto both = run("sums_both", "Errors: {Replicas: 16, Seed: 5, StartSpread: 2}\nSums: {Edges: [0, 1400, 1800, 4000]}\n", twin);
 		const auto flat = run("sums_flat", "Errors: {Replicas: 16, Seed: 5}\n", twin);
+		CheckTree(dir + "/sums_split.root", split, "Sums and StartSpread 2");
 		bool warned = false;
 		for (const auto& s : split.sumwarnings) {
 			warned = warned or (s.find("1500") != std::string::npos and s.find("1700") != std::string::npos);
