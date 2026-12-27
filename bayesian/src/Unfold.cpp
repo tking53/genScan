@@ -141,6 +141,145 @@ namespace Bayesian {
 		return d;
 	}
 
+	std::vector<double> SumEdges(const Config::SumsConfig& s, double low, double top) {
+		if (not s.edges.empty()) {
+			return s.edges;
+		}
+		std::vector<double> e{std::min(0.0, std::floor(low))};
+		auto fwhm = [&s](double x) {
+			const auto& t = s.fwhm;
+			if (x <= t.front().first) {
+				return t.front().second;
+			}
+			if (x >= t.back().first) {
+				return t.back().second;
+			}
+			size_t k = 1;
+			while (t[k].first < x) {
+				++k;
+			}
+			const double f = (x - t[k - 1].first) / (t[k].first - t[k - 1].first);
+			return t[k - 1].second + f * (t[k].second - t[k - 1].second);
+		};
+		while (e.back() <= top) {
+			double w = s.width;
+			if (w <= 0.0) {
+				const double first = s.factor * fwhm(e.back());
+				w = s.factor * fwhm(e.back() + 0.5 * first);
+			}
+			e.push_back(e.back() + w);
+		}
+		return e;
+	}
+
+	namespace {
+		/// the Sums windows : each window's levels summed, its errors from the replicas' own sums ; the neighbouring
+		/// levels in different windows that the replicas anticorrelate below -0.5
+		void SumWindows(const Config& c, const ResponseSet& set, UnfoldResult& u) {
+			const auto& states = set.GetStates();
+			const size_t m = set.Responses();
+			const auto& le = u.levels.energies;
+			u.sumedges = SumEdges(c.sums, le.front(), le.back());
+			const auto& e = u.sumedges;
+			const size_t nw = e.size() - 1;
+			// the window of a level energy, nw outside
+			auto window = [&e, nw](double x) {
+				if (x < e.front() or x >= e.back()) {
+					return nw;
+				}
+				return static_cast<size_t>(std::upper_bound(e.begin(), e.end(), x) - e.begin()) - 1;
+			};
+			std::vector<size_t> of(m);
+			int outside = 0;
+			for (size_t j = 0; j < m; ++j) {
+				of[j] = window(states[j].tag);
+				outside += of[j] == nw ? 1 : 0;
+			}
+			if (outside > 0) {
+				spdlog::warn("Sums : {} response functions have levels outside the windows ({} to {} keV), they are in no sum", outside, e.front(), e.back());
+			}
+			auto sums = [&](const Derived& d) {
+				std::vector<double> v(3 * nw, 0.0);
+				for (size_t j = 0; j < m; ++j) {
+					if (of[j] < nw) {
+						v[of[j]] += d.incident[j];
+						v[nw + of[j]] += d.feeding[j];
+						v[2 * nw + of[j]] += d.fraction[j];
+					}
+				}
+				return v;
+			};
+			const std::vector<double> val = sums(u.values);
+			std::vector<std::vector<double>> reps, lfeed;
+			for (const auto& w : u.replicaweights) {
+				const Derived d = Derive(set, u.levels, w);
+				reps.push_back(sums(d));
+				lfeed.push_back(d.levelfeeding);
+			}
+			const std::vector<double> err = reps.size() >= 2 ? Spread(reps) : std::vector<double>();
+			std::vector<int> levels(nw, 0);
+			for (double x : le) {
+				const size_t q = window(x);
+				if (q < nw) {
+					++levels[q];
+				}
+			}
+			u.sums.clear();
+			for (size_t q = 0; q < nw; ++q) {
+				if (levels[q] == 0) {
+					continue;
+				}
+				WindowSum s;
+				s.lo = e[q];
+				s.hi = e[q + 1];
+				s.levels = levels[q];
+				s.incident = val[q];
+				s.feeding = val[nw + q];
+				s.fraction = val[2 * nw + q];
+				if (not err.empty()) {
+					s.incidenterror = err[q];
+					s.feedingerror = err[nw + q];
+					s.fractionerror = err[2 * nw + q];
+				}
+				u.sums.push_back(s);
+			}
+			// neighbouring levels in different windows : their correlation over the replicas
+			u.sumwarnings.clear();
+			if (lfeed.size() >= 2) {
+				const double n = static_cast<double>(lfeed.size());
+				for (size_t k = 0; k + 1 < le.size(); ++k) {
+					if (window(le[k]) == window(le[k + 1]) or window(le[k]) == nw or window(le[k + 1]) == nw) {
+						continue;
+					}
+					double ma = 0.0, mb = 0.0;
+					for (const auto& r : lfeed) {
+						ma += r[k] / n;
+						mb += r[k + 1] / n;
+					}
+					double sab = 0.0, saa = 0.0, sbb = 0.0;
+					for (const auto& r : lfeed) {
+						sab += (r[k] - ma) * (r[k + 1] - mb);
+						saa += (r[k] - ma) * (r[k] - ma);
+						sbb += (r[k + 1] - mb) * (r[k + 1] - mb);
+					}
+					if (saa > 0.0 and sbb > 0.0) {
+						const double corr = sab / std::sqrt(saa * sbb);
+						if (corr < -0.5) {
+							u.sumwarnings.push_back(fmt::format("Sums : the levels {} and {} keV are in different windows but anticorrelated by {:.2f} over the replicas, the data barely tell them apart ; a wider window or an edge moved off {} keV keeps them together", le[k], le[k + 1], corr, e[window(le[k + 1])]));
+						}
+					}
+				}
+			}
+			spdlog::info("Sums : {} windows with levels{}", u.sums.size(), err.empty() ? " (no replicas : no errors)" : "");
+			for (const auto& s : u.sums) {
+				spdlog::info("  {:8.1f} to {:8.1f} keV, {:3d} levels : feeding {:.6g}{}, incident {:.6g}{}", s.lo, s.hi, s.levels, s.feeding, err.empty() ? std::string() : fmt::format(" +- {:.3g}", s.feedingerror), s.incident, err.empty() ? std::string() : fmt::format(" +- {:.3g}", s.incidenterror));
+			}
+			for (const auto& w : u.sumwarnings) {
+				spdlog::warn("{}", w);
+			}
+		}
+	}
+
 	void Replicas(RLBackend& backend, const ResponseSet& set, const RLOptions& o, int n, unsigned int seed, UnfoldResult& u, int batch, double spread) {
 		const size_t m = set.GetStates().size();
 		std::mt19937_64 rng(seed);
@@ -461,6 +600,38 @@ namespace Bayesian {
 			}
 			t.Write();
 		}
+		// the Sums windows
+		if (not u.sumedges.empty()) {
+			const auto& e = u.sumedges;
+			const int nb = static_cast<int>(e.size()) - 1;
+			TH1D si("unfolded_sums", "the incident counts summed over each Sums window;level (keV)", nb, e.data());
+			TH1D sf("unfolded_sums_feeding", "the feeding summed over each Sums window;level (keV)", nb, e.data());
+			si.SetDirectory(nullptr);
+			sf.SetDirectory(nullptr);
+			TTree t("sums", "the feeding summed over each Sums window (the windows with levels)");
+			WindowSum s;
+			t.Branch("lo", &s.lo, "lo/D");
+			t.Branch("hi", &s.hi, "hi/D");
+			t.Branch("levels", &s.levels, "levels/I");
+			t.Branch("incident", &s.incident, "incident/D");
+			t.Branch("incident_error", &s.incidenterror, "incident_error/D");
+			t.Branch("feeding", &s.feeding, "feeding/D");
+			t.Branch("feeding_error", &s.feedingerror, "feeding_error/D");
+			t.Branch("fraction", &s.fraction, "fraction/D");
+			t.Branch("fraction_error", &s.fractionerror, "fraction_error/D");
+			for (const auto& w : u.sums) {
+				s = w;
+				const int b = si.FindBin(0.5 * (w.lo + w.hi));
+				si.SetBinContent(b, w.incident);
+				si.SetBinError(b, w.incidenterror);
+				sf.SetBinContent(b, w.feeding);
+				sf.SetBinError(b, w.feedingerror);
+				t.Fill();
+			}
+			si.Write();
+			sf.Write();
+			t.Write();
+		}
 		// chi2 against iteration
 		{
 			TGraph g(static_cast<int>(r.chi2.size()));
@@ -681,6 +852,9 @@ namespace Bayesian {
 		}
 		if (c.replicas > 0) {
 			Replicas(*backend, set, o, c.replicas, c.seed, u, c.batch, c.startspread);
+		}
+		if (c.sums.given) {
+			SumWindows(c, set, u);
 		}
 		// the free background scales : the log, the priors' share, the correlations with the response functions
 		{

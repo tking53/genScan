@@ -142,6 +142,8 @@ For the states and the fit :
 | unfolded_levels_feeding | the β-feeding per level (sum 1), in 1 keV bins |
 | weights | TTree, one entry per state : index, name, cascade (its levels as text), tag and level (the same), lo, hi, norm, sum and sum_&lt;spectrum&gt; (in the ranges, after Normalize), weight, error, fraction, fraction_error, simulated, incident, incident_error, feeding, feeding_error |
 | levels | TTree, one entry per feeding level : level, cascades (how many), incident, incident_error, feeding, feeding_error |
+| unfolded_sums, unfolded_sums_feeding | with Sums : the incident counts and the feeding summed over each window, the windows as bins |
+| sums | with Sums : TTree, one entry per window with levels : lo, hi, levels (how many), incident, incident_error, feeding, feeding_error, fraction, fraction_error |
 | scales | TTree, one entry per free background scale : name (its Group), components, start, scale, error, prior_mean, prior_sigma, pull ((scale - mean) / sigma) |
 | scale_&lt;name&gt; | each free scale (TParameter&lt;double&gt;) |
 | scale_history | the free scales against iteration (THStack of S_&lt;name&gt;) |
@@ -192,6 +194,16 @@ Each iteration reads the response functions twice (the fold and the back-project
 | Batch 64, dense, full TH2 | 1.82 ms | 1.60 ms |
 
 **What the replica errors include.** Each replica is a Poisson copy of the data (and of the background histograms with Resample) fitted with the same start and the same stop : the errors are the data's noise. Where neighbouring states have responses the detector cannot tell apart (level bins narrower than the resolution, a quasi-continuum) the data fix only their sum, and how it is split among them stays near the start, so the single states' errors can be far too small (on a synthetic set of 40 keV states, a weak continuum state 53 sigma from its truth). `Errors: {StartSpread: 2}` starts each replica from the flat start times a random factor per state (within a factor 2 at one sigma), so the errors include the start : they grow where states overlap and barely change where they do not. It does not change the fit itself, the Poisson copies or the errors of separated states, and it is off (1) by default. It cannot include the bias of the stop that all replicas share : on that synthetic set it brought the continuum's states from 35 % to 45 % within one sigma (StartSpread 3). Where states overlap, quote their feedings summed over about the resolution as well (the covariance gives the errors of such sums).
+
+**Feedings summed over the resolution (Sums).** Where levels lie closer than the resolution, their sum is what the data fix. `Sums` gives windows in level energy (the tag : the feeding level, the y bin centre, the Tag), each from lo up to hi (not included), in one of three ways :
+
+```yaml
+Sums: {Width: 200}                                     # windows of 200 keV from 0
+Sums: {Edges: [0, 500, 1200, 2000, 3000]}              # as given
+Sums: {FWHM: [[0, 25], [1000, 50], [4000, 120]], Factor: 1}  # Factor x the FWHM at each window's middle, from 0
+```
+
+The FWHM table is (energy, FWHM) in keV, linear between its points and constant beyond. Per window the incident counts, the feedings and the fractions of its levels are summed (`sums`, `unfolded_sums`, `unfolded_sums_feeding`, and a table in the log) ; the errors are the spread of the replicas' own sums, so the anticorrelations of neighbouring levels are in them (no errors without replicas). Levels outside the windows are in no sum (a warning). Two neighbouring levels in different windows that the replicas anticorrelate below -0.5 are warned about : the data barely tell them apart, a wider window or an edge moved keeps them together. On a synthetic set of 40 keV states (FWHM 24 to 118 keV) the windows of 1 FWHM held the truth within one sigma for 93 % of the resolved windows and 38 % of a weak quasi-continuum's (50 % with StartSpread 3, or with 2 FWHM) : summing helps, it does not make an unresolved continuum's errors whole.
 
 **Counts a float cannot hold.** The GPU holds the data, the fixed background and the background histograms in float, which holds whole counts exactly only up to 2^24 = 16 777 216 per bin : above that it rounds (to even counts up to 33 554 432, to multiples of 8 near 10^8). There is no double on the GPU (the M1's OpenCL has none, and GenBayesUnfold must run there), so when a bin is above 2^24 on the GPU the log warns, per spectrum or background : how many bins, the largest count, up to five of them by their x (and y), and the largest rounding in counts and as a fraction of that bin's statistical error (the root of its counts : 1 count against about 5000 for 2.5 x 10^7). The replicas' Poisson copies of those bins round the same way. A data or background histogram stored as TH1F / TH2F was rounded in its file already : that is warned on any device, the CPU too. The warnings are also written to the output as the TNamed `float_bins` (absent when there are none). `Compute: {Device: cpu}` keeps such counts exact (double).
 

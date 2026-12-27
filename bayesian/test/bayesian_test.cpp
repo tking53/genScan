@@ -1589,6 +1589,88 @@ namespace {
 		Check(g1.replicaweights.size() == 8 and g8.replicaweights.size() == 8 and worst <= 1e-5 * top, "Errors.StartSpread 2 on the GPU : Batch 8 gives the replicas of one by one (the same starts)");
 	}
 
+	/// Sums : the windows' values and errors, the edges of Width, Edges and FWHM, the correlation check, bad configs
+	void TestSums(const Files& f) {
+		const std::string dir = f.dir;
+		const std::string it = "Iterations: {Max: 300, Tolerance: 0}\n";
+		auto run = [&](const std::string& name, const std::string& extra, const std::string& resp = "") {
+			std::string text = Matrix(f, dir + "/" + name + ".root", it + extra);
+			if (not resp.empty()) {
+				text.replace(text.find(f.resp), f.resp.size(), resp);
+			}
+			return Bayesian::RunUnfold(Bayesian::ParseConfig(text, name));
+		};
+		// Width 400 : the states of 200 keV in pairs
+		const auto w = run("sums_w", "Errors: {Replicas: 8, Seed: 3}\nSums: {Width: 400}\n");
+		bool pairs = w.sums.size() == 10;
+		double total = 0.0, worst = 0.0;
+		for (size_t q = 0; pairs and q < w.sums.size(); ++q) {
+			const auto& s = w.sums[q];
+			pairs = s.levels == 2 and s.lo == 400.0 * q and s.hi == 400.0 * (q + 1);
+			worst = std::max(worst, std::fabs(s.feeding - (w.values.feeding[2 * q] + w.values.feeding[2 * q + 1])));
+			total += s.feeding;
+			// the error : the spread of the replicas' own sums
+			std::vector<std::vector<double>> r;
+			for (const auto& rw : w.replicaweights) {
+				const auto d = Bayesian::Derive(Bayesian::LoadResponses(Bayesian::ParseConfig(Matrix(f, dir + "/sums_w.root", it), "x")), w.levels, rw);
+				r.push_back({d.feeding[2 * q] + d.feeding[2 * q + 1]});
+				if (q > 0) {
+					break;
+				}
+			}
+			if (q == 0) {
+				double mean = 0.0, var = 0.0;
+				std::vector<double> v;
+				for (const auto& rw : w.replicaweights) {
+					(void)rw;
+				}
+				for (size_t k = 0; k < r.size(); ++k) {
+					mean += r[k][0] / r.size();
+				}
+				for (size_t k = 0; k < r.size(); ++k) {
+					var += (r[k][0] - mean) * (r[k][0] - mean) / (r.size() - 1.0);
+				}
+				pairs = pairs and r.size() == 8 and Near(s.feedingerror, std::sqrt(var), 1e-12 * (1.0 + std::sqrt(var)));
+			}
+		}
+		Check(pairs and worst < 1e-15 and Near(total, 1.0, 1e-12), "Sums Width 400 : 10 windows of two levels, each the sum of its two, the error the replicas' spread of the sum, the feedings sum to 1");
+		{
+			TFile in((dir + "/sums_w.root").c_str(), "READ");
+			Check(in.Get<TTree>("sums") != nullptr and in.Get<TTree>("sums")->GetEntries() == 10 and in.Get<TH1D>("unfolded_sums_feeding") != nullptr and in.Get<TH1D>("unfolded_sums") != nullptr, "Sums : the tree sums and the hists unfolded_sums(_feeding) are written");
+		}
+		// the edges : as given, and from an FWHM table (by hand : 0, 110, 244.2)
+		Bayesian::Config::SumsConfig sc;
+		sc.edges = {0.0, 1000.0, 5000.0};
+		Check(Bayesian::SumEdges(sc, 100.0, 3900.0) == sc.edges, "Sums.Edges : used as given");
+		Bayesian::Config::SumsConfig fw;
+		fw.fwhm = {{0.0, 100.0}, {1000.0, 300.0}};
+		const auto fe = Bayesian::SumEdges(fw, 0.0, 200.0);
+		Check(fe.size() == 3 and fe[0] == 0.0 and Near(fe[1], 110.0, 1e-9) and Near(fe[2], 244.2, 1e-9), "Sums.FWHM : the windows 0, 110, 244.2 keV (Factor 1, the FWHM at the middle)");
+		// two states of one response (1500 and 1700 keV) : split by an edge at 1600 the check warns, together it does not,
+		// and their window's error stays small while each state's grows
+		const std::string twin = dir + "/twin.root";
+		const auto split = run("sums_split", "Errors: {Replicas: 16, Seed: 5, StartSpread: 2}\nSums: {Width: 400}\n", twin);
+		const auto both = run("sums_both", "Errors: {Replicas: 16, Seed: 5, StartSpread: 2}\nSums: {Edges: [0, 1400, 1800, 4000]}\n", twin);
+		const auto flat = run("sums_flat", "Errors: {Replicas: 16, Seed: 5}\n", twin);
+		bool warned = false;
+		for (const auto& s : split.sumwarnings) {
+			warned = warned or (s.find("1500") != std::string::npos and s.find("1700") != std::string::npos);
+		}
+		const double pair = both.sums.size() == 3 ? both.sums[1].fractionerror : -1.0;
+		const double flatpair = flat.errorsof.fraction[7] + flat.errorsof.fraction[8];
+		std::cout << "two states of one response : each state's fraction error " << both.errorsof.fraction[7] << " (flat " << flat.errorsof.fraction[7] << "), their window's " << pair << " (flat " << flatpair << ")" << std::endl;
+		Check(warned and both.sumwarnings.empty() and pair > 0.0 and pair < 2.0 * flatpair and both.errorsof.fraction[7] > 20.0 * pair, "Sums : two states of one response split by an edge warned, together not ; their window's error stays near flat while each state's grows");
+		auto refused = [&](const std::string& s) {
+			try {
+				Bayesian::ParseConfig(Matrix(f, dir + "/sums_bad.root", "Sums: " + s + "\n"), "sums_bad");
+			} catch (const std::exception&) {
+				return true;
+			}
+			return false;
+		};
+		Check(refused("{Width: 200, Edges: [0, 100]}") and refused("{}") and refused("{Edges: [0, 500, 400]}") and refused("{Width: 0}") and refused("{FWHM: [[0, 10], [100, -1]]}") and refused("{Width: 200, Factor: 2}"), "Sums : two ways, none, falling edges, Width 0, an FWHM below 0, Factor without FWHM : refused");
+	}
+
 	/// the counts a float cannot hold : bins above 2^24 warned about on the GPU, a TH1F's on any device, float_bins
 	void TestFloatBins(const Files& f) {
 		const std::string dir = f.dir;
@@ -1778,6 +1860,7 @@ int main() {
 	TestFloatBins(f);
 	TestStart(f);
 	TestStartSpread(f);
+	TestSums(f);
 	if (std::getenv("GENBAYES_TEST_KEEP")) {
 		std::cout << "the test files are kept in " << dir << std::endl;
 	} else {

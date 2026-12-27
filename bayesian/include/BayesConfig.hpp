@@ -110,6 +110,15 @@ namespace Bayesian {
 		/// Errors.StartSpread : each replica starts from the flat start times a random factor per state, exp of a
 		/// gaussian of width ln StartSpread ; 1 (the default) : every replica starts flat
 		double startspread;
+		/// Sums : windows in level energy whose feedings are summed (Width, Edges or an FWHM table times Factor)
+		struct SumsConfig {
+			bool given = false;
+			double width = 0.0;
+			std::vector<double> edges;
+			/// (energy, FWHM) in keV, linear between, constant beyond
+			std::vector<std::pair<double, double>> fwhm;
+			double factor = 1.0;
+		} sums;
 		/// the weights are kept every this many iterations, 0 : every one up to about 2 million values, thinned past it
 		int historyevery;
 		/// responses/ (each response times its weight) in the output, and response/ for any size

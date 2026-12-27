@@ -316,7 +316,7 @@ namespace Bayesian {
 		if (not doc.IsMap()) {
 			Fail(path, "the config must be a map of keys (Data:, Response:, ...)");
 		}
-		CheckKeys(doc, {"Data", "Response", "Range", "ResponseRange", "Normalize", "NormalizeOn", "Simulated", "Iterations", "Background", "Errors", "History", "WriteResponses", "Compute", "Output"}, "", path);
+		CheckKeys(doc, {"Data", "Response", "Range", "ResponseRange", "Normalize", "NormalizeOn", "Simulated", "Iterations", "Background", "Errors", "Sums", "History", "WriteResponses", "Compute", "Output"}, "", path);
 		// the spectra : one map (Range and Background may be beside it) or a list
 		const YAML::Node data = doc["Data"];
 		if (not data) {
@@ -550,6 +550,51 @@ namespace Bayesian {
 			}
 			if (c.replicas < 0 or c.replicas == 1) {
 				Fail(path, "Errors.Replicas must be 0 (no errors) or 2 or more");
+			}
+		}
+		if (const YAML::Node su = doc["Sums"]) {
+			CheckKeys(su, {"Width", "Edges", "FWHM", "Factor"}, "Sums", path);
+			auto& s = c.sums;
+			s.given = true;
+			const int ways = (su["Width"] ? 1 : 0) + (su["Edges"] ? 1 : 0) + (su["FWHM"] ? 1 : 0);
+			if (ways != 1) {
+				Fail(path, "Sums needs exactly one of Width (keV), Edges (a list, keV) or FWHM (a list of [energy, fwhm], keV)");
+			}
+			if (su["Width"]) {
+				s.width = Value<double>(su, "Width", "Sums.", path);
+				if (not std::isfinite(s.width) or s.width <= 0.0) {
+					Fail(path, "Sums.Width must be above 0 (keV)");
+				}
+			}
+			if (su["Edges"]) {
+				s.edges = Value<std::vector<double>>(su, "Edges", "Sums.", path);
+				bool rising = s.edges.size() >= 2;
+				for (size_t k = 0; k < s.edges.size(); ++k) {
+					rising = rising and std::isfinite(s.edges[k]) and (k == 0 or s.edges[k] > s.edges[k - 1]);
+				}
+				if (not rising) {
+					Fail(path, "Sums.Edges must be 2 or more energies, rising (keV)");
+				}
+			}
+			if (su["FWHM"]) {
+				for (const auto& p : Value<std::vector<std::vector<double>>>(su, "FWHM", "Sums.", path)) {
+					if (p.size() != 2 or not std::isfinite(p[0]) or not std::isfinite(p[1]) or p[1] <= 0.0 or (not s.fwhm.empty() and p[0] <= s.fwhm.back().first)) {
+						Fail(path, "Sums.FWHM must be [energy, fwhm] pairs (keV), the energies rising, each fwhm above 0");
+					}
+					s.fwhm.emplace_back(p[0], p[1]);
+				}
+				if (s.fwhm.empty()) {
+					Fail(path, "Sums.FWHM is empty");
+				}
+			}
+			if (su["Factor"]) {
+				if (not su["FWHM"]) {
+					Fail(path, "Sums.Factor goes with FWHM (the windows are Factor x FWHM wide)");
+				}
+				s.factor = Value<double>(su, "Factor", "Sums.", path);
+				if (not std::isfinite(s.factor) or s.factor <= 0.0) {
+					Fail(path, "Sums.Factor must be above 0");
+				}
 			}
 		}
 		if (const YAML::Node hi = doc["History"]) {

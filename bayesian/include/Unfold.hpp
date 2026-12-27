@@ -26,6 +26,18 @@ namespace Bayesian {
 	Levels FindLevels(const ResponseSet& set);
 	Derived Derive(const ResponseSet& set, const Levels& levels, const std::vector<double>& w);
 
+	/// one window of Sums : the levels from lo up to hi (not included) summed
+	struct WindowSum {
+		double lo = 0.0, hi = 0.0;
+		int levels = 0;
+		double incident = 0.0, feeding = 0.0, fraction = 0.0;
+		double incidenterror = 0.0, feedingerror = 0.0, fractionerror = 0.0;
+	};
+
+	/// the edges of the Sums windows to cover the levels up to top : Width from 0 (or the lowest level below 0), Edges
+	/// as given, FWHM from 0 with each window Factor x the FWHM at its middle (one correction step)
+	std::vector<double> SumEdges(const Config::SumsConfig& s, double low, double top);
+
 	/// a whole run : the fit, the errors from the replicas, the output file
 	struct UnfoldResult {
 		RLResult fit;
@@ -52,6 +64,11 @@ namespace Bayesian {
 		/// the warnings about counts a float cannot hold (bins above 2^24 on the GPU, or rounded in a TH1F / TH2F file),
 		/// also written as float_bins
 		std::vector<std::string> floatwarnings;
+		/// Sums : its edges and the windows with levels in them ; the neighbouring levels in different windows the
+		/// replicas anticorrelate below -0.5
+		std::vector<double> sumedges;
+		std::vector<WindowSum> sums;
+		std::vector<std::string> sumwarnings;
 	};
 
 	/// the weights of N Poisson copies of the data (and of the background histograms with Resample), each unfolded as the
