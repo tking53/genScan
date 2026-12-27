@@ -13,7 +13,8 @@ namespace Bayesian {
 	RLOptions::RLOptions() :
 		maxiterations(1000),
 		tolerance(1.0e-6),
-		historyevery(0) {
+		historyevery(0),
+		deviance(false) {
 	}
 
 	std::vector<double> SignedChi2(const std::vector<double>& data, const std::vector<double>& folded) {
@@ -27,13 +28,23 @@ namespace Bayesian {
 		return c;
 	}
 
-	std::vector<double> SegmentChi2(const ResponseSet& set, const std::vector<double>& data, const std::vector<double>& folded) {
+	std::vector<double> SignedDeviance(const std::vector<double>& data, const std::vector<double>& folded) {
+		std::vector<double> c(data.size(), 0.0);
+		for (size_t i = 0; i < data.size(); ++i) {
+			if (folded[i] > 0.0) {
+				c[i] = (data[i] >= folded[i] ? 1.0 : -1.0) * DevianceTerm(data[i], folded[i]);
+			}
+		}
+		return c;
+	}
+
+	std::vector<double> SegmentChi2(const ResponseSet& set, const std::vector<double>& data, const std::vector<double>& folded, bool deviance) {
 		std::vector<double> out;
 		for (const auto& s : set.GetSegments()) {
 			double c = 0.0;
 			for (size_t i = s.offset; i < s.offset + s.Size(); ++i) {
 				if (folded[i] > 0.0) {
-					c += (data[i] - folded[i]) * (data[i] - folded[i]) / folded[i];
+					c += deviance ? DevianceTerm(data[i], folded[i]) : (data[i] - folded[i]) * (data[i] - folded[i]) / folded[i];
 				}
 			}
 			out.push_back(c);
@@ -151,10 +162,11 @@ namespace Bayesian {
 				r.history.push_back(r.weights);
 				if (set.GetSegments().size() > 1) {
 					backend.GetFolded(fold);
-					r.historysegmentchi2.push_back(SegmentChi2(set, data, fold));
+					r.historysegmentchi2.push_back(SegmentChi2(set, data, fold, o.deviance));
 				}
 			}
 		};
+		backend.SetDeviance(o.deviance);
 		backend.SetData(data);
 		r.chi2.push_back(backend.SetWeights(r.weights));
 		keep(0);
@@ -165,9 +177,9 @@ namespace Bayesian {
 			r.iterations = k;
 			const double c = r.chi2.back(), before = r.chi2[r.chi2.size() - 2];
 			if (k % logevery == 0) {
-				spdlog::info("iteration {} : chi2 {:.6g}{}", k, c, r.ndf > 0 ? fmt::format(", chi2/ndf {:.5g}", c / r.ndf) : std::string());
+				spdlog::info("iteration {} : {} {:.6g}{}", k, o.deviance ? "deviance" : "chi2", c, r.ndf > 0 ? fmt::format(", /ndf {:.5g}", c / r.ndf) : std::string());
 			} else {
-				spdlog::debug("iteration {} : chi2 {:.8g}", k, c);
+				spdlog::debug("iteration {} : {} {:.8g}", k, o.deviance ? "deviance" : "chi2", c);
 			}
 			bool stop = false;
 			if (o.tolerance > 0.0 and std::fabs(c - before) <= o.tolerance * std::max(before, 1e-300)) {
@@ -196,6 +208,7 @@ namespace Bayesian {
 		std::vector<RLResult> rs(used);
 		std::vector<std::vector<double>> w(kb);
 		const StartCoverage cover = Coverage(set);
+		batch.SetBatchDeviance(o.deviance);
 		for (size_t k = 0; k < kb; ++k) {
 			// the slots past the replicas given : a copy of the first, never active
 			const auto& d = datas[k < used ? k : 0];

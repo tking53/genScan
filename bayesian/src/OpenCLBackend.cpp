@@ -322,6 +322,19 @@ namespace Bayesian {
 			std::string Name() const override { return "the GPU, OpenCL " + this->Label + (this->Sparse ? " (float, the responses by runs of " + std::to_string(this->NR) + " rows)" : " (float)"); }
 			bool SinglePrecision() const override { return true; }
 
+			void SetDeviance(bool on) override {
+				this->Deviance = on;
+				const cl_int dev = on ? 1 : 0;
+				Ok(clSetKernelArg(this->KRatio, 6, sizeof(cl_int), &dev), "ratio deviance");
+				if (this->XKRatio != nullptr) {
+					Ok(clSetKernelArg(this->XKRatio, 6, sizeof(cl_int), &dev), "ratio_batch deviance");
+				}
+			}
+
+			void SetBatchDeviance(bool on) override {
+				this->SetDeviance(on);
+			}
+
 			void SetData(const std::vector<double>& data) override {
 				std::vector<float> d(data.begin(), data.end());
 				Ok(clEnqueueWriteBuffer(this->Queue, this->BD.Get(), CL_TRUE, 0, d.size() * sizeof(float), d.data(), 0, nullptr, nullptr), "uploading the data");
@@ -620,6 +633,10 @@ namespace Bayesian {
 				arg(this->XKRatio, 3, sizeof(cl_int), &n, "ratio_batch n");
 				arg(this->XKRatio, 4, sizeof(cl_mem), this->XPartial.Ptr(), "ratio_batch partial");
 				arg(this->XKRatio, 5, this->LocalB * sizeof(float), nullptr, "ratio_batch scratch");
+				{
+					const cl_int dev = this->Deviance ? 1 : 0;
+					arg(this->XKRatio, 6, sizeof(cl_int), &dev, "ratio_batch deviance");
+				}
 				arg(this->XKBack, 1, sizeof(cl_mem), this->XQ.Ptr(), "back_batch q");
 				arg(this->XKBack, 2, sizeof(cl_mem), this->BFirst.Ptr(), "back_batch first");
 				arg(this->XKBack, 3, sizeof(cl_mem), this->BLast.Ptr(), "back_batch last");
@@ -864,6 +881,10 @@ namespace Bayesian {
 				Ok(clSetKernelArg(this->KRatio, 3, sizeof(cl_int), &n), "ratio n");
 				Ok(clSetKernelArg(this->KRatio, 4, sizeof(cl_mem), this->BPartial.Ptr()), "ratio partial");
 				Ok(clSetKernelArg(this->KRatio, 5, this->Local * sizeof(float), nullptr), "ratio scratch");
+				{
+					const cl_int dev = this->Deviance ? 1 : 0;
+					Ok(clSetKernelArg(this->KRatio, 6, sizeof(cl_int), &dev), "ratio deviance");
+				}
 				Ok(clSetKernelArg(this->KBack, 1, sizeof(cl_mem), this->BQ.Ptr()), "back q");
 				Ok(clSetKernelArg(this->KBack, 2, sizeof(cl_mem), this->BFirst.Ptr()), "back first");
 				Ok(clSetKernelArg(this->KBack, 3, sizeof(cl_mem), this->BLast.Ptr()), "back last");
@@ -976,6 +997,8 @@ namespace Bayesian {
 			size_t NR = 1, DenseBytes = 0, SparseBytes = 0, MaxRowBytes = 0;
 			double Empty = 0.0;
 			Buffer BRowOf;
+			/// the statistic : the Poisson deviance, or Pearson's chi2
+			bool Deviance = false;
 
 			void ChooseLayout() {
 				this->NR = this->Set.Rows();

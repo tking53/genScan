@@ -78,8 +78,6 @@ copy stays double (the CPU backend, the double reference, computes with it).
   (`RichardsonLucyBatch` takes a start per replica, as StartSpread uses). On the synthetic set of the tests (20 states of 200 keV) a wrong start
   is forgotten by the usual stop (within 0.002 of the replica errors, 2026-12-27) ; on 100 states of 40 keV a start
   varying state by state is not, in the quasi-continuum (up to 6 sigma) : Errors.StartSpread puts it in the errors.
-- **chi2 of few counts** : Pearson's (d - f)^2 / f gives spikes where f is near 0 (tails). A Poisson deviance,
-  2 (f - d + d ln(d / f)), as an option for `chi2_bins`, `chi2_iter`, the tolerance and the target.
 - **Smoothing between iterations** : tried and not kept (2026-12-27). A one-step-late penalty (Green 1990) on the
   differences of neighbouring levels' detected counts, U = 1/2 sum c_kl (D_k - D_l)^2 / (D_k + D_l) with c_kl from
   the resolution (within 3 sigma), on the CPU and the GPU, worked as designed (two states of one response started

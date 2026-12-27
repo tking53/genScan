@@ -36,9 +36,28 @@ namespace Bayesian {
 
 	/// the work of one Richardson-Lucy iteration on a ResponseSet : the host loop (RichardsonLucy) drives it and keeps
 	/// the stop rules, the history and the log ; a backend only holds the data, the weights and the folded spectrum
+	/// one bin's Poisson deviance, 2 (f - d + d ln(d / f)) (2 f for d = 0), as 2 f g(x) with x = (d - f) / f and
+	/// g(x) = (1 + x) ln(1 + x) - x : its series for |x| < 0.05 (to x^8, 1e-11 of g), log1p beyond, so the two large
+	/// parts that nearly cancel when d is near f are never subtracted (f > 0)
+	inline double DevianceTerm(double d, double f) {
+		if (not (d > 0.0)) {
+			return 2.0 * f;
+		}
+		const double x = (d - f) / f;
+		double g = 0.0;
+		if (std::fabs(x) < 0.05) {
+			g = x * x * (1.0 / 2.0 + x * (-1.0 / 6.0 + x * (1.0 / 12.0 + x * (-1.0 / 20.0 + x * (1.0 / 30.0 + x * (-1.0 / 42.0 + x * (1.0 / 56.0)))))));
+		} else {
+			g = (1.0 + x) * std::log1p(x) - x;
+		}
+		return 2.0 * f * g;
+	}
+
 	class RLBackend {
 		public:
 			virtual ~RLBackend() = default;
+			/// the fit's statistic from now on : the Poisson deviance (true) or Pearson's chi2 (false, the default)
+			virtual void SetDeviance(bool on) = 0;
 			/// what it runs on, for the log
 			virtual std::string Name() const = 0;
 			/// the data of this fit (a replica changes them), the measured vector
@@ -63,6 +82,8 @@ namespace Bayesian {
 	class RLBatch {
 		public:
 			virtual ~RLBatch() = default;
+			/// the replicas' statistic : the Poisson deviance (true) or Pearson's chi2 (false)
+			virtual void SetBatchDeviance(bool on) = 0;
 			/// K
 			virtual int BatchSize() const = 0;
 			virtual void SetBatchData(int k, const std::vector<double>& d) = 0;
@@ -95,6 +116,7 @@ namespace Bayesian {
 	class CpuBackend : public RLBackend {
 		public:
 			explicit CpuBackend(const ResponseSet& set);
+			void SetDeviance(bool on) override { this->Deviance = on; }
 			std::string Name() const override { return "the CPU (double, one thread)"; }
 			void SetData(const std::vector<double>& data) override;
 			double SetWeights(const std::vector<double>& w) override;
@@ -115,6 +137,8 @@ namespace Bayesian {
 			std::vector<const Row*> R;
 			std::map<size_t, Row> Owned;
 			std::vector<double> S, Mu, Iv;
+			/// the statistic : the Poisson deviance, or Pearson's chi2
+			bool Deviance;
 	};
 
 	/// the OpenCL GPUs this build can use, "platform p device i : name (memory)" ; empty without OpenCL or without a GPU

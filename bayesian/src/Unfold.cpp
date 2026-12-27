@@ -484,6 +484,7 @@ namespace Bayesian {
 		};
 		// per spectrum : the data, the background, the fit, the signed chi2, the chi2 at the history points
 		const auto signedchi2 = SignedChi2(set.GetData(), r.folded);
+		const auto signeddev = SignedDeviance(set.GetData(), r.folded);
 		for (size_t k = 0; k < segs.size(); ++k) {
 			const Segment& s = segs[k];
 			dir("data")->cd();
@@ -519,11 +520,13 @@ namespace Bayesian {
 			SegmentHist(s, s.name, "the fit of " + s.name + " : the response functions times their weights, with the background", r.folded)->Write();
 			dir("chi2_bins")->cd();
 			SegmentHist(s, s.name, "signed chi2 per bin of " + s.name + " : sign(d - f) (d - f)^2 / f, > 0 where the data are above the fit", signedchi2)->Write();
+			dir("deviance_bins")->cd();
+			SegmentHist(s, s.name, "signed Poisson deviance per bin of " + s.name + " : sign(d - f) 2 (f - d + d ln(d / f)), > 0 where the data are above the fit", signeddev)->Write();
 			if (not r.historysegmentchi2.empty()) {
 				dir("chi2_iter_spectra")->cd();
 				TGraph g(static_cast<int>(r.historyiterations.size()));
 				g.SetName(s.name.c_str());
-				g.SetTitle(("chi2 of " + s.name + " against iteration;iteration;chi2").c_str());
+				g.SetTitle(((c.deviance ? "the Poisson deviance of " : "chi2 (Pearson) of ") + s.name + " against iteration;iteration;" + (c.deviance ? "deviance" : "chi2")).c_str());
 				for (size_t h = 0; h < r.historyiterations.size(); ++h) {
 					g.SetPoint(static_cast<int>(h), r.historyiterations[h], r.historysegmentchi2[h][k]);
 				}
@@ -750,7 +753,7 @@ namespace Bayesian {
 		{
 			TGraph g(static_cast<int>(r.chi2.size()));
 			g.SetName("chi2_iter");
-			g.SetTitle("chi2 (all the spectra) against iteration;iteration;chi2");
+			g.SetTitle(c.deviance ? "the Poisson deviance (all the spectra) against iteration;iteration;deviance" : "chi2 (Pearson, all the spectra) against iteration;iteration;chi2");
 			for (size_t k = 0; k < r.chi2.size(); ++k) {
 				g.SetPoint(static_cast<int>(k), static_cast<double>(k), r.chi2[k]);
 			}
@@ -898,7 +901,7 @@ namespace Bayesian {
 		}
 		std::string per;
 		for (size_t k = 0; k < segs.size(); ++k) {
-			per += fmt::format("{}{} {:.8g} ({} cells)", k == 0 ? " ; chi2 of each spectrum : " : ", ", segs[k].name, u.segmentchi2[k], segs[k].Size());
+			per += fmt::format("{}{} {:.8g} ({} cells)", k == 0 ? (u.deviance ? " ; the deviance of each spectrum : " : " ; chi2 of each spectrum : ") : ", ", segs[k].name, u.segmentchi2[k], segs[k].Size());
 		}
 		for (size_t j = m; j < mall; ++j) {
 			per += fmt::format("{}{} {:.6g}{}", j == m ? " ; background scales : " : ", ", states[j].name, r.weights[j], u.errors.empty() ? std::string() : fmt::format(" +- {:.3g}", u.errors[j]));
@@ -906,7 +909,7 @@ namespace Bayesian {
 		if (u.priorchi2 > 0.0) {
 			per += fmt::format(" ; the priors add {:.6g} to chi2", u.priorchi2);
 		}
-		TNamed("result", fmt::format("{} iterations, stopped by {} ; chi2 {:.8g}, ndf {} ; {} response functions, {} measured cells{}{}", r.iterations, r.stop, r.chi2.back(), r.ndf, m, set.Size(), per, u.replicas > 0 ? fmt::format(" ; errors from {} replicas{}", u.replicas, u.startspread > 1.0 ? fmt::format(", each from its own start (StartSpread {})", u.startspread) : std::string()) : std::string()).c_str()).Write();
+		TNamed("result", fmt::format("{} iterations, stopped by {} ; {} {:.8g}, ndf {} (at the end in double : Pearson chi2 {:.8g}, Poisson deviance {:.8g}) ; {} response functions, {} measured cells{}{}", r.iterations, r.stop, u.deviance ? "the Poisson deviance" : "chi2 (Pearson)", r.chi2.back(), r.ndf, u.pearsonchi2, u.poissondeviance, m, set.Size(), per, u.replicas > 0 ? fmt::format(" ; errors from {} replicas{}", u.replicas, u.startspread > 1.0 ? fmt::format(", each from its own start (StartSpread {})", u.startspread) : std::string()) : std::string()).c_str()).Write();
 		f->Close();
 	}
 
@@ -925,6 +928,7 @@ namespace Bayesian {
 		o.maxiterations = c.maxiterations;
 		o.tolerance = c.tolerance;
 		o.chi2target = c.chi2target;
+		o.deviance = c.deviance;
 		o.historyevery = c.historyevery;
 		auto backend = MakeBackend(set, c.compute);
 		spdlog::info("the iterations run on {}", backend->Name());
@@ -949,7 +953,15 @@ namespace Bayesian {
 		const RLResult& r = u.fit;
 		u.levels = FindLevels(set);
 		u.values = Derive(set, u.levels, r.weights);
-		u.segmentchi2 = SegmentChi2(set, set.GetData(), r.folded);
+		u.segmentchi2 = SegmentChi2(set, set.GetData(), r.folded, c.deviance);
+		// both statistics at the end, in double on the host
+		u.deviance = c.deviance;
+		for (double v : SegmentChi2(set, set.GetData(), r.folded, false)) {
+			u.pearsonchi2 += v;
+		}
+		for (double v : SegmentChi2(set, set.GetData(), r.folded, true)) {
+			u.poissondeviance += v;
+		}
 		u.excludeddata = set.excludeddata;
 		if (r.uncovered > 0) {
 			spdlog::warn("{} bins have data but no response function and no background : they are not fitted", r.uncovered);
@@ -957,7 +969,7 @@ namespace Bayesian {
 		if (r.ndf <= 0) {
 			spdlog::warn("{} response functions for {} cells : ndf {}, chi2/ndf means nothing", set.GetStates().size(), set.Size(), r.ndf);
 		}
-		spdlog::info("{} iterations, stopped by {} : chi2 {:.6g}{}", r.iterations, r.stop, r.chi2.back(), r.ndf > 0 ? fmt::format(", chi2/ndf {:.5g}", r.chi2.back() / r.ndf) : std::string());
+		spdlog::info("{} iterations, stopped by {} : {} {:.6g}{} ; at the end Pearson chi2 {:.6g}, Poisson deviance {:.6g}", r.iterations, r.stop, c.deviance ? "the deviance" : "chi2", r.chi2.back(), r.ndf > 0 ? fmt::format(", /ndf {:.5g}", r.chi2.back() / r.ndf) : std::string(), u.pearsonchi2, u.poissondeviance);
 		for (size_t k = 0; k < set.GetSegments().size() and set.GetSegments().size() > 1; ++k) {
 			spdlog::info("  {} : chi2 {:.6g} over {} cells", set.GetSegments()[k].name, u.segmentchi2[k], set.GetSegments()[k].Size());
 		}

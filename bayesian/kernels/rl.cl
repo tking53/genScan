@@ -85,7 +85,24 @@ __kernel void fold_list(__global const float* R, __global const float* w, __glob
 
 // q = d / f (0 where f is 0) and the chi2 of f, (d - f)^2 / f : each work-item a compensated (Kahan) sum over its bins,
 // then a sum over the group into partial[group] (the host adds the groups in double)
-__kernel void ratio_chi2(__global const float* d, __global const float* f, __global float* q, const int n, __global float* partial, __local float* scratch) {
+// one bin's Poisson deviance (f > 0) : 2 f g(x), x = (d - f) / f, g = (1 + x) ln(1 + x) - x by its series near 0 and
+// log1p beyond, the stable form of 2 (f - d + d ln(d / f)) (DevianceTerm in Backend.hpp) ; d - f is exact when d is
+// near f (Sterbenz)
+float deviance_term(const float d, const float f) {
+	if (!(d > 0.0f)) {
+		return 2.0f * f;
+	}
+	const float x = (d - f) / f;
+	float g;
+	if (fabs(x) < 0.05f) {
+		g = x * x * (0.5f + x * (-1.0f / 6.0f + x * (1.0f / 12.0f + x * (-1.0f / 20.0f + x * (1.0f / 30.0f + x * (-1.0f / 42.0f + x * (1.0f / 56.0f)))))));
+	} else {
+		g = (1.0f + x) * log1p(x) - x;
+	}
+	return 2.0f * f * g;
+}
+
+__kernel void ratio_chi2(__global const float* d, __global const float* f, __global float* q, const int n, __global float* partial, __local float* scratch, const int deviance) {
 	float sum = 0.0f, comp = 0.0f;
 	for (int i = get_global_id(0); i < n; i += get_global_size(0)) {
 		const float fi = f[i];
@@ -94,7 +111,7 @@ __kernel void ratio_chi2(__global const float* d, __global const float* f, __glo
 			const float di = d[i];
 			qi = di / fi;
 			const float r = di - fi;
-			const float y = r * r / fi - comp;
+			const float y = (deviance != 0 ? deviance_term(di, fi) : r * r / fi) - comp;
 			const float t = sum + y;
 			comp = (t - sum) - y;
 			sum = t;
@@ -277,7 +294,7 @@ __kernel void fold_scales_batch(__global const float* srows, __global const floa
 }
 
 // q = d / f and the chi2 of each replica : compensated sums per work-item, reduced per replica into partial[group, k]
-__kernel void ratio_chi2_batch(__global const float* d, __global const float* f, __global float* q, const int n, __global float* partial, __local float* scratch) {
+__kernel void ratio_chi2_batch(__global const float* d, __global const float* f, __global float* q, const int n, __global float* partial, __local float* scratch, const int deviance) {
 	float sum[KB], comp[KB];
 	for (int k = 0; k < KB; ++k) {
 		sum[k] = 0.0f;
@@ -292,7 +309,7 @@ __kernel void ratio_chi2_batch(__global const float* d, __global const float* f,
 				const float di = d[at];
 				qi = di / fi;
 				const float r = di - fi;
-				const float y = r * r / fi - comp[k];
+				const float y = (deviance != 0 ? deviance_term(di, fi) : r * r / fi) - comp[k];
 				const float t = sum[k] + y;
 				comp[k] = (t - sum[k]) - y;
 				sum[k] = t;

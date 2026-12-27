@@ -58,8 +58,11 @@ namespace Bayesian {
 		int replicas = 0;
 		/// Errors.StartSpread the replicas started with (1 : flat)
 		double startspread = 1.0;
-		/// the chi2 of each spectrum at the end
+		/// the fit's statistic of each spectrum at the end (Pearson's chi2, or the deviance with Iterations.Chi2)
 		std::vector<double> segmentchi2;
+		/// the statistic the fit used (the Poisson deviance, or Pearson's chi2), and both at the end in double
+		bool deviance = false;
+		double pearsonchi2 = 0.0, poissondeviance = 0.0;
 		/// per spectrum : the data counts above the diagonal left out (Triangle)
 		std::vector<double> excludeddata;
 		/// the priors' share of chi2, sum ((s - mean) / sigma)^2 ; each free scale's strongest correlation (replicas)

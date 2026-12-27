@@ -512,7 +512,7 @@ namespace Bayesian {
 			}
 		}
 		if (const YAML::Node it = doc["Iterations"]) {
-			CheckKeys(it, {"Max", "Tolerance", "Chi2Target"}, "Iterations", path);
+			CheckKeys(it, {"Max", "Tolerance", "Chi2Target", "Chi2"}, "Iterations", path);
 			if (it["Max"]) {
 				c.maxiterations = Value<int>(it, "Max", "Iterations.", path);
 			}
@@ -521,6 +521,14 @@ namespace Bayesian {
 			}
 			if (it["Chi2Target"]) {
 				c.chi2target = Value<double>(it, "Chi2Target", "Iterations.", path);
+			}
+			if (it["Chi2"]) {
+				std::string s = Value<std::string>(it, "Chi2", "Iterations.", path);
+				std::transform(s.begin(), s.end(), s.begin(), [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+				if (s != "pearson" and s != "deviance") {
+					Fail(path, "Iterations.Chi2 " + s + " is not known : pearson ((d - f)^2 / f, the default) or deviance (the Poisson deviance, 2 (f - d + d ln(d / f)))");
+				}
+				c.deviance = s == "deviance";
 			}
 			if (c.maxiterations < 1) {
 				Fail(path, "Iterations.Max must be 1 or more");

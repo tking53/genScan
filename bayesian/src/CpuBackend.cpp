@@ -25,7 +25,8 @@ namespace Bayesian {
 		W(set.GetStates().size(), 0.0),
 		F(set.Size(), 0.0),
 		Q(set.Size(), 0.0),
-		B(set.GetBackground()) {
+		B(set.GetBackground()),
+		Deviance(false) {
 		for (const auto& s : set.GetStates()) {
 			this->R.push_back(&s.r);
 			this->S.push_back(s.sum);
@@ -57,7 +58,7 @@ namespace Bayesian {
 		double c = 0.0;
 		for (size_t i = 0; i < this->D.size(); ++i) {
 			if (this->F[i] > 0.0) {
-				c += (this->D[i] - this->F[i]) * (this->D[i] - this->F[i]) / this->F[i];
+				c += this->Deviance ? DevianceTerm(this->D[i], this->F[i]) : (this->D[i] - this->F[i]) * (this->D[i] - this->F[i]) / this->F[i];
 			}
 		}
 		return c;

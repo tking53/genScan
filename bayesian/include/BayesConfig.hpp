@@ -102,6 +102,8 @@ namespace Bayesian {
 		double tolerance;
 		/// stop when chi2/ndf reaches this, unset never
 		std::optional<double> chi2target;
+		/// Iterations.Chi2 : the fit's statistic, deviance (the Poisson deviance) or pearson (the default)
+		bool deviance = false;
 		/// Poisson replicas of the data for the errors of the weights, 0 none
 		int replicas;
 		/// the replicas fitted at once on a GPU (Errors.Batch, 64 by default, a multiple of 4 ; 1 one by one) ; the CPU fits one by one

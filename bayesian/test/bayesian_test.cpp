@@ -1925,6 +1925,110 @@ namespace {
 		Check(filled, "the tree replicas batched on the GPU : the iterations and chi2 of each replica");
 	}
 
+	/// Iterations.Chi2 deviance : the stable term against an integral, the GPU's float against the CPU's double, the
+	/// deviance never rising, Pearson unchanged, the stops, the outputs, a bad value
+	void TestDeviance(const Files& f) {
+		const std::string dir = f.dir;
+		// g(x) = (1 + x) ln(1 + x) - x is the integral of ln(1 + t) from 0 to x : Simpson's rule, 2000 intervals
+		auto reference = [](double d, double fv) {
+			if (d <= 0.0) {
+				return 2.0 * fv;
+			}
+			const double x = (d - fv) / fv;
+			const int n = 2000;
+			const double h = x / n;
+			double s = 0.0;
+			for (int i = 0; i <= n; ++i) {
+				s += (i == 0 or i == n ? 1.0 : (i % 2 == 1 ? 4.0 : 2.0)) * std::log1p(i * h);
+			}
+			return 2.0 * fv * s * h / 3.0;
+		};
+		double worst = 0.0;
+		for (double d : {0.0, 1.0, 3.0, 100.0, 1.0e4, 1.0e6, 1.0e8}) {
+			for (double delta : {-0.5, -0.06, -0.04, -1.0e-3, 1.0e-6, 1.0e-3, 0.04, 0.06, 1.0, 10.0}) {
+				const double fv = d > 0.0 ? d * (1.0 + delta) : 1.0 + delta * delta;
+				const double a = Bayesian::DevianceTerm(d, fv), b = reference(d, fv);
+				worst = std::max(worst, std::fabs(a - b) / std::max(std::fabs(b), 1e-300));
+			}
+		}
+		std::cout << "the deviance's stable term against the integral : within " << worst << " (relative)" << std::endl;
+		Check(worst < 1e-9, "DevianceTerm : within 1e-9 of the integral of ln(1 + t) for d from 0 to 1e8, f near and far from d");
+		const std::string it = "Iterations: {Max: 300, Tolerance: 0}\n";
+		auto run = [&](const std::string& name, const std::string& extra) {
+			return Bayesian::RunUnfold(Bayesian::ParseConfig(Matrix(f, dir + "/" + name + ".root", extra), name));
+		};
+		// Pearson : no key and pearson alike
+		const auto p0 = run("dv_p0", it + "Errors: {Replicas: 8, Seed: 3}\n");
+		const auto p1 = run("dv_p1", "Iterations: {Max: 300, Tolerance: 0, Chi2: Pearson}\nErrors: {Replicas: 8, Seed: 3}\n");
+		Check(p0.fit.weights == p1.fit.weights and p0.fit.chi2 == p1.fit.chi2 and p0.errors == p1.errors and not p1.deviance, "Iterations.Chi2 pearson : the same fit, chi2 and errors bit for bit as without the key");
+		// the deviance : never rising (Richardson-Lucy is EM for the Poisson likelihood)
+		const auto dv = run("dv", "Iterations: {Max: 300, Tolerance: 0, Chi2: deviance}\nErrors: {Replicas: 8, Seed: 3}\n");
+		bool down = dv.deviance and dv.fit.chi2.size() == 301;
+		for (size_t k = 1; down and k < dv.fit.chi2.size(); ++k) {
+			down = dv.fit.chi2[k] <= dv.fit.chi2[k - 1] * (1.0 + 1e-12);
+		}
+		double segs = 0.0;
+		for (double v : dv.segmentchi2) {
+			segs += v;
+		}
+		Check(down and dv.fit.weights == p0.fit.weights and Near(segs, dv.poissondeviance, 1e-9 * dv.poissondeviance) and Near(dv.fit.chi2.back(), dv.poissondeviance, 1e-9 * dv.poissondeviance) and Near(p0.pearsonchi2, p0.fit.chi2.back(), 1e-9 * p0.pearsonchi2) and Near(dv.pearsonchi2, p0.pearsonchi2, 1e-12 * p0.pearsonchi2), "Iterations.Chi2 deviance on the CPU : never rising, the same weights (no stop on it), the spectra's deviances sum to it, both statistics at the end");
+		{
+			TFile in((dir + "/dv.root").c_str(), "READ");
+			auto* res = in.Get<TNamed>("result");
+			Check(in.GetDirectory("deviance_bins") != nullptr and in.GetDirectory("chi2_bins") != nullptr and res != nullptr and std::string(res->GetTitle()).find("the Poisson deviance") != std::string::npos, "Iterations.Chi2 deviance : deviance_bins and chi2_bins written, the result names the deviance");
+		}
+		// the stops on the deviance
+		const auto tol = run("dv_tol", "Iterations: {Max: 20000, Tolerance: 1.0e-7, Chi2: deviance}\n");
+		const auto& tc = tol.fit.chi2;
+		Check(tol.fit.stop == "the tolerance" and std::fabs(tc[tc.size() - 1] - tc[tc.size() - 2]) <= 1e-7 * tc[tc.size() - 2], "Iterations.Chi2 deviance : the Tolerance stops on the deviance's change");
+		const double target = 1.05 * tol.fit.chi2.back() / tol.fit.ndf;
+		const auto tg = run("dv_tg", "Iterations: {Max: 20000, Tolerance: 0, Chi2Target: " + fmt::format("{:.9g}", target) + ", Chi2: deviance}\n");
+		Check(tg.fit.stop == "the chi2 target" and tg.fit.chi2.back() / tg.fit.ndf <= target and tg.fit.chi2[tg.fit.chi2.size() - 2] / tg.fit.ndf > target, "Iterations.Chi2 deviance : the Chi2Target stops where deviance / ndf first reaches it");
+		Check(Throws([&] { Bayesian::ParseConfig(Matrix(f, dir + "/dv_bad.root", "Iterations: {Chi2: likelihood}\n"), "dv_bad"); }, "pearson"), "Iterations.Chi2 likelihood : refused, the message names pearson and deviance");
+		if (Bayesian::GpuDevices().empty()) {
+			return;
+		}
+		// the GPU's float deviance against the CPU's double, on the data and on them times 1000 (bins of 1e7, d near f)
+		{
+			const auto set = Bayesian::LoadResponses(Bayesian::ParseConfig(Matrix(f, dir + "/dv_x.root", ""), "dv_x"));
+			Bayesian::ComputeOptions cg;
+			cg.device = "gpu";
+			auto g = Bayesian::MakeBackend(set, cg);
+			Bayesian::CpuBackend cpu(set);
+			double worstg = 0.0;
+			for (double scale : {1.0, 1000.0}) {
+				std::vector<double> d = set.GetData(), w = dv.fit.weights;
+				for (double& v : d) {
+					v = std::round(v * scale);
+				}
+				for (double& v : w) {
+					v *= scale;
+				}
+				for (auto* b : {static_cast<Bayesian::RLBackend*>(g.get()), static_cast<Bayesian::RLBackend*>(&cpu)}) {
+					b->SetDeviance(true);
+					b->SetData(d);
+				}
+				const double a = g->SetWeights(w), c = cpu.SetWeights(w);
+				worstg = std::max(worstg, std::fabs(a - c) / c);
+				std::cout << "the deviance on the GPU (float) against the CPU, data times " << scale << " : " << a << " and " << c << std::endl;
+			}
+			Check(worstg < 1e-5, "Iterations.Chi2 deviance on the GPU : within 1e-5 of the CPU's double, also with bins of 1e7 counts near the fit");
+		}
+		const std::string gpu = "Compute: {Device: gpu}\n";
+		const auto g1 = run("dv_g1", "Iterations: {Max: 300, Tolerance: 0, Chi2: deviance}\nErrors: {Replicas: 8, Seed: 3, Batch: 1}\n" + gpu);
+		const auto g8 = run("dv_g8", "Iterations: {Max: 300, Tolerance: 0, Chi2: deviance}\nErrors: {Replicas: 8, Seed: 3, Batch: 8}\n" + gpu);
+		bool same = g1.replicachi2.size() == 8 and g8.replicachi2.size() == 8;
+		double wr = 0.0;
+		for (size_t k = 0; same and k < 8; ++k) {
+			// each replica's chi2 is its deviance : compared with the CPU's double deviance of its own weights is not
+			// possible without its data, so batched against one by one
+			wr = std::max(wr, std::fabs(g1.replicachi2[k] - g8.replicachi2[k]) / g1.replicachi2[k]);
+		}
+		std::cout << "the replicas' deviance on the GPU : Batch 8 against one by one within " << wr << std::endl;
+		Check(same and wr < 1e-5 and std::fabs(g1.replicachi2[0] - p0.replicachi2[0]) > 1e-3 * p0.replicachi2[0], "Iterations.Chi2 deviance : the replicas' deviance batched as one by one on the GPU, not their Pearson chi2");
+		CheckTree(dir + "/dv_g8.root", g8, "the deviance batched on the GPU");
+	}
+
 	/// the counts a float cannot hold : bins above 2^24 warned about on the GPU, a TH1F's on any device, float_bins
 	void TestFloatBins(const Files& f) {
 		const std::string dir = f.dir;
@@ -2116,6 +2220,7 @@ int main() {
 	TestStartSpread(f);
 	TestSums(f);
 	TestReplicaTree(f);
+	TestDeviance(f);
 	if (std::getenv("GENBAYES_TEST_KEEP")) {
 		std::cout << "the test files are kept in " << dir << std::endl;
 	} else {

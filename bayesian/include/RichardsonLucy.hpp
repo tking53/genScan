@@ -20,6 +20,9 @@ namespace Bayesian {
 		std::optional<double> chi2target;
 		/// keep the weights every this many iterations, 0 : automatic (about 2 million values at most), -1 : none
 		int historyevery;
+		/// the statistic of the fit, its tolerance and target : the Poisson deviance (Iterations.Chi2: deviance) or
+		/// Pearson's chi2 (false, the default)
+		bool deviance;
 		/// the start, one weight per state (empty : the flat start) : scaled so the folded sum is the flat start's,
 		/// the free background scales keep their own start ; every weight must be above 0 (a 0 stays 0). The replicas
 		/// of RunUnfold start flat.
@@ -55,6 +58,8 @@ namespace Bayesian {
 
 	/// the signed chi2 of each bin : sign(d - f) (d - f)^2 / f, positive where the data are above the fit, 0 where f is 0
 	std::vector<double> SignedChi2(const std::vector<double>& data, const std::vector<double>& folded);
+	/// each bin's Poisson deviance (DevianceTerm), signed as d - f, 0 where f is 0
+	std::vector<double> SignedDeviance(const std::vector<double>& data, const std::vector<double>& folded);
 	/// what the start of a fit needs from the set alone (not the data) : the bins covered, the sums
 	struct StartCoverage {
 		std::vector<bool> covered;
@@ -70,7 +75,7 @@ namespace Bayesian {
 	/// starts : one start per fit as RLOptions::start (empty : every fit flat ; o.start is not used here)
 	std::vector<RLResult> RichardsonLucyBatch(RLBatch& batch, const ResponseSet& set, const std::vector<std::vector<double>>& datas, const RLOptions& o, const std::vector<std::vector<double>>& starts = {});
 	/// chi2 of each segment of the set (Pearson, over the cells with f > 0)
-	std::vector<double> SegmentChi2(const ResponseSet& set, const std::vector<double>& data, const std::vector<double>& folded);
+	std::vector<double> SegmentChi2(const ResponseSet& set, const std::vector<double>& data, const std::vector<double>& folded, bool deviance = false);
 }
 
 #endif
