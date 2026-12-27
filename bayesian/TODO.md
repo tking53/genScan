@@ -72,8 +72,13 @@ copy stays double (the CPU backend, the double reference, computes with it).
    - float4 sums and float4 reads of the weights in `fold_batch` : the same time ;
    - the replicas split across work-items (16, 8 or 4 per work-item, fewer registers) : 52, 87 and 185 ms at K 64,
      the extra reads of R are not served from cache.
-   `fold_batch` reads R once, coalesced : what is left is its arithmetic per read of R. An idea not tried : 2 bins per
-   work-item (i and i + the work-group size, coalesced) with float4 weights.
+   - 2 bins per work-item (i and i + the work-group size, coalesced ; each weight read from local memory used for
+     both, the lists walked once ; bit for bit the folds of 1, work-groups of at most 128) : the fold's kernel 7.7,
+     10.5, 15.8, 29.3 ms at K 8, 16, 32, 64 with 1 bin against 7.6, 11.3, 17.6, 203 ms with 2 (three runs each,
+     GENBAYES_SUPPORT=1, packed). 2 % faster at K 8 only, slower above : the 2 x K sums per work-item leave fewer
+     work-items in flight (at K 64, 128 floats each, 7 x slower : the registers spill).
+   `fold_batch` reads R once, coalesced : what is left is its arithmetic per read of R, and a work-item holding more
+   sums than K is slower on the M1.
 
 ## 3. Smaller things
 
