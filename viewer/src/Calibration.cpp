@@ -141,16 +141,20 @@ namespace Viewer {
 		return out;
 	}
 
-	std::string InstalledSourcesPath() {
-		const std::string installed = std::string(GENVIEWER_DATA_DIR) + "/gamma_sources.txt";
+	std::string InstalledDataPath(const std::string& name) {
+		const std::string installed = std::string(GENVIEWER_DATA_DIR) + "/" + name;
 		if (std::filesystem::exists(installed)) {
 			return installed;
 		}
-		const std::string tree = std::string(GENVIEWER_SOURCE_DATA_DIR) + "/gamma_sources.txt";
+		const std::string tree = std::string(GENVIEWER_SOURCE_DATA_DIR) + "/" + name;
 		if (std::filesystem::exists(tree)) {
 			return tree;
 		}
 		return installed;
+	}
+
+	std::string InstalledSourcesPath() {
+		return InstalledDataPath("gamma_sources.txt");
 	}
 
 	bool ReadSources(const std::string& path, std::map<std::string, std::vector<GammaLine>>& table, std::vector<std::string>& problems) {
@@ -257,6 +261,35 @@ namespace Viewer {
 		}
 		if (not user.empty() and ReadSources(user, table, problems)) {
 			files.push_back(user);
+		}
+		return table;
+	}
+
+	std::map<std::string, std::vector<GammaLine>> LoadIdentLines(const std::vector<std::string>& extra, std::vector<std::string>& files, std::vector<std::string>& problems) {
+		std::map<std::string, std::vector<GammaLine>> table;
+		for (const std::string& name : {std::string("gamma_sources.txt"), std::string("background_lines.txt")}) {
+			const std::string path = InstalledDataPath(name);
+			if (ReadSources(path, table, problems)) {
+				files.push_back(path);
+			} else {
+				problems.push_back(path + " was not found");
+			}
+		}
+		std::string user;
+		if (const char* env = std::getenv("GENVIEWER_SOURCES"); env != nullptr and *env != '\0') {
+			user = env;
+		} else if (const char* home = std::getenv("HOME"); home != nullptr) {
+			user = std::string(home) + "/.genviewer_sources";
+		}
+		if (not user.empty() and ReadSources(user, table, problems)) {
+			files.push_back(user);
+		}
+		for (const auto& path : extra) {
+			if (ReadSources(path, table, problems)) {
+				files.push_back(path);
+			} else {
+				problems.push_back("unable to read " + path);
+			}
 		}
 		return table;
 	}

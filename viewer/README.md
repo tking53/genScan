@@ -281,6 +281,16 @@ Not done: coincidence summing corrections, the MFIT table as the source of the p
 
 Not done : gates on two energies, other models per gate, a background shape other than a flat B plus the BG windows.
 
+### Which sources the peaks could be (IDENT)
+
+`IDENT` takes the peaks of the CALF list (`IDENT FIND` : the FIND marks of the active window) and the lines of `gamma_sources.txt`, `background_lines.txt`, your `~/.genviewer_sources` and the files of `IDENT LIB file`, in that order. The energy of a peak is its position through ECAL or CAL (not the energy CALF MATCH gave it). A line is a candidate within 3 sigma, sigma = sqrt(dE^2 + dline^2 + TOL^2), TOL the FWHM / 6 unless `IDENT TOL keV`.
+
+- Each peak : its candidates, the lines of the likely sources first, then escapes and sums, then the lines of the unlikely sources.
+- Each source, the most likely first : the lines seen, and the lines missing : in the energy range (the plot's axis, the shown range for FIND) and with an area expected from the lines seen (area per % of intensity, times the efficiency with an EFF curve) at least that of the smallest peak of the list (half of it with EFF). Without areas (FIND) a line is missing when it is at least half as strong as the strongest line seen. A source is unlikely when its missing lines have half the intensity of those seen or more. With EFF the areas of a source's lines are compared with their intensities and the line that does not follow is named (another line in that peak ?).
+- The single and double escapes (E - 511, E - 1022) of the lines seen above 1022 keV (`NOESC` : not) and the sums of two lines of a source are named too. `ONLY SRC,...` keeps some sources, `IDENT DRAW` puts a label (^{208}Tl) on each peak, `IDENT WRITE file.txt [REPL]` the tables.
+
+`background_lines.txt` has the natural background : K-40, the U-238 chain (RA226, PB214, BI214, PB210, PA234M), U-235, the Th-232 chain (AC228, PB212, BI212, TL208), the annihilation line and the Pb K X-rays, the gamma rays of at least 0.5 % per decay of each nuclide, from NNDC NuDat 3 (fetched 2026-12-27, the energies also found in the IAEA LiveChart). `gamma_sources.txt` was checked against NuDat at the same time; Na-22 511 (179.91 %), the errors of Na-22 1274.5 and Eu-152 411.1, the Th-228 chain intensities (2614.5 : 35.85 %), the Th-228 and Co-60 half-lives and the K-40 energy were corrected.
+
 ## Not included
 - Zeroing.
 - damm's other .his file editing (HOU, HGEN, HSET, HRAN, HZOT, FADD ...): use GenHMerge or ROOT macros.

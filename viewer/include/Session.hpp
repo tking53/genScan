@@ -76,6 +76,30 @@ namespace Viewer {
 		bool dropped = false;
 	};
 
+	/// IDENT : a line within 3 sigma of a peak (kind : empty for a line, sum, SE of E, DE of E, sum E + E)
+	struct IdentCand {
+		std::string source, kind;
+		double eline = 0.0, deline = 0.0, sigmas = 0.0;
+		std::optional<double> intensity;
+	};
+	struct IdentPeak {
+		size_t entry = 0;
+		std::string plot;
+		double x = 0.0, e = 0.0, de = 0.0, fwhm = 0.0, area = 0.0, darea = 0.0;
+		std::vector<IdentCand> cands;
+	};
+	/// IDENT : a source with lines on the peaks : seen (peak, line keV), missing (keV, %), the EFF check
+	struct IdentIsotope {
+		std::string source;
+		std::vector<std::pair<size_t, double>> matched;
+		std::vector<std::pair<double, double>> missing;
+		double matchedI = 0.0, missingI = 0.0, score = 0.0;
+		int inrange = 0, ndf = 0;
+		bool weighed = true;
+		std::optional<double> chi2;
+		std::string note;
+	};
+
 	/// PEAKS : a CALF peak, its efficiency and the gamma rays it stands for
 	struct PeaksRow {
 		size_t entry = 0;
@@ -438,6 +462,8 @@ namespace Viewer {
 		const std::vector<EffSource>& GetEffSources() const { return this->EffSources; }
 		const std::vector<EffPoint>& GetEffPoints() const { return this->EffPoints; }
 		const std::vector<PeaksRow>& GetPeaks() const { return this->PeaksTable; }
+		const std::vector<IdentPeak>& GetIdentPeaks() const { return this->IdentPeaks; }
+		const std::vector<IdentIsotope>& GetIdentIsotopes() const { return this->IdentIsotopes; }
 		const std::optional<CalwFit>& GetCalw() const { return this->CalwResult; }
 		const std::vector<DriftSlice>& GetDrift() const { return this->Drift; }
 		const std::vector<MfitRow>& GetMfit() const { return this->Mfit; }
@@ -553,6 +579,10 @@ namespace Viewer {
 		/// PEAKS (CommandsPeaks.cpp)
 		void PeaksCommand(const CommandLine& cmd);
 		void PeaksWrite(const CommandLine& cmd);
+		/// IDENT (CommandsIdent.cpp)
+		void IdentCommand(const CommandLine& cmd);
+		void IdentRun(const CommandLine& cmd);
+		void IdentDraw();
 		/// DRIFT (CommandsDrift.cpp)
 		void DriftCommand(const CommandLine& cmd);
 		void DriftRun(const CommandLine& cmd);
@@ -707,6 +737,10 @@ namespace Viewer {
 		std::string PeaksText;
 		double PeaksLive;
 		bool PeaksRelative;
+		std::vector<IdentPeak> IdentPeaks;
+		std::vector<IdentIsotope> IdentIsotopes;
+		std::vector<std::string> IdentLibs;
+		std::string IdentText;
 		int CalwDegree;
 		std::optional<CalwFit> CalwResult;
 		std::vector<DriftSlice> Drift;

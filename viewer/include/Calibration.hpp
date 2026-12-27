@@ -39,6 +39,10 @@ namespace Viewer {
 	/// the lines of every source : the installed file, then GENVIEWER_SOURCES (or ~/.genviewer_sources) ; a source of
 	/// a later file replaces the one of the same name ; files : those read, problems : lines that could not be read
 	std::map<std::string, std::vector<GammaLine>> LoadSources(std::vector<std::string>& files, std::vector<std::string>& problems);
+	/// IDENT : gamma_sources.txt, background_lines.txt, the user's file, then the files of IDENT LIB, in that order
+	std::map<std::string, std::vector<GammaLine>> LoadIdentLines(const std::vector<std::string>& extra, std::vector<std::string>& files, std::vector<std::string>& problems);
+	/// a file of the installed data (share/genviewer), or of the source tree when GenViewer runs from its build
+	std::string InstalledDataPath(const std::string& name);
 	/// the installed gamma_sources.txt, or the one of the source tree when GenViewer runs from its build
 	std::string InstalledSourcesPath();
 	/// reads one file into table, replacing the sources it has

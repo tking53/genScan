@@ -196,6 +196,11 @@ EFF AT E  EFF DRAW  the efficiency at E with its error / log-log plot     EFF DE
 PEAKS [PLOT name]   the CALF peaks with the EFF curve : E, area, eff, N = area / eff (gamma rays emitted), each with its error
 PEAKS REF N|E [S]   and I = S N / N_ref (S 100) for CALF entry N or the peak nearest E keV, the curve's error mostly cancels
 PEAKS LIVE T        N per s (EFF ABS)          PEAKS WRITE file.txt [REPL]  the last table
+IDENT [PLOT name]   which sources the CALF peaks could be : the lines within 3 sigma (sqrt(dE^2 + dline^2 + TOL^2)) of each,
+                    the sources ranked (lines seen, strong lines missing, with EFF the areas against the intensities),
+                    escapes and sums of the lines seen ; the lines of gamma_sources.txt, background_lines.txt, yours
+IDENT FIND          the FIND marks of the active window instead   IDENT TOL keV (FWHM / 6)  ONLY SRC,...  NOESC
+IDENT DRAW          a label on each peak      IDENT WRITE file.txt [REPL]      IDENT LIB file / CLR  more lines (same format)
 DRIFT [kf] ID PEAK X   a peak through the time axis (y) of a 2D plot : slices of MIN 500 counts (SLICE N : N bins),
                     each fitted, factor = REF / x ; PEAK2 X2 (gain and offset)  WIN LO,HI  FWHM W  REF E [E2] | FIRST | ALL
                     TRACK (the window follows the peak)  X (the time on x)

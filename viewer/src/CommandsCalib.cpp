@@ -617,6 +617,10 @@ namespace Viewer {
 			this->DgateCommand(cmd);
 			return true;
 		}
+		if (v == "IDENT") {
+			this->IdentCommand(cmd);
+			return true;
+		}
 		if (v == "PEAKS") {
 			this->PeaksCommand(cmd);
 			return true;

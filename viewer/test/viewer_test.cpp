@@ -2304,6 +2304,121 @@ namespace {
 		Check(s.ErrorCount() == errors + 1, "MFIT DRAW STEP needs WOOD ON");
 	}
 
+	void TestIdent(const std::string& dir) {
+		const std::string none = dir + "/no_sources_ident.txt";
+		{
+			std::ofstream f(none);
+			f << "; nothing\n";
+		}
+		setenv("GENVIEWER_SOURCES", none.c_str(), 1);
+		auto eff = [](double e) {
+			const double x = std::log(e / 1000.0);
+			return std::exp(std::log(0.01) - 0.8 * x - 0.1 * x * x);
+		};
+		const std::vector<std::pair<double, double>> eu = {{121.7817, 28.53}, {244.6974, 7.55}, {344.2785, 26.59}, {411.1165, 2.237}, {443.9606, 2.827}, {778.9045, 12.93}, {867.380, 4.23}, {964.057, 14.51}, {1085.837, 10.11}, {1112.076, 13.67}, {1408.013, 20.87}};
+		// the sample (1 keV a bin, no CAL) : 137Cs, 60Co with its 1332 keV line twice as strong as it should be,
+		// all the 208Tl lines with the escapes of 2614.5, and a peak of nothing at 1234
+		const std::vector<std::pair<double, double>> tl = {{252.61, 0.78}, {277.371, 6.6}, {510.77, 22.6}, {583.187, 85.0}, {763.13, 1.79}, {860.557, 12.5}, {2614.511, 99.754}};
+		std::vector<std::array<double, 3>> peaks;
+		peaks.push_back({661.657, 1.5, eff(661.657) * 0.851 * 2e6});
+		peaks.push_back({1173.228, 1.5, eff(1173.228) * 0.9985 * 1e6});
+		peaks.push_back({1332.492, 1.5, 2.0 * eff(1332.492) * 0.999826 * 1e6});
+		for (const auto& [e, i] : tl) {
+			peaks.push_back({e, 1.5, eff(e) * i / 100.0 * 4e6});
+		}
+		peaks.push_back({2614.511 - 510.999, 1.5, 3000.0});
+		peaks.push_back({2614.511 - 1021.998, 1.5, 2000.0});
+		peaks.push_back({1234.0, 1.5, 5000.0});
+		const std::string path = dir + "/ident.root";
+		{
+			TFile f(path.c_str(), "RECREATE");
+			TH1D h("Id", "Id", 3000, 0, 3000);
+			Gauss(h, peaks);
+			h.Write();
+			TH1D g("Eu", "Eu", 2000, 0, 2000);
+			std::vector<std::array<double, 3>> e2;
+			for (const auto& [e, i] : eu) {
+				e2.push_back({e, 1.5, eff(e) * i / 100.0 * 1e7});
+			}
+			Gauss(g, e2);
+			g.Write();
+		}
+		// a source that shares the 661.7 line, with a strong line at 1500 that is not there
+		const std::string fake = dir + "/fake_lines.txt";
+		{
+			std::ofstream f(fake);
+			f << "FAKE  661.6  0.1  50  1\nFAKE  1500.0  0.1  80  1\n";
+		}
+		std::vector<std::string> out;
+		Viewer::Session s([&out](const std::string& l) { out.push_back(l); }, true);
+		int errors = s.ErrorCount();
+		Run(s, {"IN " + path, "IDENT"}, out);
+		Check(s.ErrorCount() == errors + 1, "IDENT with an empty CALF list is an error");
+		for (const auto& p : peaks) {
+			Run(s, {"PZOT", "PK " + std::to_string(p[0]), "GFIT Id," + std::to_string(p[0] - 7) + "," + std::to_string(p[0] + 7)}, out);
+		}
+		Run(s, {"IDENT LIB " + fake, "IDENT PLOT Id"}, out);
+		const auto& ip = s.GetIdentPeaks();
+		const auto& iso = s.GetIdentIsotopes();
+		auto peakat = [&](double e) -> const Viewer::IdentPeak* {
+			for (const auto& p : s.GetIdentPeaks()) {
+				if (std::fabs(p.e - e) < 1.0) {
+					return &p;
+				}
+			}
+			return nullptr;
+		};
+		auto rankof = [&](const std::string& src) -> int {
+			for (size_t k = 0; k < s.GetIdentIsotopes().size(); ++k) {
+				if (s.GetIdentIsotopes()[k].source == src) {
+					return static_cast<int>(k);
+				}
+			}
+			return -1;
+		};
+		const auto* cs = peakat(661.657);
+		Check(ip.size() == peaks.size() and cs and not cs->cands.empty() and cs->cands.front().source == "CS137" and Contains(out, "no CAL and no ECAL"), "IDENT : the 661.7 peak is 137Cs first");
+		Check(rankof("CS137") >= 0 and rankof("FAKE") > rankof("CS137") and Contains(out, "1500 (80 %) : unlikely"), "a source sharing one line but missing a strong one ranks below, unlikely");
+		const int rco = rankof("CO60"), rtl = rankof("TL208");
+		Check(rco >= 0 and iso[static_cast<size_t>(rco)].matched.size() == 2 and rtl >= 0 and iso[static_cast<size_t>(rtl)].matched.size() == tl.size() and iso[static_cast<size_t>(rtl)].missing.empty(), "60Co with both lines, 208Tl with all seven and none missing");
+		const auto* se = peakat(2614.511 - 510.999);
+		const auto* de = peakat(2614.511 - 1021.998);
+		const auto* nothing = peakat(1234.0);
+		Check(se and not se->cands.empty() and se->cands.front().kind == "SE of 2614.511" and de and not de->cands.empty() and de->cands.front().kind == "DE of 2614.511", "the single and double escapes of 2614.5 are named");
+		Check(nothing and nothing->cands.empty() and Contains(out, "none"), "a peak of no line : none");
+		Run(s, {"IDENT PLOT Id TOL 5"}, out);
+		const auto* wide = peakat(1234.0);
+		Check(wide and std::any_of(wide->cands.begin(), wide->cands.end(), [](const Viewer::IdentCand& c) { return c.source == "BI214" and Near(c.eline, 1238.122, 1e-6); }), "TOL 5 : 1234 within reach of 214Bi 1238.1");
+		Run(s, {"IDENT PLOT Id ONLY CO60,CS137"}, out);
+		Check(s.GetIdentIsotopes().size() == 2, "ONLY CO60,CS137 : those two");
+		Run(s, {"IDENT PLOT Id NOESC"}, out);
+		const auto* se2 = peakat(2614.511 - 510.999);
+		Check(se2 and (se2->cands.empty() or se2->cands.front().kind.rfind("SE", 0) != 0), "NOESC : no escapes");
+
+		// with EFF : the 1332 keV area does not follow its intensity
+		for (const auto& [e, i] : eu) {
+			Run(s, {"PZOT", "PK " + std::to_string(e), "GFIT Eu," + std::to_string(e - 7) + "," + std::to_string(e + 7)}, out);
+		}
+		Run(s, {"CALF MATCH EU152", "EFF ADD EU152 LIVE 3600", "EFF REL", "EFF DEG 2", "IDENT PLOT Id"}, out);
+		const int rco2 = rankof("CO60"), rtl2 = rankof("TL208");
+		Check(rco2 >= 0 and s.GetIdentIsotopes()[static_cast<size_t>(rco2)].note.find("1332.492 keV peak has") != std::string::npos and rtl2 >= 0 and s.GetIdentIsotopes()[static_cast<size_t>(rtl2)].note.empty() and Contains(out, "the areas follow the intensities"), "with EFF : 60Co's 1332 line too strong is flagged, 208Tl follows its intensities");
+
+		// the FIND marks
+		Run(s, {"D Id", "FIND 5,3.5", "D Id", "IDENT FIND"}, out);
+		const auto* cs2 = peakat(661.657);
+		Check(cs2 and not cs2->cands.empty() and cs2->cands.front().source == "CS137", "IDENT FIND : the FIND marks, 661.7 as 137Cs");
+		errors = s.ErrorCount();
+		Run(s, {"IDENT PLOT Id", "IDENT DRAW"}, out);
+		Check(s.ErrorCount() == errors and Contains(out, "IDENT DRAW : "), "IDENT DRAW labels the peaks");
+		const std::string file = dir + "/ident.txt";
+		Run(s, {"IDENT WRITE " + file}, out);
+		Check(std::filesystem::exists(file), "IDENT WRITE");
+		errors = s.ErrorCount();
+		Run(s, {"IDENT WRITE " + file, "IDENT ONLY NOPE", "IDENT LIB /no/such/file"}, out);
+		Check(s.ErrorCount() == errors + 3, "errors : WRITE over a file, ONLY a source of no file, LIB of no file");
+		unsetenv("GENVIEWER_SOURCES");
+	}
+
 	void TestDgate(const std::string& dir) {
 		const std::string path = dir + "/dgate.root";
 		TRandom3 rng(2468);
@@ -2826,6 +2941,7 @@ int main() {
 	TestFitLimits(dir);
 	TestPeaks(dir);
 	TestDgate(dir);
+	TestIdent(dir);
 	TestSave(dir);
 	// GENVIEWER_TEST_KEEP keeps the files, to look at the PNGs
 	if (std::getenv("GENVIEWER_TEST_KEEP") == nullptr) {

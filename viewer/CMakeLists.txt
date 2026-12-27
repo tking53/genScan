@@ -57,4 +57,4 @@ if(CMAKE_BUILD_TYPE STREQUAL "Debug" OR CMAKE_BUILD_TYPE STREQUAL "RelWithDebInf
 endif()
 
 install(TARGETS ${EXE_LIST} DESTINATION bin)
-install(FILES data/gamma_sources.txt DESTINATION share/genviewer)
+install(FILES data/gamma_sources.txt data/background_lines.txt DESTINATION share/genviewer)

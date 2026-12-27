@@ -7,11 +7,13 @@
 ; Your own file (~/.genviewer_sources, or the file GENVIEWER_SOURCES names) is read after this one in
 ; the same format ; a source there replaces the one of the same name here.
 ;
-; The values are those of NNDC / ENSDF (nndc.bnl.gov) as written down by Claude on 2026-12-26 :
-; NOT YET CHECKED against NNDC. Check a line before you rely on it, and correct it here.
+; The values are those of NNDC NuDat 3 (nndc.bnl.gov/nudat3, the ENSDF decay data), checked line by line against
+; its decay radiation pages by Claude on 2026-12-27 (the energies also against the IAEA LiveChart, the same
+; evaluations). TH228 : the chain values, 212Pb 238.632, 212Bi 727.330, and the 208Tl lines times the alpha branch of
+; 212Bi (35.94 +- 0.06 %) : 583.187 85.0 +- 0.3, 860.557 12.50 +- 0.10, 2614.511 99.754 +- 0.004 per 208Tl decay.
 ; Intensities are photons per 100 decays of the parent (TH228 : per decay of 228Th with its daughters).
 
-CO60    HALFLIFE   5.2714  y
+CO60    HALFLIFE   1925.28 d
 CO60    1173.228   0.003   99.85    0.03
 CO60    1332.492   0.004   99.9826  0.0006
 CO60    2505.692   0.005   -        sum
@@ -20,8 +22,8 @@ CS137   HALFLIFE   30.08   y
 CS137    661.657   0.003   85.10    0.20
 
 NA22    HALFLIFE   2.6018  y
-NA22     510.999   0.001   180.7    0.2
-NA22    1274.537   0.007   99.94    0.13
+NA22     510.999   0.001   179.91   0.18
+NA22    1274.537   0.007   99.940   0.014
 NA22    1785.536   0.007   -        sum
 
 BA133   HALFLIFE   10.551  y
@@ -35,7 +37,7 @@ EU152   HALFLIFE   13.517  y
 EU152    121.7817  0.0003  28.53    0.16
 EU152    244.6974  0.0008   7.55    0.04
 EU152    344.2785  0.0012  26.59    0.20
-EU152    411.1165  0.0012   2.237   0.010
+EU152    411.1165  0.0012   2.237   0.013
 EU152    443.9606  0.0016   2.827   0.014
 EU152    778.9045  0.0024  12.93    0.08
 EU152    867.380   0.003    4.23    0.03
@@ -49,12 +51,12 @@ BI207    569.698   0.002   97.75    0.03
 BI207   1063.656   0.003   74.5     0.3
 BI207   1770.228   0.009    6.87    0.03
 
-TH228   HALFLIFE   1.9116  y
+TH228   HALFLIFE   1.9125  y
 TH228    238.632   0.002   43.6     0.5
-TH228    583.187   0.002   30.4     0.2
+TH228    583.187   0.002   30.55    0.12
 TH228    727.330   0.009    6.67    0.09
-TH228    860.557   0.004    4.5     0.04
-TH228   2614.511   0.010   35.6     0.2
+TH228    860.557   0.004    4.49    0.04
+TH228   2614.511   0.010   35.85    0.06
 
 K40     HALFLIFE   1.248e9 y
-K40     1460.822   0.006   10.66    0.17
+K40     1460.820   0.005   10.66    0.17
