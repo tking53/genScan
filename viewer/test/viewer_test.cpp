@@ -2311,6 +2311,7 @@ namespace {
 			f << "; nothing\n";
 		}
 		setenv("GENVIEWER_SOURCES", none.c_str(), 1);
+		setenv("GENVIEWER_IDENT_LINES", (dir + "/no_ident_lines.txt").c_str(), 1);
 		auto eff = [](double e) {
 			const double x = std::log(e / 1000.0);
 			return std::exp(std::log(0.01) - 0.8 * x - 0.1 * x * x);
@@ -2417,6 +2418,112 @@ namespace {
 		Run(s, {"IDENT WRITE " + file, "IDENT ONLY NOPE", "IDENT LIB /no/such/file"}, out);
 		Check(s.ErrorCount() == errors + 3, "errors : WRITE over a file, ONLY a source of no file, LIB of no file");
 		unsetenv("GENVIEWER_SOURCES");
+	}
+
+	void TestIdentGet(const std::string& dir) {
+		// saved answers of the IAEA LiveChart (2026-12-27) : 60Co as it came, 134Sb cut down
+		const std::string fetch = dir + "/fetch";
+		std::filesystem::create_directories(fetch);
+		{
+			std::ofstream f(fetch + "/60co_g.csv");
+			f << R"CSV(energy,unc_en,intensity,unc_i,start_level_hl,start_level_energy,end_level_hl,end_level_energy,multipolarity,mixing_ratio,unc_mr,conversion_coeff,unc_cc,p_z,p_n,p_symbol,p_energy_shift,p_energy,unc_pe,jp,half_life,operator_hl,unc_hl,unit_hl,half_life_sec,unc_hls,decay,decay_%,unc_d,q,unc_q,d_z,d_n,d_symbol,ensdf_publication_cut-off,ensdf_authors,Extraction_date
+58.603,0.007,2.07,0.03,628.02,58.603,166342868.19726935,0.0,M3+(E4),0.02,LT,47.3,,27,33,Co,,58.59,0.01,2+,10.467,,6,m,628.02,0.36,IT,99.75,0.03,,,27,33,Co,31-Dec-2012,E. BROWNE and  J. K. TULI,2026-12-27
+347.14,0.07,0.0075,0.0004,0.0000000000033,2505.748,,2158.612,[E2],,,0.00557,,27,33,Co,,0,,5+,1925.28,,14,d,166344192,12096,B-,100,,2822.81,21,28,32,Ni,31-Dec-2012,E. BROWNE and  J. K. TULI,2026-12-27
+826.1,0.03,0.0076,0.0008,,2158.612,0.0000000000009,1332.508,M1+E2,0.9,3,0.000337,,27,33,Co,,0,,5+,1925.28,,14,d,166344192,12096,B-,100,,2822.81,21,28,32,Ni,31-Dec-2012,E. BROWNE and  J. K. TULI,2026-12-27
+826.1,0.03,0.0078,0.0009,,2158.613,,1332.508,,,,,,27,33,Co,,58.59,0.01,2+,10.467,,6,m,628.02,0.36,B-,0.25,0.03,2822.81,21,28,32,Ni,31-Dec-2012,E. BROWNE and  J. K. TULI,2026-12-27
+1173.228,0.003,99.85,0.03,0.0000000000033,2505.748,0.0000000000009,1332.508,E2(+M3),-0.0025,22,0.0001722,,27,33,Co,,0,,5+,1925.28,,14,d,166344192,12096,B-,100,,2822.81,21,28,32,Ni,31-Dec-2012,E. BROWNE and  J. K. TULI,2026-12-27
+1332.492,0.004,99.9826,0.0006,0.0000000000009,1332.508,,0.0,E2,,,0.0001625,,27,33,Co,,0,,5+,1925.28,,14,d,166344192,12096,B-,100,,2822.81,21,28,32,Ni,31-Dec-2012,E. BROWNE and  J. K. TULI,2026-12-27
+1332.492,0.004,0.25,0.03,,1332.508,,0.0,,,,,,27,33,Co,,58.59,0.01,2+,10.467,,6,m,628.02,0.36,B-,0.25,0.03,2822.81,21,28,32,Ni,31-Dec-2012,E. BROWNE and  J. K. TULI,2026-12-27
+2158.57,0.03,0.0012,0.0002,,2158.612,,0.0,[E2],,,0.000439,,27,33,Co,,0,,5+,1925.28,,14,d,166344192,12096,B-,100,,2822.81,21,28,32,Ni,31-Dec-2012,E. BROWNE and  J. K. TULI,2026-12-27
+2158.57,0.03,0.00075,0.00009,,2158.613,,0.0,,,,,,27,33,Co,,58.59,0.01,2+,10.467,,6,m,628.02,0.36,B-,0.25,0.03,2822.81,21,28,32,Ni,31-Dec-2012,E. BROWNE and  J. K. TULI,2026-12-27
+2505.692,0.005,0.000002,0.0000004,0.0000000000033,2505.748,,0.0,E4,,,8.63E-5,,27,33,Co,,0,,5+,1925.28,,14,d,166344192,12096,B-,100,,2822.81,21,28,32,Ni,31-Dec-2012,E. BROWNE and  J. K. TULI,2026-12-27
+0.8,,0.9340234092,0.06533153756451218,,,,,,,,,,27,33,Co,,58.59,0.01,2+,10.467,,6,m,628.02,0.36,IT,99.75,0.03,,,27,33,Co,31-Dec-2012,E. BROWNE and  J. K. TULI,2026-12-27
+0.874,,0.00032925827471659585,0.00001599178461120593,,,,,,,,,,27,33,Co,,0,,5+,1925.28,,14,d,166344192,12096,B-,100,,2822.81,21,28,32,Ni,31-Dec-2012,E. BROWNE and  J. K. TULI,2026-12-27
+6.915,,9.410733783957236,0.13569455013944207,,,,,,,,,,27,33,Co,,58.59,0.01,2+,10.467,,6,m,628.02,0.36,IT,99.75,0.03,,,27,33,Co,31-Dec-2012,E. BROWNE and  J. K. TULI,2026-12-27
+6.93,,18.394710289204916,0.24953970114705618,,,,,,,,,,27,33,Co,,58.59,0.01,2+,10.467,,6,m,628.02,0.36,IT,99.75,0.03,,,27,33,Co,31-Dec-2012,E. BROWNE and  J. K. TULI,2026-12-27
+7.461,,0.00330765880354868,0.00004886761539044129,,,,,,,,,,27,33,Co,,0,,5+,1925.28,,14,d,166344192,12096,B-,100,,2822.81,21,28,32,Ni,31-Dec-2012,E. BROWNE and  J. K. TULI,2026-12-27
+7.478,,0.0064552279538420765,0.00009001948762032897,,,,,,,,,,27,33,Co,,0,,5+,1925.28,,14,d,166344192,12096,B-,100,,2822.81,21,28,32,Ni,31-Dec-2012,E. BROWNE and  J. K. TULI,2026-12-27
+7.677,,3.8149069268378475,0.06445047823781745,,,,,,,,,,27,33,Co,,58.59,0.01,2+,10.467,,6,m,628.02,0.36,IT,99.75,0.03,,,27,33,Co,31-Dec-2012,E. BROWNE and  J. K. TULI,2026-12-27
+7.677,,3.8149069268378475,0.06445047823781745,,,,,,,,,,27,33,Co,,58.59,0.01,2+,10.467,,6,m,628.02,0.36,IT,99.75,0.03,,,27,33,Co,31-Dec-2012,E. BROWNE and  J. K. TULI,2026-12-27
+8.296,,0.0013453257951684461,0.000023104962776745224,,,,,,,,,,27,33,Co,,0,,5+,1925.28,,14,d,166344192,12096,B-,100,,2822.81,21,28,32,Ni,31-Dec-2012,E. BROWNE and  J. K. TULI,2026-12-27
+8.296,,0.0013453257951684461,0.000023104962776745228,,,,,,,,,,27,33,Co,,0,,5+,1925.28,,14,d,166344192,12096,B-,100,,2822.81,21,28,32,Ni,31-Dec-2012,E. BROWNE and  J. K. TULI,2026-12-27)CSV" << "\n";
+		}
+		{
+			std::ofstream f(fetch + "/134sb_g.csv");
+			f << R"CSV(energy,unc_en,intensity,unc_i,start_level_hl,start_level_energy,end_level_hl,end_level_energy,multipolarity,mixing_ratio,unc_mr,conversion_coeff,unc_cc,p_z,p_n,p_symbol,p_energy_shift,p_energy,unc_pe,jp,half_life,operator_hl,unc_hl,unit_hl,half_life_sec,unc_hls,decay,decay_%,unc_d,q,unc_q,d_z,d_n,d_symbol,ensdf_publication_cut-off,ensdf_authors,Extraction_date
+52.8,0.2,0.03,0.01,,,,,,,,,,51,83,Sb,,0,,(0-),0.78,,6,s,0.78,0.06,B-,100,,8515,4,52,82,Te,31-Jul-2004,A.A. Sonzogni,2026-12-27
+115.2,0.1,49,3,0.0000001641,1691.32,0.00000000136,1576.11,E2,,,1.039,,51,83,Sb,,279,1,(7-),10.07,,5,s,10.07,0.05,B-,100,,8515,4,52,82,Te,31-Jul-2004,A.A. Sonzogni,2026-12-27
+166.93,0.2,0.12,0.02,0.000000001,2631.29,0.000000001,2464.38,[M1],,,0.1643,,51,83,Sb,,0,,(0-),0.78,,6,s,0.78,0.06,B-,100,,8515,4,52,82,Te,31-Jul-2004,A.A. Sonzogni,2026-12-27
+297,0.1,97,5,0.00000000136,1576.11,0.00000000017,1279.11,E2,,,0.0399,,51,83,Sb,,279,1,(7-),10.07,,5,s,10.07,0.05,B-,100,,8515,4,52,82,Te,31-Jul-2004,A.A. Sonzogni,2026-12-27
+706.3,0.1,57,3,0.000000000016,2397.63,0.0000001641,1691.32,M1 E2,,,,,51,83,Sb,,279,1,(7-),10.07,,5,s,10.07,0.05,B-,100,,8515,4,52,82,Te,31-Jul-2004,A.A. Sonzogni,2026-12-27
+1279.01,0.1,1.1,0.5,,1279.04,2508,0.0,[E2],,,0.00086,,51,83,Sb,,0,,(0-),0.78,,6,s,0.78,0.06,B-,100,,8515,4,52,82,Te,31-Jul-2004,A.A. Sonzogni,2026-12-27
+1279.1,0.1,100,5,0.00000000017,1279.11,2508,0.0,[E2],,,0.00086,,51,83,Sb,,279,1,(7-),10.07,,5,s,10.07,0.05,B-,100,,8515,4,52,82,Te,31-Jul-2004,A.A. Sonzogni,2026-12-27
+1352.14,0.2,0.93,0.05,0.000000001,2631.29,,1279.04,,,,,,51,83,Sb,,0,,(0-),0.78,,6,s,0.78,0.06,B-,100,,8515,4,52,82,Te,31-Jul-2004,A.A. Sonzogni,2026-12-27
+2631.47,0.3,0.96,0.07,0.000000001,2631.29,2508,0.0,,,,,,51,83,Sb,,0,,(0-),0.78,,6,s,0.78,0.06,B-,100,,8515,4,52,82,Te,31-Jul-2004,A.A. Sonzogni,2026-12-27
+4.135,,4.17830751038,0.4110955024717143,,,,,,,,,,51,83,Sb,,279,1,(7-),10.07,,5,s,10.07,0.05,B-,100,,8515,4,52,82,Te,31-Jul-2004,A.A. Sonzogni,2026-12-27
+4.135,,0.0016043063004,0.0002379181909451518,,,,,,,,,,51,83,Sb,,0,,(0-),0.78,,6,s,0.78,0.06,B-,100,,8515,4,52,82,Te,31-Jul-2004,A.A. Sonzogni,2026-12-27
+27.202,,10.09336246890522,1.0398496215532784,,,,,,,,,,51,83,Sb,,279,1,(7-),10.07,,5,s,10.07,0.05,B-,100,,8515,4,52,82,Te,31-Jul-2004,A.A. Sonzogni,2026-12-27
+27.202,,0.0044378424483693234,0.0007149683922826973,,,,,,,,,,51,83,Sb,,0,,(0-),0.78,,6,s,0.78,0.06,B-,100,,8515,4,52,82,Te,31-Jul-2004,A.A. Sonzogni,2026-12-27
+27.473,,0.008264138637559261,0.001330856276156435,,,,,,,,,,51,83,Sb,,0,,(0-),0.78,,6,s,0.78,0.06,B-,100,,8515,4,52,82,Te,31-Jul-2004,A.A. Sonzogni,2026-12-27)CSV" << "\n";
+		}
+		{
+			std::ofstream f(fetch + "/999xx_g.csv");
+			f << "0\n";
+		}
+		const std::string lines = dir + "/ident_lines.txt";
+		setenv("GENVIEWER_IDENT_FETCH_DIR", fetch.c_str(), 1);
+		setenv("GENVIEWER_IDENT_LINES", lines.c_str(), 1);
+		std::vector<std::string> out;
+		Viewer::Session s([&out](const std::string& l) { out.push_back(l); }, true);
+		Run(s, {"IDENT GET 60CO SHOW"}, out);
+		Check(not std::filesystem::exists(lines) and Contains(out, "SHOW : nothing written") and Contains(out, "1173.228 (99.85 %) 1332.492 (99.98 %)"), "IDENT GET SHOW : the lines of 60Co (NuDat : 1173.228 99.85 %, 1332.492 99.9826 %), nothing written");
+		Run(s, {"IDENT GET co60"}, out);
+		std::vector<std::string> problems;
+		std::map<std::string, std::vector<Viewer::GammaLine>> t;
+		Viewer::ReadSources(lines, t, problems);
+		Check(t.count("CO60") and t["CO60"].size() == 2 and Near(t["CO60"][0].e, 1173.228, 1e-9) and Near(*t["CO60"][0].intensity, 99.85, 1e-9) and Near(*t["CO60"][1].dintensity, 0.0006, 1e-12) and t["CO60"][0].halflife and Near(*t["CO60"][0].halflife, 1925.28 * 86400.0, 1.0), "IDENT GET : 60Co written, energies, intensities, errors and the half-life");
+		Check(t.count("CO60M") and t["CO60M"].front().halflife and Near(*t["CO60M"].front().halflife, 10.467 * 60.0, 1e-6), "the isomer 60mCo (10.467 m) is its own source CO60M");
+		// a hand edit stays, a nuclide fetched again replaces its block
+		{
+			std::ofstream f(lines, std::ios::app);
+			f << "MINE  1000.0  0.1  50\n";
+		}
+		Run(s, {"IDENT GET 134Sb MIN 1", "IDENT GET 60co"}, out);
+		t.clear();
+		Viewer::ReadSources(lines, t, problems);
+		std::ifstream in(lines);
+		std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+		size_t blocks = 0;
+		for (size_t at = text.find("; CO60 : "); at != std::string::npos; at = text.find("; CO60 : ", at + 1)) {
+			++blocks;
+		}
+		Check(t.count("MINE") and blocks == 1 and t["CO60"].size() == 2, "a hand edit is kept, 60Co fetched again has one block");
+		bool nox = true;
+		for (const auto& [n, ls] : t) {
+			for (const auto& l : ls) {
+				nox = nox and l.e > 40.0;
+			}
+		}
+		Check(t.count("SB134") and t.count("SB134M") and t["SB134"].size() == 1 and Near(t["SB134"][0].e, 1279.01, 1e-9) and t["SB134M"].size() == 4 and nox, "134Sb MIN 1 : the ground state (1279.01, 1.1 %) and the 10 s isomer apart, the X-rays and weaker lines left out");
+		int errors = s.ErrorCount();
+		Run(s, {"IDENT GET 999XX", "IDENT GET 13X3", "IDENT GET"}, out);
+		Check(s.ErrorCount() == errors + 3 and Contains(out, "no gamma-ray data"), "errors : an unknown nuclide, not a nuclide name, no nuclide");
+		// IDENT reads the file
+		const std::string path = dir + "/identget.root";
+		{
+			TFile f(path.c_str(), "RECREATE");
+			TH1D h("Ig", "Ig", 2000, 0, 2000);
+			Gauss(h, {{297.0, 1.5, 50000.0}, {706.3, 1.5, 30000.0}, {1279.1, 1.5, 40000.0}, {115.2, 1.5, 30000.0}});
+			h.Write();
+		}
+		Run(s, {"IN " + path}, out);
+		for (double e : {115.2, 297.0, 706.3, 1279.1}) {
+			Run(s, {"PZOT", "PK " + std::to_string(e), "GFIT Ig," + std::to_string(e - 7) + "," + std::to_string(e + 7)}, out);
+		}
+		Run(s, {"IDENT"}, out);
+		Check(not s.GetIdentIsotopes().empty() and s.GetIdentIsotopes().front().source == "SB134M" and s.GetIdentIsotopes().front().matched.size() == 4, "IDENT uses the fetched lines : 134mSb first, four lines");
+		unsetenv("GENVIEWER_IDENT_FETCH_DIR");
+		unsetenv("GENVIEWER_IDENT_LINES");
 	}
 
 	void TestDgate(const std::string& dir) {
@@ -2942,6 +3049,7 @@ int main() {
 	TestPeaks(dir);
 	TestDgate(dir);
 	TestIdent(dir);
+	TestIdentGet(dir);
 	TestSave(dir);
 	// GENVIEWER_TEST_KEEP keeps the files, to look at the PNGs
 	if (std::getenv("GENVIEWER_TEST_KEEP") == nullptr) {

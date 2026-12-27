@@ -201,6 +201,8 @@ IDENT [PLOT name]   which sources the CALF peaks could be : the lines within 3 s
                     escapes and sums of the lines seen ; the lines of gamma_sources.txt, background_lines.txt, yours
 IDENT FIND          the FIND marks of the active window instead   IDENT TOL keV (FWHM / 6)  ONLY SRC,...  NOESC
 IDENT DRAW          a label on each peak      IDENT WRITE file.txt [REPL]      IDENT LIB file / CLR  more lines (same format)
+IDENT GET NUC ... [MIN %] [SHOW]  the gamma rays (MIN 0.5 %) of 132SN 134SB ... from the IAEA LiveChart (ENSDF, curl, only the
+                    names are sent) to ~/.genviewer_ident_lines (GENVIEWER_IDENT_LINES), isomers as SB134M ; SHOW : not written
 DRIFT [kf] ID PEAK X   a peak through the time axis (y) of a 2D plot : slices of MIN 500 counts (SLICE N : N bins),
                     each fitted, factor = REF / x ; PEAK2 X2 (gain and offset)  WIN LO,HI  FWHM W  REF E [E2] | FIRST | ALL
                     TRACK (the window follows the peak)  X (the time on x)

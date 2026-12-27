@@ -1,6 +1,8 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstdio>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
@@ -8,6 +10,8 @@
 #include <set>
 #include <sstream>
 #include <stdexcept>
+
+#include <sys/wait.h>
 
 #include "Calibration.hpp"
 #include "Render.hpp"
@@ -71,6 +75,10 @@ namespace Viewer {
 			this->IdentDraw();
 			return;
 		}
+		if (what == "GET") {
+			this->IdentGet(cmd);
+			return;
+		}
 		if (what == "WRITE") {
 			if (cmd.args.size() < 2) {
 				throw std::runtime_error("IDENT WRITE file.txt [REPL]");
@@ -119,7 +127,7 @@ namespace Viewer {
 					throw std::runtime_error("IDENT ONLY SRC,SRC ... : the sources to try");
 				}
 			} else {
-				throw std::runtime_error("IDENT [PLOT name] [FIND] [TOL keV] [ONLY SRC,...] [NOESC]  IDENT DRAW  IDENT WRITE file.txt [REPL]  IDENT LIB [file|CLR]");
+				throw std::runtime_error("IDENT [PLOT name] [FIND] [TOL keV] [ONLY SRC,...] [NOESC]  IDENT DRAW  IDENT WRITE file.txt [REPL]  IDENT LIB [file|CLR]  IDENT GET NUC ... [MIN %] [SHOW]");
 			}
 		}
 		// the energy of a position : ECAL of the fits, else CAL, and its slope
@@ -481,6 +489,97 @@ namespace Viewer {
 		this->IdentPeaks = peaks;
 		this->IdentIsotopes = isotopes;
 		this->IdentText = out.str();
+		this->Out(out.str());
+		this->ToLog(out.str());
+	}
+
+	void Session::IdentGet(const CommandLine& cmd) {
+		double minimum = 0.5;
+		bool show = false;
+		std::vector<std::pair<std::string, std::string>> nuclides;
+		for (size_t ii = 1; ii < cmd.args.size(); ++ii) {
+			const std::string up = cmd.Upper(ii);
+			if (up == "MIN") {
+				if (ii + 1 >= cmd.args.size() or not this->Syms.Number(cmd.args[ii + 1], minimum) or minimum < 0.0) {
+					throw std::runtime_error("IDENT GET ... MIN %  : the gamma rays of at least that intensity per 100 decays");
+				}
+				++ii;
+			} else if (up == "SHOW") {
+				show = true;
+			} else {
+				std::string api, name;
+				if (not NuclideNames(cmd.args[ii], api, name)) {
+					throw std::runtime_error("IDENT GET : " + cmd.args[ii] + " is not a nuclide (132SN, SN132 or 132Sn)");
+				}
+				nuclides.push_back({api, name});
+			}
+		}
+		if (nuclides.empty()) {
+			throw std::runtime_error("IDENT GET NUC [NUC ...] [MIN %] [SHOW] : the gamma rays of the nuclides from the IAEA LiveChart (ENSDF)");
+		}
+		// the answer of the LiveChart : curl, or the saved answers of a directory (GENVIEWER_IDENT_FETCH_DIR, the tests)
+		auto fetch = [&](const std::string& api) {
+			std::string text;
+			if (const char* dir = std::getenv("GENVIEWER_IDENT_FETCH_DIR"); dir != nullptr and *dir != '\0') {
+				std::ifstream in(std::string(dir) + "/" + api + "_g.csv");
+				if (not in) {
+					throw std::runtime_error("IDENT GET : no saved answer " + std::string(dir) + "/" + api + "_g.csv");
+				}
+				std::ostringstream s;
+				s << in.rdbuf();
+				return s.str();
+			}
+			// api is digits and letters only (NuclideNames), nothing else goes into the command
+			const std::string command = "curl -s -f -m 30 -A GenViewer 'https://nds.iaea.org/relnsd/v1/data?fields=decay_rads&nuclides=" + api + "&rad_types=g' 2>/dev/null";
+			FILE* pipe = popen(command.c_str(), "r");
+			if (pipe == nullptr) {
+				throw std::runtime_error("IDENT GET : unable to run curl");
+			}
+			char buffer[4096];
+			size_t n = 0;
+			while ((n = fread(buffer, 1, sizeof(buffer), pipe)) > 0) {
+				text.append(buffer, n);
+			}
+			const int status = pclose(pipe);
+			if (status != 0) {
+				throw std::runtime_error("IDENT GET : curl failed for " + api + " (" + (WIFEXITED(status) and WEXITSTATUS(status) == 127 ? std::string("curl is not installed") : "no network, or the LiveChart did not answer, exit " + std::to_string(WIFEXITED(status) ? WEXITSTATUS(status) : status)) + ")");
+			}
+			return text;
+		};
+		char date[16] = {0};
+		const std::time_t now = std::time(nullptr);
+		std::strftime(date, sizeof(date), "%Y-%m-%d", std::localtime(&now));
+		const std::string stamp = "IAEA LiveChart (nds.iaea.org/relnsd), fetched " + std::string(date) + " by IDENT GET, gamma rays of " + FormatValue(minimum, 3) + " % or more";
+		std::vector<FetchedSource> all;
+		std::ostringstream out;
+		for (const auto& [api, name] : nuclides) {
+			std::string error;
+			auto got = ParseLiveChart(fetch(api), name, minimum, error);
+			if (got.empty()) {
+				throw std::runtime_error("IDENT GET " + name + " : " + error + ", nothing written");
+			}
+			for (const auto& s : got) {
+				out << s.name << (s.level > 0.0 ? " (the isomer at " + FormatValue(s.level, 6) + " keV)" : std::string()) << (s.halflife ? ", T1/2 " + FormatValue(s.halflife->first, 6) + " " + s.halflife->second : std::string()) << ", ENSDF " << s.evaluation << " : " << s.lines.size() << " gamma rays of " << FormatValue(minimum, 3) << " % or more (" << s.weak << " weaker, " << s.xrays << " X-rays left out)";
+				for (size_t k = 0; k < s.lines.size() and k < 12; ++k) {
+					out << (k == 0 ? "\n   " : " ") << FormatValue(s.lines[k].e, 7) << " (" << FormatValue(s.lines[k].intensity.value_or(0.0), 4) << " %)";
+				}
+				if (s.lines.size() > 12) {
+					out << " ...";
+				}
+				out << "\n";
+				all.push_back(s);
+			}
+		}
+		const std::string path = IdentLinesPath();
+		if (show) {
+			out << "SHOW : nothing written (IDENT GET without SHOW writes them to " << path << ")";
+		} else {
+			std::string error;
+			if (not UpdateLineFile(path, all, stamp, error)) {
+				throw std::runtime_error("IDENT GET : " + error);
+			}
+			out << "written to " << path << " (IDENT reads it ; edit it as you like, a nuclide fetched again replaces its block)";
+		}
 		this->Out(out.str());
 		this->ToLog(out.str());
 	}

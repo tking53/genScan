@@ -583,6 +583,7 @@ namespace Viewer {
 		void IdentCommand(const CommandLine& cmd);
 		void IdentRun(const CommandLine& cmd);
 		void IdentDraw();
+		void IdentGet(const CommandLine& cmd);
 		/// DRIFT (CommandsDrift.cpp)
 		void DriftCommand(const CommandLine& cmd);
 		void DriftRun(const CommandLine& cmd);

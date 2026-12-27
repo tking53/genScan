@@ -41,6 +41,25 @@ namespace Viewer {
 	std::map<std::string, std::vector<GammaLine>> LoadSources(std::vector<std::string>& files, std::vector<std::string>& problems);
 	/// IDENT : gamma_sources.txt, background_lines.txt, the user's file, then the files of IDENT LIB, in that order
 	std::map<std::string, std::vector<GammaLine>> LoadIdentLines(const std::vector<std::string>& extra, std::vector<std::string>& files, std::vector<std::string>& problems);
+	/// IDENT GET : the decays of one parent level (0 : the ground state) from the IAEA LiveChart, the gamma rays kept
+	/// and how many X-rays and weaker lines were left out
+	struct FetchedSource {
+		std::string name, evaluation;
+		double level = 0.0;
+		std::optional<std::pair<double, std::string>> halflife;
+		std::vector<GammaLine> lines;
+		int xrays = 0, weak = 0;
+	};
+	/// the file of IDENT GET : GENVIEWER_IDENT_LINES, else ~/.genviewer_ident_lines
+	std::string IdentLinesPath();
+	/// 132SN, SN132, 132Sn : api 132sn (the LiveChart's name), name SN132 ; false for anything else
+	bool NuclideNames(const std::string& in, std::string& api, std::string& name);
+	/// the CSV of the LiveChart (fields=decay_rads, rad_types=g) : the ground state as name, the isomers as nameM (M1, M2 ...)
+	std::vector<FetchedSource> ParseLiveChart(const std::string& csv, const std::string& name, double minimum, std::string& error);
+	/// the lines of a source in the format of gamma_sources.txt, with a comment line naming where they come from
+	std::string LineBlock(const FetchedSource& s, const std::string& stamp);
+	/// the blocks of these sources replaced (or added) in the file, the rest kept
+	bool UpdateLineFile(const std::string& path, const std::vector<FetchedSource>& blocks, const std::string& stamp, std::string& error);
 	/// a file of the installed data (share/genviewer), or of the source tree when GenViewer runs from its build
 	std::string InstalledDataPath(const std::string& name);
 	/// the installed gamma_sources.txt, or the one of the source tree when GenViewer runs from its build

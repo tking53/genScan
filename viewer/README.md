@@ -291,6 +291,17 @@ Not done : gates on two energies, other models per gate, a background shape othe
 
 `background_lines.txt` has the natural background : K-40, the U-238 chain (RA226, PB214, BI214, PB210, PA234M), U-235, the Th-232 chain (AC228, PB212, BI212, TL208), the annihilation line and the Pb K X-rays, the gamma rays of at least 0.5 % per decay of each nuclide, from NNDC NuDat 3 (fetched 2026-12-27, the energies also found in the IAEA LiveChart). `gamma_sources.txt` was checked against NuDat at the same time; Na-22 511 (179.91 %), the errors of Na-22 1274.5 and Eu-152 411.1, the Th-228 chain intensities (2614.5 : 35.85 %), the Th-228 and Co-60 half-lives and the K-40 energy were corrected.
 
+### Your own isotopes from the nuclear data (IDENT GET)
+
+`IDENT GET 132SN 134SB ... [MIN %] [SHOW]` fetches the gamma rays of each nuclide from the IAEA LiveChart (nds.iaea.org/relnsd, the ENSDF evaluations, the same as NNDC NuDat) with curl, and writes them to `~/.genviewer_ident_lines` (or the file `GENVIEWER_IDENT_LINES` names) in the format of `gamma_sources.txt`. Only the nuclide names are sent. IDENT reads that file after your sources file; CALF MATCH and EFF do not.
+
+- MIN keeps the gamma rays of at least that intensity per 100 decays (0.5 %); X-rays are left out. Each block has a comment with the evaluation (authors, cut-off date) and the date it was fetched.
+- An isomer is its own source : 134Sb gives SB134 (0.78 s) and SB134M (10.07 s); several isomers are M1, M2 ...
+- A nuclide fetched again replaces its block, the rest of the file (your edits) stays. SHOW prints the lines and writes nothing.
+- No curl, no network or a nuclide the LiveChart does not know (or one without gamma rays) is an error and nothing is written.
+
+The LiveChart is used rather than NuDat because it answers programs with a CSV table; NuDat's pages are HTML for people. The two serve the same evaluations, but for some nuclides not the same version : Th-228's half-life is 1.9125 y on NuDat and 1.9116 y on the LiveChart, Ra-224's 3.66 d and 3.6316 d.
+
 ## Not included
 - Zeroing.
 - damm's other .his file editing (HOU, HGEN, HSET, HRAN, HZOT, FADD ...): use GenHMerge or ROOT macros.

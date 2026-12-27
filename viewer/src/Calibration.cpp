@@ -1,3 +1,5 @@
+#include <iomanip>
+#include <cctype>
 #include "Calibration.hpp"
 
 #include <algorithm>
@@ -187,7 +189,7 @@ namespace Viewer {
 			double value = 0.0;
 			// SOURCE HALFLIFE 5.2714 y
 			if (w.size() >= 2 and ToUpper(w[1]) == "HALFLIFE") {
-				static const std::map<std::string, double> units = {{"S", 1.0}, {"M", 60.0}, {"MIN", 60.0}, {"H", 3600.0}, {"D", 86400.0}, {"Y", DaysPerYear * 86400.0}};
+				static const std::map<std::string, double> units = {{"NS", 1e-9}, {"US", 1e-6}, {"MS", 1e-3}, {"S", 1.0}, {"M", 60.0}, {"MIN", 60.0}, {"H", 3600.0}, {"D", 86400.0}, {"Y", DaysPerYear * 86400.0}};
 				const auto unit = w.size() >= 4 ? units.find(ToUpper(w[3])) : units.end();
 				if (w.size() < 4 or not ParseNumber(w[2], value) or value <= 0.0 or unit == units.end()) {
 					problems.push_back(path + " line " + std::to_string(number) + " : SOURCE HALFLIFE VALUE s|m|h|d|y");
@@ -284,6 +286,10 @@ namespace Viewer {
 		if (not user.empty() and ReadSources(user, table, problems)) {
 			files.push_back(user);
 		}
+		// the lines IDENT GET fetched
+		if (const std::string got = IdentLinesPath(); std::filesystem::exists(got) and ReadSources(got, table, problems)) {
+			files.push_back(got);
+		}
 		for (const auto& path : extra) {
 			if (ReadSources(path, table, problems)) {
 				files.push_back(path);
@@ -292,6 +298,214 @@ namespace Viewer {
 			}
 		}
 		return table;
+	}
+
+	std::string IdentLinesPath() {
+		if (const char* env = std::getenv("GENVIEWER_IDENT_LINES"); env != nullptr and *env != '\0') {
+			return env;
+		}
+		if (const char* home = std::getenv("HOME"); home != nullptr) {
+			return std::string(home) + "/.genviewer_ident_lines";
+		}
+		return ".genviewer_ident_lines";
+	}
+
+	bool NuclideNames(const std::string& in, std::string& api, std::string& name) {
+		std::string letters, digits;
+		for (char c : in) {
+			if (std::isalpha(static_cast<unsigned char>(c))) {
+				letters += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+			} else if (std::isdigit(static_cast<unsigned char>(c))) {
+				digits += c;
+			} else {
+				return false;
+			}
+		}
+		// 132SN, SN132, 132Sn : one or two letters of the element and the mass, nothing else
+		const bool lettersfirst = not in.empty() and std::isalpha(static_cast<unsigned char>(in[0]));
+		const std::string again = lettersfirst ? letters + digits : digits + letters;
+		std::string lower;
+		for (char c : in) {
+			lower += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+		}
+		if (letters.empty() or letters.size() > 2 or digits.empty() or digits.size() > 3 or again != lower) {
+			return false;
+		}
+		api = digits + letters;
+		name = ToUpper(letters) + digits;
+		return true;
+	}
+
+	namespace {
+		std::vector<std::string> SplitCsv(const std::string& line) {
+			std::vector<std::string> out;
+			std::string cell;
+			bool quoted = false;
+			for (char c : line) {
+				if (c == '"') {
+					quoted = not quoted;
+				} else if (c == ',' and not quoted) {
+					out.push_back(cell);
+					cell.clear();
+				} else if (c != '\r') {
+					cell += c;
+				}
+			}
+			out.push_back(cell);
+			return out;
+		}
+	} // namespace
+
+	std::vector<FetchedSource> ParseLiveChart(const std::string& csv, const std::string& name, double minimum, std::string& error) {
+		std::istringstream in(csv);
+		std::string line;
+		std::vector<std::string> head;
+		if (not std::getline(in, line) or line.find("energy") == std::string::npos) {
+			error = "no gamma-ray data (an unknown nuclide, or one without gamma rays)";
+			return {};
+		}
+		head = SplitCsv(line);
+		auto col = [&](const std::string& k) {
+			const auto it = std::find(head.begin(), head.end(), k);
+			return it == head.end() ? -1 : static_cast<int>(it - head.begin());
+		};
+		const int ce = col("energy"), cde = col("unc_en"), ci = col("intensity"), cdi = col("unc_i"), cstart = col("start_level_energy"), cp = col("p_energy"), chl = col("half_life"), cu = col("unit_hl"), ca = col("ensdf_authors"), cc = col("ensdf_publication_cut-off");
+		if (ce < 0 or ci < 0 or cp < 0) {
+			error = "the answer has no energy, intensity or p_energy column";
+			return {};
+		}
+		// the decays of each parent level : 0 the ground state, the isomers after it
+		std::map<double, FetchedSource> bylevel;
+		while (std::getline(in, line)) {
+			const auto c = SplitCsv(line);
+			auto at = [&](int k) { return (k >= 0 and static_cast<size_t>(k) < c.size()) ? c[static_cast<size_t>(k)] : std::string(); };
+			double e = 0.0, i = 0.0, p = 0.0;
+			if (not ParseNumber(at(ce), e) or not ParseNumber(at(cp), p)) {
+				continue;
+			}
+			FetchedSource& s = bylevel[p];
+			if (s.evaluation.empty()) {
+				s.evaluation = at(ca) + (at(cc).empty() ? std::string() : ", cut-off " + at(cc));
+				double hl = 0.0;
+				if (ParseNumber(at(chl), hl) and hl > 0.0 and not at(cu).empty()) {
+					std::string u = at(cu);
+					for (auto& ch : u) {
+						ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+					}
+					s.halflife = std::make_pair(hl, u);
+				}
+			}
+			// an X-ray : no level and no error of its energy
+			if (at(cstart).empty() and at(cde).empty()) {
+				++s.xrays;
+				continue;
+			}
+			if (not ParseNumber(at(ci), i) or i < minimum) {
+				++s.weak;
+				continue;
+			}
+			GammaLine g;
+			g.e = e;
+			double v = 0.0;
+			if (ParseNumber(at(cde), v)) {
+				g.de = v;
+			}
+			g.intensity = i;
+			if (ParseNumber(at(cdi), v)) {
+				g.dintensity = v;
+			}
+			s.lines.push_back(g);
+		}
+		std::vector<FetchedSource> out;
+		const size_t isomers = bylevel.size() - (bylevel.count(0.0) ? 1 : 0);
+		int m = 0;
+		for (auto& [level, s] : bylevel) {
+			s.name = level == 0.0 ? name : name + "M" + (isomers > 1 ? std::to_string(++m) : std::string());
+			s.level = level;
+			std::sort(s.lines.begin(), s.lines.end(), [](const GammaLine& a, const GammaLine& b) { return a.e < b.e; });
+			for (auto& g : s.lines) {
+				g.source = s.name;
+			}
+			out.push_back(s);
+		}
+		if (out.empty()) {
+			error = "no gamma-ray data (an unknown nuclide, or one without gamma rays)";
+		}
+		return out;
+	}
+
+	std::string LineBlock(const FetchedSource& s, const std::string& stamp) {
+		std::ostringstream o;
+		// as many digits as the data have (10 at most) : 1173.228 stays 1173.228
+		auto num = [](double v) {
+			std::ostringstream t;
+			t << std::setprecision(10) << v;
+			return t.str();
+		};
+		// an error with two digits
+		auto err = [](double v) {
+			std::ostringstream t;
+			t << std::setprecision(2) << v;
+			return t.str();
+		};
+		o << "; " << s.name << " : " << stamp << (s.level > 0.0 ? ", the isomer at " + num(s.level) + " keV" : std::string()) << ", ENSDF : " << s.evaluation << "\n";
+		if (s.halflife) {
+			o << std::left << std::setw(8) << s.name << " HALFLIFE  " << num(s.halflife->first) << " " << s.halflife->second << "\n";
+		}
+		for (const auto& g : s.lines) {
+			o << std::left << std::setw(8) << s.name << std::right << std::setw(10) << num(g.e) << "  " << std::left << std::setw(8) << (g.de > 0.0 ? err(g.de) : std::string("-")) << std::right << std::setw(9) << num(g.intensity.value_or(0.0)) << "  " << (g.dintensity and *g.dintensity > 0.0 ? err(*g.dintensity) : std::string()) << "\n";
+		}
+		return o.str();
+	}
+
+	bool UpdateLineFile(const std::string& path, const std::vector<FetchedSource>& blocks, const std::string& stamp, std::string& error) {
+		std::vector<std::string> keep;
+		bool had = false;
+		{
+			std::ifstream in(path);
+			had = static_cast<bool>(in);
+			std::string line;
+			while (std::getline(in, line)) {
+				std::istringstream w(line);
+				std::string first;
+				w >> first;
+				bool drop = false;
+				for (const auto& b : blocks) {
+					drop = drop or ToUpper(first) == b.name or line.rfind("; " + b.name + " : ", 0) == 0;
+				}
+				if (not drop) {
+					keep.push_back(line);
+				}
+			}
+		}
+		// no two blank lines in a row where blocks were taken out, none at the end
+		auto blank = [](const std::string& l) { return l.find_first_not_of(" \t") == std::string::npos; };
+		std::vector<std::string> tidy;
+		for (const auto& l : keep) {
+			if (not (blank(l) and (tidy.empty() or blank(tidy.back())))) {
+				tidy.push_back(l);
+			}
+		}
+		keep = tidy;
+		while (not keep.empty() and blank(keep.back())) {
+			keep.pop_back();
+		}
+		std::ofstream out(path);
+		if (not out) {
+			error = "unable to write " + path;
+			return false;
+		}
+		if (not had) {
+			out << "; GenViewer : the lines of IDENT GET (the format of gamma_sources.txt), read by IDENT after ~/.genviewer_sources\n";
+			out << "; a nuclide fetched again replaces its block ; the rest of the file is kept as it is\n";
+		}
+		for (const auto& l : keep) {
+			out << l << "\n";
+		}
+		for (const auto& b : blocks) {
+			out << "\n" << LineBlock(b, stamp);
+		}
+		return true;
 	}
 
 	MatchResult MatchLines(const std::vector<MatchPeak>& peaks, const std::vector<GammaLine>& lines, const MatchOptions& opt) {
