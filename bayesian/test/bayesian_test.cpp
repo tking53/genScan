@@ -1478,6 +1478,58 @@ namespace {
 }
 
 namespace {
+	/// a start given in RLOptions : the flat one gives the same fit bit for bit, another is scaled to its folded sum,
+	/// a 0 is refused
+	void TestStart(const Files& f) {
+		const auto c = Bayesian::ParseConfig(Matrix(f, f.dir + "/start.root", "Iterations: {Max: 50, Tolerance: 0}\n"), "start");
+		const auto set = Bayesian::LoadResponses(c);
+		const auto& states = set.GetStates();
+		Bayesian::RLResult flat;
+		Bayesian::StartWeights(set, set.GetData(), flat);
+		Bayesian::RLOptions o;
+		o.maxiterations = 50;
+		o.tolerance = 0.0;
+		o.historyevery = 1;
+		std::vector<std::string> devices{"cpu"};
+		if (not Bayesian::GpuDevices().empty()) {
+			devices.push_back("gpu");
+		}
+		for (const auto& dev : devices) {
+			Bayesian::ComputeOptions co;
+			co.device = dev;
+			auto b1 = Bayesian::MakeBackend(set, co);
+			const auto a = Bayesian::RichardsonLucy(*b1, set, set.GetData(), o);
+			Bayesian::RLOptions og = o;
+			og.start = flat.weights;
+			auto b2 = Bayesian::MakeBackend(set, co);
+			const auto g = Bayesian::RichardsonLucy(*b2, set, set.GetData(), og);
+			Check(a.weights == g.weights and a.chi2 == g.chi2, "the flat start given in RLOptions on the " + dev + " : the same fit bit for bit");
+		}
+		// twice in the upper half, half below : scaled so the folded sum is the flat start's
+		Bayesian::RLOptions ow = o;
+		ow.start.resize(states.size());
+		for (size_t j = 0; j < states.size(); ++j) {
+			ow.start[j] = j >= states.size() / 2 ? 2.0 : 0.5;
+		}
+		const auto w = Bayesian::RichardsonLucy(set, set.GetData(), ow);
+		double fflat = 0.0, fw = 0.0;
+		for (size_t j = 0; j < states.size(); ++j) {
+			fflat += flat.weights[j] * states[j].sum;
+			fw += w.history[0][j] * states[j].sum;
+		}
+		const size_t last = states.size() - 1;
+		Check(Near(fw / fflat, 1.0, 1e-12) and Near(w.history[0][last] / w.history[0][0], 4.0, 1e-12), "a start given in RLOptions : its shape kept (4 to 1), scaled to the flat start's folded sum");
+		bool refused = false;
+		Bayesian::RLOptions oz = ow;
+		oz.start[3] = 0.0;
+		try {
+			Bayesian::RichardsonLucy(set, set.GetData(), oz);
+		} catch (const std::runtime_error&) {
+			refused = true;
+		}
+		Check(refused, "a start with a weight of 0 is refused");
+	}
+
 	/// the counts a float cannot hold : bins above 2^24 warned about on the GPU, a TH1F's on any device, float_bins
 	void TestFloatBins(const Files& f) {
 		const std::string dir = f.dir;
@@ -1665,6 +1717,7 @@ int main() {
 	TestSparse(f, dir);
 	TestLists(f, dir);
 	TestFloatBins(f);
+	TestStart(f);
 	if (std::getenv("GENBAYES_TEST_KEEP")) {
 		std::cout << "the test files are kept in " << dir << std::endl;
 	} else {

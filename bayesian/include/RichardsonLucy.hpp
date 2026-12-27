@@ -20,6 +20,10 @@ namespace Bayesian {
 		std::optional<double> chi2target;
 		/// keep the weights every this many iterations, 0 : automatic (about 2 million values at most), -1 : none
 		int historyevery;
+		/// the start, one weight per state (empty : the flat start) : scaled so the folded sum is the flat start's,
+		/// the free background scales keep their own start ; every weight must be above 0 (a 0 stays 0). The replicas
+		/// of RunUnfold start flat.
+		std::vector<double> start;
 	};
 
 	struct RLResult {

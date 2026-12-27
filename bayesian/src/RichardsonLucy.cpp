@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <stdexcept>
 
 #include <spdlog/spdlog.h>
 
@@ -95,6 +96,33 @@ namespace Bayesian {
 		StartWeights(set, Coverage(set), data, r);
 	}
 
+	namespace {
+		/// the start given in RLOptions in place of the flat one, scaled to the flat start's folded sum
+		void GivenStart(const ResponseSet& set, const std::vector<double>& start, RLResult& r) {
+			const auto& states = set.GetStates();
+			if (start.size() != states.size()) {
+				throw std::runtime_error(fmt::format("the start has {} weights, the set {} states", start.size(), states.size()));
+			}
+			double flat = 0.0, given = 0.0;
+			for (size_t j = 0; j < states.size(); ++j) {
+				if (states[j].scale) {
+					continue;
+				}
+				if (not (start[j] > 0.0) or not std::isfinite(start[j])) {
+					throw std::runtime_error(fmt::format("the start of {} is {} : every weight must be above 0, a 0 stays 0", states[j].name, start[j]));
+				}
+				flat += r.weights[j] * states[j].sum;
+				given += start[j] * states[j].sum;
+			}
+			const double factor = given > 0.0 ? flat / given : 1.0;
+			for (size_t j = 0; j < states.size(); ++j) {
+				if (not states[j].scale) {
+					r.weights[j] = start[j] * factor;
+				}
+			}
+		}
+	}
+
 	RLResult RichardsonLucy(const ResponseSet& set, const std::vector<double>& data, const RLOptions& o) {
 		CpuBackend cpu(set);
 		return RichardsonLucy(cpu, set, data, o);
@@ -104,6 +132,9 @@ namespace Bayesian {
 		const size_t m = set.GetStates().size();
 		RLResult r;
 		StartWeights(set, data, r);
+		if (not o.start.empty()) {
+			GivenStart(set, o.start, r);
+		}
 		r.historyevery = o.historyevery;
 		if (r.historyevery == 0) {
 			const double values = static_cast<double>(m) * (o.maxiterations + 1.0);
