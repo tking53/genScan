@@ -85,6 +85,7 @@ ZC LO,HI            minimum and maximum of the active window now (the colour axi
                     X keeps a side automatic, ZC alone both ; every window of that kind is redrawn
 ZLEV N              number of colour levels          ZINT COLR / GREY / VIRIDIS / 112 ... (ZINT lists them, ZINT INV reverses)
 ZLIN / ZLOG         counts scale (default log)        ZSON / ZSOF   colour scale on/off
+ZCON / ZCOL         contour lines (ROOT CONT1Z, ZLEV levels) / colour boxes (default)
 DDID                what the window shows
 KRUD2 N [M]         the active 2D window with N x M bins summed into one (KRUD2 N : N x N), XKRUD N only x,
                     YKRUD N only y ; alone : the plot's own bins (in x, in y) ; sums, gates and bananas use the plot's bins

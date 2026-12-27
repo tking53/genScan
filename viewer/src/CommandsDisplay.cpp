@@ -543,6 +543,14 @@ namespace Viewer {
 					this->ShowWindow(ii, true);
 				}
 			}
+		} else if (v == "ZCON" or v == "ZCOL") {
+			s.contour = v == "ZCON";
+			this->Out(s.contour ? "the 2D plots as contour lines (ROOT's CONT1Z : the levels told apart by line style, ZLEV of them ; on fine sparse bins they are islands round single bins, KRUD2 N sums bins for smooth contours)" : "the 2D plots as colour boxes");
+			for (size_t ii = 0; ii < this->Windows.size(); ++ii) {
+				if (this->Windows[ii].is2d and not this->Windows[ii].layers.empty()) {
+					this->ShowWindow(ii, true);
+				}
+			}
 		} else if (v == "ZSON") {
 			s.zscale = true;
 		} else if (v == "ZSOF") {

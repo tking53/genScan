@@ -1095,7 +1095,8 @@ namespace Viewer {
 		}
 		show->GetXaxis()->SetRangeUser(xlo, xhi);
 		show->GetYaxis()->SetRangeUser(ylo, yhi);
-		show->Draw((std::string(s.zscale ? "colz" : "col") + (w.axes ? "" : " A")).c_str());
+		// ZCON : contour lines told apart by line style (cont1), else colour boxes ; z : the scale beside them
+		show->Draw((std::string(s.contour ? "cont1" : "col") + (s.zscale ? "z" : "") + (w.axes ? "" : " A")).c_str());
 		pad->Update();
 		auto polyline = [&](const std::vector<std::pair<double, double>>& pts, bool closed, int color, bool markers) {
 			if (pts.empty()) {

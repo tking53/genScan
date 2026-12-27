@@ -281,6 +281,7 @@ namespace Viewer {
 		f << (s.zlog ? "ZLOG" : "ZLIN") << "\n";
 		f << (s.zscale ? "ZSON" : "ZSOF") << "\n";
 		f << "ZLEV " << s.zlev << "\n";
+		f << (s.contour ? "ZCON" : "ZCOL") << "\n";
 		f << "ZINT " << s.palette << "\n";
 		if (s.invert) {
 			f << "ZINT INV\n";

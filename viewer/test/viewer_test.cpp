@@ -1071,6 +1071,64 @@ namespace {
 		Check(s.ErrorCount() == errors + 2 and not s.GetSettings().zchi, "ZC needs LO below HI and numbers");
 	}
 
+	/// ZCON ZCOL : ROOT's CONT1Z contour lines or colour boxes
+	void TestContour(const std::string& dir) {
+		std::vector<std::string> out;
+		Viewer::Session s([&out](const std::string& l) { out.push_back(l); }, true);
+		Viewer::Render& r = *s.GetRender();
+		auto drawn = [&]() -> TH2* {
+			TIter next(r.GetPad(0)->GetListOfPrimitives());
+			while (TObject* o = next()) {
+				if (o->InheritsFrom(TH2::Class())) {
+					return static_cast<TH2*>(o);
+				}
+			}
+			return nullptr;
+		};
+		auto option = [&]() {
+			TH2* h = drawn();
+			std::string o = h ? h->GetDrawOption() : "";
+			std::transform(o.begin(), o.end(), o.begin(), ::tolower);
+			return o;
+		};
+		Run(s, {"IN " + dir + "/scan.root ROLL", "FIG 1", "DD Matrix"}, out);
+		Check(not s.GetSettings().contour and option().find("colz") == 0, "2D plots are colour boxes by default (colz)");
+		Run(s, {"ZCON"}, out);
+		Check(s.GetSettings().contour and option().find("cont1z") == 0, "ZCON redraws the 2D window with cont1z");
+		Run(s, {"ZSOF"}, out);
+		Run(s, {"DD Matrix"}, out);
+		Check(option().find("cont1") == 0 and option().find("cont1z") == std::string::npos, "ZCON with ZSOF : cont1, no scale");
+		Run(s, {"ZSON", "ZLEV 7", "DD Matrix"}, out);
+		Check(drawn() and drawn()->GetContour() == 7, "ZLEV N : N contour levels");
+		const std::string png = dir + "/contour.png";
+		Run(s, {"PRINT " + png}, out);
+		Check(std::filesystem::exists(png) and std::filesystem::file_size(png) > 1000, "PRINT writes a contour plot");
+		const std::string cmd = dir + "/contour.cmd";
+		Run(s, {"SAVE " + cmd}, out);
+		std::vector<std::string> out2;
+		Viewer::Session b([&out2](const std::string& l) { out2.push_back(l); }, true);
+		Run(b, {"CMD " + cmd}, out2);
+		Check(b.ErrorCount() == 0 and b.GetSettings().contour and b.GetSettings().zlev == 7, "SAVE keeps ZCON");
+		// the cursor reads the plot's own bin, whatever the drawing
+		const TH1* own = s.GetWindows()[0].layers.front().hist.get();
+		int bx = 1, by = 1;
+		double most = -1.0;
+		for (int ii = 1; ii <= own->GetNbinsX(); ++ii) {
+			for (int jj = 1; jj <= own->GetNbinsY(); ++jj) {
+				if (own->GetBinContent(ii, jj) > most) {
+					most = own->GetBinContent(ii, jj);
+					bx = ii;
+					by = jj;
+				}
+			}
+		}
+		out.clear();
+		s.CursorKey(0, '/', own->GetXaxis()->GetBinCenter(bx), own->GetYaxis()->GetBinCenter(by));
+		Check(most > 0 and Contains(out, "counts " + Viewer::FormatValue(most, 10)), "the cursor readout of a contour plot gives the bin's counts");
+		Run(s, {"ZCOL"}, out);
+		Check(not s.GetSettings().contour and option().find("colz") == 0, "ZCOL : back to colour boxes");
+	}
+
 	/// ZINT names and numbers
 	void TestPalettes(const std::string& dir) {
 		Check(Viewer::PaletteNumber("viridis") == 112 and Viewer::PaletteNumber("COLR") == 57 and Viewer::PaletteNumber("gray") == 52 and Viewer::PaletteNumber("GREY") == 52 and Viewer::PaletteNumber("GREYSCALE") == 52 and Viewer::PaletteNumber("55") == 55, "palette names and numbers");
@@ -3210,6 +3268,7 @@ int main() {
 	TestBananaPrefixPrompt(dir);
 	TestLabels(dir);
 	TestPalettes(dir);
+	TestContour(dir);
 	TestZC(dir);
 	TestHelp();
 	TestFitMarkersPlain(dir);

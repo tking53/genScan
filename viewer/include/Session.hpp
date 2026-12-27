@@ -368,6 +368,8 @@ namespace Viewer {
 		bool invert = false;
 		bool zlog = true;
 		bool zscale = true;
+		/// ZCON / ZCOL : the 2D plots as contour lines (ROOT's cont1z, cont1 with ZSOF) or colour boxes (colz)
+		bool contour = false;
 		std::optional<std::pair<double, double>> xc, yc;
 		std::optional<double> zmmlo, zmmhi;
 		/// ZC on a 2D window : the colour axis limits as drawn (SetMinimum / SetMaximum), summed bins and all ;
