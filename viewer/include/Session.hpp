@@ -600,6 +600,10 @@ namespace Viewer {
 		void DecayReport();
 		/// the DECAY options (MODEL T FIX LIM BKG MINOS CHI2 UNIT) from argument from on
 		void DecayOptions(const CommandLine& cmd, size_t from, DecaySpec& spec, std::string& unit);
+		/// FCSV (CommandsFcsv.cpp) : the rows of a fit, kept for FCSV ADD and written when FCSV ON
+		void FcsvCommand(const CommandLine& cmd);
+		void FcsvRecord(const FitResult& r, char code, const std::string& plot, FitMethod method);
+		void FcsvWrite(const std::string& path);
 		/// DGATE (CommandsDgate.cpp)
 		void DgateCommand(const CommandLine& cmd);
 		void DgateRun(const CommandLine& cmd);
@@ -762,6 +766,11 @@ namespace Viewer {
 		std::optional<DecayResult> DecayLast;
 		char DecayCode;
 		std::string DecayPlot, DecayUnit;
+		/// FCSV : the file, on, the rows written to it, the rows of the last fit
+		std::string FcsvPath;
+		bool FcsvOn;
+		int FcsvRows;
+		std::vector<std::string> FcsvLast;
 		std::vector<DgateRow> Dgate;
 		DecaySpec DgateSpec;
 		double DgateLo, DgateHi, DgateChi2;

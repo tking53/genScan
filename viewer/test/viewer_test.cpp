@@ -2818,6 +2818,130 @@ namespace {
 		unsetenv("GENVIEWER_SOURCES");
 	}
 
+	/// the fields of a CSV line (quotes as FCSV writes them)
+	std::vector<std::string> CsvFields(const std::string& line) {
+		std::vector<std::string> out(1);
+		bool quoted = false;
+		for (size_t ii = 0; ii < line.size(); ++ii) {
+			const char c = line[ii];
+			if (quoted) {
+				if (c == '"' and ii + 1 < line.size() and line[ii + 1] == '"') {
+					out.back() += '"';
+					++ii;
+				} else if (c == '"') {
+					quoted = false;
+				} else {
+					out.back() += c;
+				}
+			} else if (c == '"') {
+				quoted = true;
+			} else if (c == ',') {
+				out.emplace_back();
+			} else {
+				out.back() += c;
+			}
+		}
+		return out;
+	}
+
+	/// the rows of a FCSV file as column name to value
+	std::vector<std::map<std::string, std::string>> CsvRows(const std::string& path, std::string* header = nullptr) {
+		std::ifstream in(path);
+		std::string line;
+		std::vector<std::map<std::string, std::string>> rows;
+		if (not std::getline(in, line)) {
+			return rows;
+		}
+		if (header) {
+			*header = line;
+		}
+		const auto names = CsvFields(line);
+		while (std::getline(in, line)) {
+			const auto v = CsvFields(line);
+			std::map<std::string, std::string> r;
+			for (size_t ii = 0; ii < names.size() and ii < v.size(); ++ii) {
+				r[names[ii]] = v[ii];
+			}
+			r["_fields"] = std::to_string(v.size());
+			rows.push_back(r);
+		}
+		return rows;
+	}
+
+	void TestFcsv(const std::string& dir) {
+		const std::string path = dir + "/fcsv.root";
+		{
+			TFile f(path.c_str(), "RECREATE");
+			TH1D a("Fa", "", 2048, 0, 2048);
+			for (int bb = 1; bb <= 2048; ++bb) {
+				const double x = a.GetBinCenter(bb);
+				a.SetBinContent(bb, 40.0 + 3000.0 * Viewer::PeakShape(x, 1000.0, 9.42, 0.0, 0.0) + 1500.0 * Viewer::PeakShape(x, 1030.0, 9.42, 0.0, 0.0));
+			}
+			a.Write();
+			f.mkdir("with,comma")->cd();
+			TH1D b("Fb", "", 2048, 0, 2048);
+			for (int bb = 1; bb <= 2048; ++bb) {
+				b.SetBinContent(bb, 40.0 + 3000.0 * Viewer::PeakShape(b.GetBinCenter(bb), 500.0, 9.42, 0.0, 0.0));
+			}
+			b.Write();
+		}
+		const std::string csv = dir + "/fits.csv";
+		std::vector<std::string> out;
+		Viewer::Session s([&out](const std::string& l) { out.push_back(l); }, true);
+		int errors = s.ErrorCount();
+		Run(s, {"FCSV ADD " + csv}, out);
+		Check(s.ErrorCount() == errors + 1 and not std::filesystem::exists(csv), "FCSV ADD before any fit : an error, no file");
+		Run(s, {"IN " + path, "FW 9.42,0,0", "PZOT", "PK 1000", "PK 1030", "FCSV ON " + csv, "GFIT Fa 960 1070"}, out);
+		std::string header;
+		auto rows = CsvRows(csv, &header);
+		const auto& last = s.GetFit().last;
+		bool same = rows.size() == 2 and last.peaks.size() == 2;
+		for (size_t k = 0; same and k < 2; ++k) {
+			same = same and std::stod(rows[k]["x"]) == std::stod(Viewer::FormatValue(last.peaks[k].x, 10)) and Near(std::stod(rows[k]["x"]), last.peaks[k].x, 1e-6) and Near(std::stod(rows[k]["area"]), last.peaks[k].area, 1e-6 * last.peaks[k].area) and Near(std::stod(rows[k]["darea"]), last.peaks[k].darea, 1e-6 * last.peaks[k].darea) and Near(std::stod(rows[k]["fwhm"]), last.peaks[k].w, 1e-6) and rows[k]["peak"] == std::to_string(k + 1) and rows[k]["plot"] == "Fa" and rows[k]["method"] == "GFIT" and rows[k]["code"] == "N" and rows[k]["e"].empty() and rows[k]["_fields"] == "33";
+		}
+		Check(header.rfind("time,code,plot,method,lo,hi,", 0) == 0 and same and Near(std::stod(rows[0]["chi2"]), last.chi2, 1e-6 * std::max(1.0, last.chi2)) and std::stoi(rows[0]["ndf"]) == last.npoints - last.nfree and rows[0]["bkg_model"].rfind("NBC", 0) == 0, "FCSV ON : a header, a row per peak with the numbers of the fit, no energy without CAL");
+		Run(s, {"CAL 0,0.5,0", "FIT Fa 960 1070"}, out);
+		rows = CsvRows(csv);
+		Check(rows.size() == 4 and rows[2]["method"] == "FIT" and Near(std::stod(rows[2]["e"]), 0.5 * std::stod(rows[2]["x"]), 1e-6) and Near(std::stod(rows[2]["fwhm_e"]), 0.5 * std::stod(rows[2]["fwhm"]), 1e-6) and Near(std::stod(rows[2]["de"]), 0.5 * std::stod(rows[2]["dx"]), 1e-9), "a second fit appends ; with CAL the energy and the FWHM in energy");
+		Run(s, {"CAL 0,1,0", "FCSV OFF", "GFIT Fa 960 1070", "FCSV"}, out);
+		Check(CsvRows(csv).size() == 4 and Contains(out, "FCSV is off"), "FCSV OFF : no more rows");
+		Run(s, {"FCSV ON " + csv, "PZOT", "PK 1000", "PK 1030", "VX FIX", "FIT Fa 960 1070", "VX CIND", "DPX 0.2,0.5", "PZOT", "PK 1003", "PK 1030", "FIT Fa 960 1070", "DPX 0.2,5"}, out);
+		rows = CsvRows(csv);
+		Check(rows.size() == 8 and rows[4]["flags"].find("fixed_x") != std::string::npos and rows[6]["flags"].find("at_dxmax") != std::string::npos and rows[6]["flags"].find("fixed_x") == std::string::npos, "the flags : VX FIX is fixed_x, a peak stopped by DXMAX is at_dxmax");
+		Run(s, {"PZOT", "PK 1000", "PK 1030", "WOOD ON", "FIT Fa 960 1070", "WOOD OFF", "SB SCALE", "FIT Fa 960 1070", "VB"}, out);
+		rows = CsvRows(csv);
+		Check(rows.size() == 12 and not rows[8]["step_pc"].empty() and not rows[8]["dstep_pc"].empty() and rows[8]["snip_scale"].empty() and rows[10]["bkg_model"].rfind("SNIP", 0) == 0 and not rows[10]["snip_scale"].empty() and rows[10]["step_pc"].empty(), "WOOD ON : the step ; SB SCALE : SNIP and its scale");
+		// a plot whose name has a comma is quoted
+		// it can only be given by its ID (DIR lists them)
+		Run(s, {"DIR"}, out);
+		std::string commaid;
+		for (const auto& l : out) {
+			if (l.find("with,comma/Fb") != std::string::npos) {
+				std::istringstream t(l);
+				t >> commaid;
+			}
+		}
+		Run(s, {"PZOT", "PK 500", "GFIT " + commaid + " 460 540"}, out);
+		rows = CsvRows(csv);
+		Check(rows.size() == 13 and rows[12]["plot"] == "with,comma/Fb" and rows[12]["_fields"] == "33", "a plot name with a comma is quoted");
+		// ADD to another file, another header refused
+		const std::string other = dir + "/other.csv";
+		Run(s, {"FCSV ADD " + other}, out);
+		Check(CsvRows(other).size() == 1 and CsvRows(csv).size() == 13, "FCSV ADD file : the last fit once, to that file");
+		const std::string foreign = dir + "/foreign.csv";
+		{
+			std::ofstream f(foreign);
+			f << "a,b,c\n1,2,3\n";
+		}
+		errors = s.ErrorCount();
+		Run(s, {"FCSV ADD " + foreign, "FCSV ON " + foreign}, out);
+		std::ifstream fin(foreign);
+		std::string ftext((std::istreambuf_iterator<char>(fin)), std::istreambuf_iterator<char>());
+		Check(s.ErrorCount() == errors + 2 and ftext == "a,b,c\n1,2,3\n" and Contains(out, "is not a file of FCSV"), "a file with other columns is refused, left as it was");
+		Run(s, {"FCSV"}, out);
+		Check(Contains(out, "FCSV ON : every fit appends to " + csv + " (13 rows"), "FCSV : the file still open, its rows");
+	}
+
 	void TestFitLimits(const std::string& dir) {
 		const std::string path = dir + "/limits.root";
 		{
@@ -3111,6 +3235,7 @@ int main() {
 	TestSb(dir);
 	TestWoodStep(dir);
 	TestFitLimits(dir);
+	TestFcsv(dir);
 	TestPeaks(dir);
 	TestDecayBg();
 	TestDgate(dir);

@@ -170,6 +170,8 @@ DF [ILO,IHI]        show the fit          DC NPK  peak NPK with its residual
 DFI / DPK / DPPB    show data+fit+bgd / +peaks / +peaks on bgd (GFIT always shows the peaks)   MON / MOF  peak markers
 PKBASE LOW / ZERO   the peaks shown on their own start at the lowest point of the background (default) / at 0
 DR                  the results           PR  the results to genviewer.log (KPPL ALL adds the channels)
+FCSV ON file.csv    every fit after it (FIT GFIT RFIT LFIT) appends a row per peak, a header the first time
+FCSV OFF  FCSV ADD [file.csv]  the last fit once  FCSV  the state      (a file with other columns is refused)
 FSTAT               the fit setup         SAV SAX SAW SAL SAH I,J  last fit values to the library
 CALF                the CALF list : the peaks of every FIT and GFIT (a peak fitted again replaces its entry), lowest x first
 CALF E1,E2,...      their energies in that order (- skips a peak, CALF N=E for entry N), then E = A + B x (+ C x^2) fitted,

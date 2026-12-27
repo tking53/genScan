@@ -450,6 +450,12 @@ namespace Viewer {
 		CommandLine dr;
 		dr.verb = "DR";
 		this->FitCommand(dr);
+		try {
+			this->FcsvRecord(r, refs.front().code, refs.front().name, method);
+		} catch (const std::exception& e) {
+			// the fit stands, the row did not go to the file
+			this->Error(std::string("FCSV : ") + e.what());
+		}
 		// draw it on the window that shows this plot, or the active one
 		size_t target = this->ActiveWindow;
 		for (size_t ii = 0; ii < this->Windows.size(); ++ii) {

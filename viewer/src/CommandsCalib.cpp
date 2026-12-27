@@ -617,6 +617,10 @@ namespace Viewer {
 			this->DgateCommand(cmd);
 			return true;
 		}
+		if (v == "FCSV") {
+			this->FcsvCommand(cmd);
+			return true;
+		}
 		if (v == "IDENT") {
 			this->IdentCommand(cmd);
 			return true;

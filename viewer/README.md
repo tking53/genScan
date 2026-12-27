@@ -302,6 +302,17 @@ Not done : gates on two energies, other models per gate, a background shape othe
 
 The LiveChart is used rather than NuDat because it answers programs with a CSV table; NuDat's pages are HTML for people. The two serve the same evaluations, but for some nuclides not the same version : Th-228's half-life is 1.9125 y on NuDat and 1.9116 y on the LiveChart, Ra-224's 3.66 d and 3.6316 d.
 
+### Fit results to a CSV file (FCSV)
+
+`FCSV ON file.csv` makes every fit after it (FIT, GFIT, RFIT, LFIT) append one row per peak to the file, until `FCSV OFF` : for the same peak fitted in many plots or runs, in a LOOP of a command file. `FCSV ADD [file.csv]` appends the last fit once (to the open file or the one given), `FCSV` shows the state. The file reads in Python (`csv.DictReader`, pandas), ROOT (`TTree::ReadFile`) or a spreadsheet.
+
+- The columns : time, code, plot, method, lo, hi, points, free, chi2, ndf, qfn, converged (1 or 0), peak, x, dx, e, de, fwhm, dfwhm, fwhm_e, dfwhm_e, aslo, ashi, height, area, darea, flags, bkg_model, bkg_at_x, snip_scale, dsnip_scale, step_pc, dstep_pc.
+- e, de, fwhm_e and dfwhm_e are in energy with ECAL or CAL, empty without. snip_scale with SB SCALE, step_pc (the step in % of the peak height) with WOOD ON. An empty field does not apply.
+- flags : at_dxmax, at_wlim, at_alim (the fit stopped at a limit), fixed_x, fixed_w, joined by |.
+- bkg_model : NBC n, POINTS (FB) or SNIP (SNIP + NBC n with SB ADD).
+- Numbers have up to 10 digits ; a text with a comma (a directory name) is quoted.
+- A new file gets the header ; an existing one is appended to only if its first line is that header, so files of other columns are never mixed in. A failed fit writes nothing.
+
 ## Not included
 - Zeroing.
 - damm's other .his file editing (HOU, HGEN, HSET, HRAN, HZOT, FADD ...): use GenHMerge or ROOT macros.
