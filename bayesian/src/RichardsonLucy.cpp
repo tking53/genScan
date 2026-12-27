@@ -5,6 +5,7 @@
 
 #include <spdlog/spdlog.h>
 
+#include "Backend.hpp"
 #include "ResponseSet.hpp"
 
 namespace Bayesian {
@@ -12,30 +13,6 @@ namespace Bayesian {
 		maxiterations(1000),
 		tolerance(1.0e-6),
 		historyevery(0) {
-	}
-
-	namespace {
-		void Fold(const ResponseSet& set, const std::vector<double>& w, std::vector<double>& f) {
-			f = set.GetBackground();
-			const auto& states = set.GetStates();
-			for (size_t j = 0; j < states.size(); ++j) {
-				const State& s = states[j];
-				const double wj = w[j];
-				for (size_t i = s.first; i < s.last; ++i) {
-					f[i] += wj * s.r[i];
-				}
-			}
-		}
-
-		double Chi2(const std::vector<double>& d, const std::vector<double>& f) {
-			double c = 0.0;
-			for (size_t i = 0; i < d.size(); ++i) {
-				if (f[i] > 0.0) {
-					c += (d[i] - f[i]) * (d[i] - f[i]) / f[i];
-				}
-			}
-			return c;
-		}
 	}
 
 	std::vector<double> SignedChi2(const std::vector<double>& data, const std::vector<double>& folded) {
@@ -50,6 +27,11 @@ namespace Bayesian {
 	}
 
 	RLResult RichardsonLucy(const ResponseSet& set, const std::vector<double>& data, const RLOptions& o) {
+		CpuBackend cpu(set);
+		return RichardsonLucy(cpu, set, data, o);
+	}
+
+	RLResult RichardsonLucy(RLBackend& backend, const ResponseSet& set, const std::vector<double>& data, const RLOptions& o) {
 		const auto& states = set.GetStates();
 		const size_t m = states.size();
 		const size_t n = data.size();
@@ -89,33 +71,18 @@ namespace Bayesian {
 		}
 		auto keep = [&](int k) {
 			if (r.historyevery > 0) {
+				backend.GetWeights(r.weights);
 				r.historyiterations.push_back(k);
 				r.history.push_back(r.weights);
 			}
 		};
-		std::vector<double> q(n, 0.0);
-		Fold(set, r.weights, r.folded);
-		r.chi2.push_back(Chi2(data, r.folded));
+		backend.SetData(data);
+		r.chi2.push_back(backend.SetWeights(r.weights));
 		keep(0);
 		const int logevery = std::max(1, o.maxiterations / 20);
 		r.stop = "the maximum of iterations";
 		for (int k = 1; k <= o.maxiterations; ++k) {
-			for (size_t i = 0; i < n; ++i) {
-				q[i] = r.folded[i] > 0.0 ? data[i] / r.folded[i] : 0.0;
-			}
-			for (size_t j = 0; j < m; ++j) {
-				const State& s = states[j];
-				if (not (s.sum > 0.0)) {
-					continue;
-				}
-				double a = 0.0;
-				for (size_t i = s.first; i < s.last; ++i) {
-					a += s.r[i] * q[i];
-				}
-				r.weights[j] *= a / s.sum;
-			}
-			Fold(set, r.weights, r.folded);
-			r.chi2.push_back(Chi2(data, r.folded));
+			r.chi2.push_back(backend.Iterate());
 			r.iterations = k;
 			const double c = r.chi2.back(), before = r.chi2[r.chi2.size() - 2];
 			if (k % logevery == 0) {
@@ -139,6 +106,8 @@ namespace Bayesian {
 				break;
 			}
 		}
+		backend.GetWeights(r.weights);
+		backend.GetFolded(r.folded);
 		return r;
 	}
 }

@@ -6,6 +6,8 @@
 #include <utility>
 #include <vector>
 
+#include "Backend.hpp"
+
 namespace Bayesian {
 	/// a histogram in a ROOT file
 	struct HistRef {
@@ -55,6 +57,8 @@ namespace Bayesian {
 		unsigned int seed;
 		/// the weights are kept every this many iterations, 0 : every one up to about 2 million values, thinned past it
 		int historyevery;
+		/// where the iterations run (Compute: {Device, Platform, Index})
+		ComputeOptions compute;
 		/// the prefix of the output : prefix.root and prefix.log (a .root given is taken off)
 		std::string output;
 		/// the config as it was read

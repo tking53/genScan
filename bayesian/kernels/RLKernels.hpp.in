@@ -1,0 +1,9 @@
+// made by CMake from bayesian/kernels/rl.cl : the OpenCL source of the Richardson-Lucy iteration
+#ifndef __BAYES_RL_KERNELS_HPP__
+#define __BAYES_RL_KERNELS_HPP__
+
+namespace Bayesian {
+	static const char* RLKernelSource = R"RLCL(@GENBAYES_RL_CL@)RLCL";
+}
+
+#endif

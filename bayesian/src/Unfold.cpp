@@ -17,6 +17,8 @@
 #include <TNamed.h>
 #include <TTree.h>
 
+#include "Backend.hpp"
+
 namespace Bayesian {
 	namespace {
 		/// the covariance is kept as a TH2 up to this many response functions (2000 : 32 MB)
@@ -57,7 +59,7 @@ namespace Bayesian {
 		}
 	}
 
-	void Replicas(const ResponseSet& set, const RLOptions& o, int n, unsigned int seed, UnfoldResult& u) {
+	void Replicas(RLBackend& backend, const ResponseSet& set, const RLOptions& o, int n, unsigned int seed, UnfoldResult& u) {
 		const size_t m = set.GetStates().size();
 		std::mt19937_64 rng(seed);
 		std::vector<double> mean(m, 0.0);
@@ -75,7 +77,7 @@ namespace Bayesian {
 			}
 			// the replicas quietly, one line each
 			spdlog::set_level(spdlog::level::warn);
-			const RLResult r = RichardsonLucy(set, d, ro);
+			const RLResult r = RichardsonLucy(backend, set, d, ro);
 			spdlog::set_level(level);
 			spdlog::info("replica {} of {} : {} iterations, stopped by {}", k + 1, n, r.iterations, r.stop);
 			for (size_t j = 0; j < m; ++j) {
@@ -245,8 +247,13 @@ namespace Bayesian {
 		o.tolerance = c.tolerance;
 		o.chi2target = c.chi2target;
 		o.historyevery = c.historyevery;
+		auto backend = MakeBackend(set, c.compute);
+		spdlog::info("the iterations run on {}", backend->Name());
+		if (backend->SinglePrecision() and o.tolerance > 0.0 and o.tolerance <= 1.0e-6) {
+			spdlog::warn("Iterations.Tolerance {} : on the GPU (float) changes of chi2 this small are near its rounding, the iteration it stops at may differ from the CPU's by some %, or it may only stop at Max ; 1e-5 or Chi2Target is steadier", o.tolerance);
+		}
 		UnfoldResult u;
-		u.fit = RichardsonLucy(set, set.GetData(), o);
+		u.fit = RichardsonLucy(*backend, set, set.GetData(), o);
 		const RLResult& r = u.fit;
 		if (r.uncovered > 0) {
 			spdlog::warn("{} bins have data but no response function and no background : they are not fitted", r.uncovered);
@@ -256,7 +263,7 @@ namespace Bayesian {
 		}
 		spdlog::info("{} iterations, stopped by {} : chi2 {:.6g}{}", r.iterations, r.stop, r.chi2.back(), r.ndf > 0 ? fmt::format(", chi2/ndf {:.5g}", r.chi2.back() / r.ndf) : std::string());
 		if (c.replicas > 0) {
-			Replicas(set, o, c.replicas, c.seed, u);
+			Replicas(*backend, set, o, c.replicas, c.seed, u);
 		}
 		WriteOutput(c, set, u, rootfile);
 		spdlog::info("wrote {}", rootfile);

@@ -31,6 +31,7 @@ Iterations: {Max: 5000, Tolerance: 1.0e-6, Chi2Target: 1.0}   # Max 1000 and Tol
 Background: {File: bkg.root, Hist: room}     # optional : fixed, added to the folded spectrum
 Errors: {Replicas: 50, Seed: 12345}          # optional : errors from Poisson copies of the data (0 : none)
 History: {Every: 10}                         # optional : keep the weights every N iterations
+Compute: {Device: auto, Platform: 0, Index: 0}   # optional : auto (a GPU when there is one), cpu or gpu
 Output: unfold                               # the prefix : unfold.root and unfold.log
 ```
 
@@ -71,9 +72,25 @@ Response:
 | config | the yaml config as it was read (TNamed) |
 | result | the iterations, why it stopped, chi2 and ndf (TNamed) |
 
+## Where it runs (Compute)
+
+The iterations run on a backend : the CPU (double, one thread, the reference) or a GPU through OpenCL (float). The host keeps the stop rules, the history and the log, so both give the same output file.
+
+- `Device: auto` (the default) takes the first OpenCL GPU and says which in the log ; without one, or in a build without OpenCL, it uses the CPU and says so. `gpu` makes a missing GPU an error (listing the GPUs there are), `cpu` never uses one. `Platform` (from 0, any without it) and `Index` (the GPU of that platform, or of all of them) choose among several.
+- The build finds OpenCL by itself (`find_package(OpenCL)`) ; `-DGENBAYES_OPENCL=OFF` builds the CPU only. The kernels (`bayesian/kernels/rl.cl`) are built into the executable, nothing more is installed. macOS (OpenCL 1.2, deprecated but working) and Linux (any OpenCL 1.2 GPU).
+- On the GPU the response functions are float, dense, state by state, in chunks of at most 256 MB (an M1 allows at most 2 GiB in one buffer) ; the data, the weights, the folded spectrum and the ratio stay on the GPU, only chi2 comes back each iteration (summed in double from the work-groups' compensated sums) and the weights when the history keeps them. The replicas run one after the other on the same GPU, the matrix uploaded once.
+- Float against double : on the test problems the weights agree within 3e-7 after 3000 iterations and the replica errors within 2e-5. A Tolerance of 1e-6 or less is near float rounding : the GPU may stop some % of iterations earlier or later than the CPU (698 against 756 on the tests, the weights within 1.2e-5) and the log warns ; 1e-5 (387 against 390) or Chi2Target is steadier.
+
 ## Speed
 
-Single threaded. Each iteration costs about 2 x (bins x states) for the parts of the responses that are not 0 : 3950 bins x 1995 states took about 17 ms per iteration (1000 in 17.5 s) (Release build, measured on the development Mac ; no other machines timed).
+Each iteration reads the response functions twice (the fold and the back-projection). Measured on the development Mac (an M1, 16 GB), 4000 states x 65536 bins (8192 + 2 x 28672, dense : 1000 MB as float), with `GenBayesBench` :
+
+| | per iteration | 1000 iterations |
+|---|---|---|
+| CPU (double, one thread) | 340 ms | about 6 min |
+| M1 GPU (OpenCL, float) | 38 ms | 38 s |
+
+The GPU reads about 53 GB/s there, near what the M1's memory gives : the next gains come from reading less (TODO.md). The host holds the response functions as double (2.4 GB at that size). `make GenBayesBench` builds the benchmark (not installed) : `GenBayesBench [states 4000] [CPU iterations 20] [GPU iterations 1000]`.
 
 ## To come
 

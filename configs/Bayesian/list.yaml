@@ -22,4 +22,6 @@ Normalize: true
 # stop when chi2/ndf reaches 1, before Richardson-Lucy starts fitting the noise
 Iterations: {Max: 20000, Tolerance: 1.0e-8, Chi2Target: 1.0}
 Errors: {Replicas: 50, Seed: 2026}
+# the GPU : the replicas reuse the matrix on it
+Compute: {Device: auto}
 Output: unfold_list

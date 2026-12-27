@@ -158,7 +158,9 @@ namespace {
 	}
 
 	std::string Matrix(const Files& f, const std::string& out, const std::string& extra, const std::string& data = "") {
-		return "Data: {File: " + (data.empty() ? f.data : data) + ", Hist: data}\nResponse: {Mode: Matrix2D, File: " + f.resp + ", Hist: resp}\nOutput: " + out + "\n" + extra;
+		// the CPU (double) is the reference ; the GPU tests say Compute themselves
+		const std::string compute = extra.find("Compute:") == std::string::npos ? "Compute: {Device: cpu}\n" : "";
+		return "Data: {File: " + (data.empty() ? f.data : data) + ", Hist: data}\nResponse: {Mode: Matrix2D, File: " + f.resp + ", Hist: resp}\nOutput: " + out + "\n" + compute + extra;
 	}
 
 	struct Out {
@@ -308,7 +310,7 @@ namespace {
 		for (int j = 1; j <= NY; ++j) {
 			list += "    - {Hist: lvl_" + std::to_string(j) + ", Tag: " + std::to_string(200 * j - 100) + "}\n";
 		}
-		Bayesian::RunUnfold(Bayesian::ParseConfig(list + "Output: " + b + "\n" + common, "l"));
+		Bayesian::RunUnfold(Bayesian::ParseConfig(list + "Output: " + b + "\nCompute: {Device: cpu}\n" + common, "l"));
 		const auto om = ReadTree(a), ol = ReadTree(b);
 		bool same = om.weight.size() == NY and ol.weight.size() == NY;
 		for (size_t j = 0; same and j < NY; ++j) {
@@ -394,7 +396,7 @@ namespace {
 			Check(Throws([&] { Bayesian::CheckOutputs(Bayesian::LoadConfig(cfg)); }, "is the config"), "a config named prefix.log : refused (the log would overwrite it)");
 		}
 		{
-			std::string list = "Data: {File: " + f.data + ", Hist: data}\nResponse:\n  Mode: List\n  Hists:\n    - {Hist: lvl_1, File: " + f.list + "}\nOutput: " + f.list + "\n";
+			std::string list = "Data: {File: " + f.data + ", Hist: data}\nResponse:\n  Mode: List\n  Hists:\n    - {Hist: lvl_1, File: " + f.list + "}\nOutput: " + f.list + "\nCompute: {Device: cpu}\n";
 			Check(Throws([&] { Bayesian::RunUnfold(Bayesian::ParseConfig(list, "o5")); }, "Response.Hists[0]"), "Output a file of a List : refused");
 		}
 		const auto c = Bayesian::ParseConfig("Data: {File: a, Hist: b}\nResponse: {Mode: Matrix2D, File: a, Hist: b}\nNormalise: true\n", "typo.yaml");
@@ -407,7 +409,83 @@ namespace {
 		const auto m = Bayesian::LoadConfig(dir + "/matrix2d.yaml");
 		Check(m.mode == Bayesian::ResponseMode::Matrix2D and m.matrix.hist == "response_matrix" and m.range and m.range->first == 50.0 and m.responserange and m.normalize and m.maxiterations == 5000 and not m.background and m.replicas == 0 and m.output == "unfold_matrix", "configs/Bayesian/matrix2d.yaml reads as it says");
 		const auto l = Bayesian::LoadConfig(dir + "/list.yaml");
-		Check(l.mode == Bayesian::ResponseMode::List and l.list.size() == 4 and l.list[1].tag and *l.list[1].tag == 1279.0 and l.list[0].ref.file == "levels.root" and l.list[3].ref.file == "more_levels.root" and l.chi2target and l.replicas == 50 and l.output == "unfold_list", "configs/Bayesian/list.yaml reads as it says");
+		Check(l.mode == Bayesian::ResponseMode::List and l.list.size() == 4 and l.list[1].tag and *l.list[1].tag == 1279.0 and l.list[0].ref.file == "levels.root" and l.list[3].ref.file == "more_levels.root" and l.chi2target and l.replicas == 50 and l.compute.device == "auto" and l.output == "unfold_list", "configs/Bayesian/list.yaml reads as it says");
+	}
+
+	/// the GPU against the CPU on the same problem : float against double
+	void TestGpu(const Files& f) {
+		const auto gpus = Bayesian::GpuDevices();
+		if (gpus.empty()) {
+			std::cout << "no OpenCL GPU (or built without OpenCL) : the GPU tests are skipped" << std::endl;
+			Check(Throws([&] { Bayesian::RunUnfold(Bayesian::ParseConfig(Matrix(f, f.dir + "/g.root", "Compute: {Device: gpu}\n"), "g")); }, "Device gpu"), "Device gpu without a GPU : an error");
+			return;
+		}
+		std::cout << "GPU : " << gpus.front() << std::endl;
+		const std::string common = "Range: [50, 4000]\nNormalize: true\nIterations: {Max: 3000, Tolerance: 0}\nHistory: {Every: 500}\n";
+		const std::string a = f.dir + "/cpu.root", b = f.dir + "/gpu.root";
+		const auto uc = Bayesian::RunUnfold(Bayesian::ParseConfig(Matrix(f, a, common + "Compute: {Device: cpu}\n"), "cpu"));
+		const auto ug = Bayesian::RunUnfold(Bayesian::ParseConfig(Matrix(f, b, common + "Compute: {Device: gpu}\n"), "gpu"));
+		const auto oc = ReadTree(a), og = ReadTree(b);
+		const auto t = Detected();
+		double worst = 0.0, total = 0.0, absdiff = 0.0;
+		bool same = oc.weight.size() == NY and og.weight.size() == NY;
+		for (size_t j = 0; same and j < NY; ++j) {
+			total += oc.weight[j];
+			absdiff += std::fabs(og.weight[j] - oc.weight[j]);
+			if (t[j] > 0.0) {
+				worst = std::max(worst, std::fabs(og.weight[j] - oc.weight[j]) / oc.weight[j]);
+			}
+		}
+		std::cout << "GPU against CPU after 3000 iterations : the four weights within " << worst << " (relative), all of them " << absdiff / total << " of the total" << std::endl;
+		Check(same and worst < 1e-4 and absdiff < 1e-4 * total, "GPU (float) and CPU (double) : the weights within 1e-4");
+		TFile fc(a.c_str(), "READ"), fg(b.c_str(), "READ");
+		auto* hc = fc.Get<TH1D>("folded");
+		auto* hg = fg.Get<TH1D>("folded");
+		double fold = 0.0;
+		for (int i = 1; hc and hg and i <= hc->GetNbinsX(); ++i) {
+			if (hc->GetBinContent(i) > 10.0) {
+				fold = std::max(fold, std::fabs(hg->GetBinContent(i) - hc->GetBinContent(i)) / hc->GetBinContent(i));
+			}
+		}
+		const double cc = uc.fit.chi2.back(), cg = ug.fit.chi2.back();
+		std::cout << "folded within " << fold << ", chi2 " << cg << " against " << cc << std::endl;
+		Check(hc and hg and fold < 1e-4 and std::fabs(cg - cc) < 1e-3 * cc, "GPU and CPU : the folded spectrum within 1e-4, chi2 within 1e-3");
+		bool path = ug.fit.chi2.size() == uc.fit.chi2.size();
+		for (size_t k = 0; path and k < uc.fit.chi2.size(); k += 100) {
+			path = path and std::fabs(ug.fit.chi2[k] - uc.fit.chi2[k]) < 1e-3 * uc.fit.chi2[k];
+		}
+		Check(path, "GPU and CPU : chi2 the same at every 100th iteration");
+		// with a tolerance both stop near the same iteration ; at 1e-6 float rounding decides the iteration, the weights agree
+		for (const std::string& tv : {std::string("1.0e-5"), std::string("1.0e-6")}) {
+			const std::string tol = "Range: [50, 4000]\nNormalize: true\nIterations: {Max: 20000, Tolerance: " + tv + "}\n";
+			const auto tc = Bayesian::RunUnfold(Bayesian::ParseConfig(Matrix(f, f.dir + "/tc.root", tol + "Compute: {Device: cpu}\n"), "tc"));
+			const auto tgr = Bayesian::RunUnfold(Bayesian::ParseConfig(Matrix(f, f.dir + "/tg.root", tol + "Compute: {Device: gpu}\n"), "tg"));
+			double wd = 0.0;
+			for (size_t j = 0; j < NY; ++j) {
+				if (t[j] > 0.0) {
+					wd = std::max(wd, std::fabs(tgr.fit.weights[j] - tc.fit.weights[j]) / tc.fit.weights[j]);
+				}
+			}
+			std::cout << "Tolerance " << tv << " : the CPU stops at " << tc.fit.iterations << ", the GPU at " << tgr.fit.iterations << ", the weights within " << wd << std::endl;
+			const bool close = tv == "1.0e-5" ? std::abs(tc.fit.iterations - tgr.fit.iterations) <= std::max(5, tc.fit.iterations / 20) : true;
+			Check(tc.fit.stop == "the tolerance" and tgr.fit.stop == "the tolerance" and close and wd < 1e-3, "Tolerance " + tv + " : both stop by the tolerance" + std::string(tv == "1.0e-5" ? " within 5 % of the same iteration" : "") + ", the weights within 1e-3");
+		}
+		// the replicas : the same Poisson copies (the seed), so the same errors
+		const std::string rep = "Range: [50, 4000]\nNormalize: true\nIterations: {Max: 1000, Tolerance: 0}\nErrors: {Replicas: 10, Seed: 99}\nHistory: {Every: 1000}\n";
+		const auto rc = Bayesian::RunUnfold(Bayesian::ParseConfig(Matrix(f, f.dir + "/rc.root", rep + "Compute: {Device: cpu}\n"), "rc"));
+		const auto rg = Bayesian::RunUnfold(Bayesian::ParseConfig(Matrix(f, f.dir + "/rg.root", rep + "Compute: {Device: gpu}\n"), "rg"));
+		double err = 0.0;
+		for (size_t j = 0; j < NY; ++j) {
+			if (t[j] > 0.0) {
+				err = std::max(err, std::fabs(rg.errors[j] - rc.errors[j]) / rc.errors[j]);
+			}
+		}
+		std::cout << "replica errors : GPU within " << err << " of the CPU" << std::endl;
+		Check(rg.errors.size() == NY and err < 0.01, "Replicas on the GPU : the errors of the CPU within 1 % (the same copies of the data)");
+		// auto takes the GPU
+		Check(Bayesian::ParseConfig("Data: {File: a, Hist: b}\nResponse: {Mode: Matrix2D, File: a, Hist: b}\n", "d").compute.device == "auto", "Compute.Device is auto by default");
+		Check(Throws([&] { Bayesian::ParseConfig("Data: {File: a, Hist: b}\nResponse: {Mode: Matrix2D, File: a, Hist: b}\nCompute: {Device: tpu}\n", "d"); }, "auto, cpu or gpu"), "an unknown Compute.Device : an error");
+		Check(Throws([&] { Bayesian::RunUnfold(Bayesian::ParseConfig(Matrix(f, f.dir + "/g9.root", "Compute: {Device: gpu, Index: 9}\n"), "g9")); }, "there is no GPU 9"), "Device gpu, Index 9 : an error listing the GPUs");
 	}
 
 	void TestHistory(const Files& f) {
@@ -435,6 +513,7 @@ int main() {
 	TestErrors(f);
 	TestHistory(f);
 	TestExamples();
+	TestGpu(f);
 	if (std::getenv("GENBAYES_TEST_KEEP")) {
 		std::cout << "the test files are kept in " << dir << std::endl;
 	} else {

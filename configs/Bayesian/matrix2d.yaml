@@ -33,5 +33,8 @@ Iterations: {Max: 5000, Tolerance: 1.0e-6}
 # keep the weights every N iterations for weights_history (without : every one, thinned past 2 million values)
 # History: {Every: 10}
 
+# where the iterations run : auto (a GPU when there is one, else the CPU), cpu or gpu ; Platform and Index choose a GPU
+# Compute: {Device: auto}
+
 # the output prefix : unfold_matrix.root and unfold_matrix.log ; it may not be one of the inputs
 Output: unfold_matrix

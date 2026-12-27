@@ -7,6 +7,7 @@
 
 namespace Bayesian {
 	class ResponseSet;
+	class RLBackend;
 
 	struct RLOptions {
 		RLOptions();
@@ -39,7 +40,10 @@ namespace Bayesian {
 	};
 
 	/// Richardson-Lucy from a flat start (scaled so that the folded sum is the data's) :
-	/// w_j <- w_j / sum_i R_ij * sum_i R_ij d_i / f_i,  f = R w + background
+	/// w_j <- w_j / sum_i R_ij * sum_i R_ij d_i / f_i,  f = R w + background ; the iterations run on the backend, the
+	/// stop rules, the history and the log stay here
+	RLResult RichardsonLucy(RLBackend& backend, const ResponseSet& set, const std::vector<double>& data, const RLOptions& o);
+	/// the same on the CPU
 	RLResult RichardsonLucy(const ResponseSet& set, const std::vector<double>& data, const RLOptions& o);
 
 	/// the signed chi2 of each bin : sign(d - f) (d - f)^2 / f, positive where the data are above the fit, 0 where f is 0

@@ -151,7 +151,7 @@ namespace Bayesian {
 		if (not doc.IsMap()) {
 			Fail(path, "the config must be a map of keys (Data:, Response:, ...)");
 		}
-		CheckKeys(doc, {"Data", "Response", "Range", "ResponseRange", "Normalize", "Iterations", "Background", "Errors", "History", "Output"}, "", path);
+		CheckKeys(doc, {"Data", "Response", "Range", "ResponseRange", "Normalize", "Iterations", "Background", "Errors", "History", "Compute", "Output"}, "", path);
 		c.data = Ref(doc["Data"], "Data", path);
 		const YAML::Node resp = doc["Response"];
 		if (not resp or not resp.IsMap()) {
@@ -240,6 +240,24 @@ namespace Bayesian {
 			}
 			if (c.historyevery < 0) {
 				Fail(path, "History.Every must be 0 (automatic) or more");
+			}
+		}
+		if (const YAML::Node cp = doc["Compute"]) {
+			CheckKeys(cp, {"Device", "Platform", "Index"}, "Compute", path);
+			if (cp["Device"]) {
+				c.compute.device = Value<std::string>(cp, "Device", "Compute.", path);
+				if (c.compute.device != "auto" and c.compute.device != "cpu" and c.compute.device != "gpu") {
+					Fail(path, "Compute.Device " + c.compute.device + " is not known : auto, cpu or gpu");
+				}
+			}
+			if (cp["Platform"]) {
+				c.compute.platform = Value<int>(cp, "Platform", "Compute.", path);
+			}
+			if (cp["Index"]) {
+				c.compute.index = Value<int>(cp, "Index", "Compute.", path);
+				if (c.compute.index < 0) {
+					Fail(path, "Compute.Index must be 0 or more");
+				}
 			}
 		}
 		if (doc["Output"]) {

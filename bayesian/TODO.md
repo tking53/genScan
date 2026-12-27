@@ -12,8 +12,10 @@ its line in the README, a commented line in configs/Bayesian (the tests read tho
   measured vector made of **segments** (`AddSegment`, one per data spectrum) ; each `State` has its response `r`
   over the whole vector (`AddState` finds its non-zero span and its sum). `LoadResponses` reads the ROOT files, checks
   the binnings (`SameBinning`), applies Range (`CutBins`), ResponseRange and Normalize (`MakeState`).
-- **RichardsonLucy** (include/RichardsonLucy.hpp, src/RichardsonLucy.cpp) : the iterations on a `ResponseSet` ; it knows
-  nothing of ROOT or of segments, only the measured vector.
+- **RichardsonLucy** (include/RichardsonLucy.hpp, src/RichardsonLucy.cpp) : the host loop (the start, the stop rules,
+  the history, the log) ; the work of an iteration is a **backend** (include/Backend.hpp) : `CpuBackend`
+  (src/CpuBackend.cpp, double, the reference) or `OpenCLBackend` (src/OpenCLBackend.cpp, float, kernels in
+  kernels/rl.cl). Neither knows of ROOT or of segments, only the measured vector.
 - **Unfold** (include/Unfold.hpp, src/Unfold.cpp) : `RunUnfold` (load, fit, replicas, write), `Replicas`,
   `WriteOutput`. `Measured()` makes a TH1 of **segment 0 only**, and `StateEdges` the y axis of the states.
 - **bayesianmain.cpp** : the options, the logger (console, then prefix.log), `CheckOutputs`, `RunUnfold`.
@@ -63,15 +65,26 @@ with a cut per state), a text file of columns. Each needs its keys in `ParseConf
 its files in `CheckOutputs`, an example in configs/Bayesian and a test that it gives the weights of Matrix2D for
 the same responses.
 
-## 4. Smaller things
+## 4. The GPU : reading less
+
+An iteration on the GPU is limited by reading the matrix twice (about 53 GB/s on the M1 at 4000 x 65536).
+
+1. **Packed triangles** : a 2D component whose upper triangle is always 0 (as MTAS_3350 : a part of MTAS never sees
+   more than the total) needs only its lower triangle, about half the cells. In `LoadResponses` flatten only the
+   cells with y <= x (keep the map from a flattened index to (ix, iy) in `Segment` for the output) ; nothing changes
+   in the backends. A key per spectrum, e.g. `Triangle: lower`, and a check that the cells left out are 0.
+2. **Batched replicas** : iterate K replicas together, the weights a K x m and the fold a n x K matrix, so each pass
+   reads R once for K fits (kernels `fold_chunk` and `back_chunk` with a loop over K) ; `Replicas` hands them to
+   the backend K at a time, K from the GPU's memory.
+3. **Sparse storage** for responses that are mostly 0 elsewhere (CSR per state : values and bin indices).
+4. **Host memory** : `State::r` is double over the whole measured vector ; float, or only the span, would halve it or
+   more (2.4 GB at 4000 x 65536).
+
+## 5. Smaller things
 
 - **The start** : flat only ; a prior TH1 (`Prior: {File, Hist}`, with the binning of the states) would replace the
   flat start in `RichardsonLucy` (`r.weights.assign(...)`).
 - **chi2 of few counts** : Pearson's (d - f)^2 / f gives spikes where f is near 0 (tails). A Poisson deviance,
   2 (f - d + d ln(d / f)), as an option for `chi2_bins`, `chi2_iter`, the tolerance and the target.
 - **Smoothing between iterations** (regularised Richardson-Lucy) for many close states, if the weights oscillate.
-- **Speed** : each iteration is two passes over the non-zero spans ; a sparse (start, length) per state is already
-  used. Past that, the responses could be stored as float, or the fold computed once per iteration for the
-  replicas in one pass. Single threaded by design.
-- **Memory** : `State::r` is the whole measured vector for every state (bins x states doubles) ; storing only the
-  span would save most of it for responses that start late (full-energy peaks of low states).
+- **The CPU** stays single threaded by design : it is the reference and the fallback.

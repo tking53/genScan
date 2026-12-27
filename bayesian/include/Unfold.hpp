@@ -18,8 +18,8 @@ namespace Bayesian {
 		int replicas = 0;
 	};
 
-	/// the weights' spread over N Poisson copies of the data, each unfolded as the data were
-	void Replicas(const ResponseSet& set, const RLOptions& o, int n, unsigned int seed, UnfoldResult& u);
+	/// the weights' spread over N Poisson copies of the data, each unfolded as the data were (on the same backend)
+	void Replicas(RLBackend& backend, const ResponseSet& set, const RLOptions& o, int n, unsigned int seed, UnfoldResult& u);
 	/// writes the output ROOT file (see the README for what is in it)
 	void WriteOutput(const Config& c, const ResponseSet& set, const UnfoldResult& u, const std::string& path);
 	/// loads, unfolds and writes prefix.root (the config's Output) ; throws with a message on any problem
