@@ -9,10 +9,16 @@
 
 namespace Viewer {
 	/// one bin of a time spectrum : from a to b, n counts, err its error (from the plot), extra a known part of the
-	/// counts added to the model (the scaled background gates of DGATE)
+	/// counts added to the model ; DGATE's BG windows : bgn counts (bgerr their error), bgscale the ratio of the widths,
+	/// the gate then has bgscale beta more, beta the true counts of the BG windows (fitted with them, profiled)
 	struct DecayBin {
 		double a = 0.0, b = 0.0, n = 0.0, err = 0.0, extra = 0.0;
+		double bgn = 0.0, bgerr = 0.0, bgscale = 0.0;
 	};
+
+	/// the beta that maximises Pois(n | a + s beta) Pois(m | beta) : the positive root of
+	/// (s+1) s beta^2 + ((s+1) a - s (n + m)) beta - m a = 0 (as Barlow and Beeston for a template of few counts)
+	double DecayBgProfile(double a, double n, double m, double s);
 
 	/// MODEL 1 : B + N1 decays of half-life T ; 2 : + N2 of T2 ; PD : the parent N1, T and its daughter T2 grown
 	/// from it (Bateman, no daughter at the start) ; PDN : the daughter T2 from 1 - PN, the beta-n daughter T3 from PN
@@ -45,7 +51,7 @@ namespace Viewer {
 		double deviance = 0.0, pearson = 0.0, counts = 0.0;
 		int ndf = 0, nbins = 0;
 		std::vector<std::string> warnings;
-		/// the bins with a known extra part (DGATE background gates), empty without
+		/// the bins with a known or fitted extra part (DGATE BG windows : bgscale times the fitted beta), empty without
 		std::vector<DecayBin> extra;
 
 		double Value(const std::string& name) const;

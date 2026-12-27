@@ -159,10 +159,10 @@ SB [ITER N] [SMOOTH M] [DEC] [SCALE] [ADD N]   the fit background is the SNIP ba
                     2 FWHM, SMOOTH 3/4 ITER) : fixed, SCALE its size free, ADD N polynomial terms (0-3) on top ;
                     DR warns when the data beside the peaks are off it (an edge within ITER) ; FB or VB go back
 SKIP I1,I2 ...      up to 4 regions left out     NBC N  background terms    WOOD ON/OFF  step under peaks
-FW FWA,FWB,FWC      FWHM = FWA + FWB sqrt(x) + FWC x      WLIM FWLO,FWHI   width limits (factors)
-ASYM ASLO,ASHI      standard asymmetries          ALIM FALO,FAHI  their limits     ECAL ECO,ECA,ECB
+FW FWA,FWB,FWC      FWHM = FWA + FWB sqrt(x) + FWC x      WLIM FWLO,FWHI   width limits (factors ; at WLIM, a warning)
+ASYM ASLO,ASHI      standard asymmetries          ALIM FALO,FAHI  their limits (at ALIM, a warning)     ECAL ECO,ECA,ECB
 VX VW VALO VAHI K   K = UIND CIND ULOC CLOC FIX (default VX CIND, VW CLOC, VALO VAHI FIX)
-DPX XSTEP,DXMAX     position step and limit       DEL DEL  first width step
+DPX XSTEP,DXMAX     position step and limit (a peak ending there : at DXMAX, a warning)   DEL DEL  first width step
 RELI X,R            fixed relative intensity of the peak nearest X     RELI ZOT / ON / OFF
 FIT ID,ILO,IHI      fit (FIT ID X : the [ ] region)    GFIT  gaussians, linear bgd, at most 5 peaks
 RFIT                start from the last fit           LFIT  only the linear parameters
@@ -221,7 +221,7 @@ DECAY               the last fit again       DECAY DRAW [RES]  the fit and its p
 DECAY WRITE file.txt [REPL]
 DGATE IDS LO,HI [opts]  one DECAY per time plot of IDS (as D takes them), the DECAY options for each
 DGATE kf ID GATE LO,HI [BG LO,HI [LO,HI]] ... TIME LO,HI [YE] [JOINT]  gates on the energy (x, YE : y) of energy-time
-                    BG : its time spectrum, scaled by the widths, a known part of the gate's model (Poisson kept)
+                    BG : its time spectrum, scaled by the widths, fitted with the gate (its noise in the errors, Poisson kept)
 DGATE               the table, the weighted mean of T, the gates 3 sigma off      DGATE JOINT  one fit, T shared
 DGATE SHOW N  DGATE DRAW  DGATE DROP N  DGATE CLR  DGATE WRITE file.txt [REPL]   gate N's fit (to B1) / T of each gate
 SNIP [kf] ID [LO,HI] [ITER N] [SMOOTH M] [DEC]   the SNIP background (as FIND) into B2, the plot less it into B1 ; the counts

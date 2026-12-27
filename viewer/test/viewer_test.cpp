@@ -2526,6 +2526,70 @@ namespace {
 		unsetenv("GENVIEWER_IDENT_LINES");
 	}
 
+	void TestDecayBg() {
+		// the beta of DecayBgProfile is where Pois(n | a + s beta) Pois(m | beta) is largest
+		bool best = true;
+		for (const auto& [a, n, m, s] : std::vector<std::array<double, 4>>{{20.0, 31.0, 18.0, 0.5}, {5.0, 3.0, 12.0, 2.0}, {0.0, 4.0, 0.0, 1.0}, {50.0, 40.0, 7.0, 0.25}}) {
+			const double beta = Viewer::DecayBgProfile(a, n, m, s);
+			auto lnl = [&](double b) {
+				const double mu = a + s * b;
+				return (n > 0.0 ? n * std::log(std::max(mu, 1e-300)) : 0.0) - mu + (m > 0.0 ? m * std::log(std::max(b, 1e-300)) : 0.0) - b;
+			};
+			double scan = 0.0, top = -1e300;
+			for (double b = 0.0; b <= 100.0; b += 1e-3) {
+				if (lnl(b) > top) {
+					top = lnl(b);
+					scan = b;
+				}
+			}
+			best = best and std::fabs(beta - scan) < 2e-3 and lnl(beta) >= top - 1e-9;
+		}
+		Check(best, "DecayBgProfile : the maximum of the two Poisson terms, as a scan finds it");
+		// toy gates : a 10 s decay on a continuum of 40 s and a flat background, the BG windows k times wider
+		TRandom3 rng(97531);
+		const double l1 = std::log(2.0) / 10.0, l2 = std::log(2.0) / 40.0;
+		auto inbin = [](double n, double l, double t) { return n * (std::exp(-l * t) - std::exp(-l * (t + 1.0))); };
+		Viewer::DecaySpec spec;
+		for (double k : {2.0, 0.5}) {
+			std::vector<double> pulls, olds, devs;
+			for (int toy = 0; toy < 300; ++toy) {
+				std::vector<Viewer::DecayBin> bins, known;
+				for (int t = 0; t < 150; ++t) {
+					const double cont = inbin(1500.0, l2, t) + 10.0;
+					const double n = rng.Poisson(inbin(2000.0, l1, t) + cont);
+					const double m = rng.Poisson(k * cont);
+					Viewer::DecayBin b{static_cast<double>(t), t + 1.0, n, std::sqrt(n)};
+					b.bgn = m;
+					b.bgscale = 1.0 / k;
+					bins.push_back(b);
+					Viewer::DecayBin o{static_cast<double>(t), t + 1.0, n, std::sqrt(n), m / k};
+					known.push_back(o);
+				}
+				const auto r = Viewer::DecayFit(bins, spec);
+				const auto o = Viewer::DecayFit(known, spec);
+				if (r.ok and o.ok) {
+					pulls.push_back((r.pars[2].value - 10.0) / r.pars[2].error);
+					olds.push_back((o.pars[2].value - 10.0) / o.pars[2].error);
+					devs.push_back(r.deviance / r.ndf);
+				}
+			}
+			auto spread = [](const std::vector<double>& v) {
+				double s = 0.0, s2 = 0.0;
+				for (double x : v) {
+					s += x;
+					s2 += x * x;
+				}
+				const double m = s / static_cast<double>(v.size());
+				return std::make_pair(m, std::sqrt(s2 / static_cast<double>(v.size()) - m * m));
+			};
+			const auto [pm, ps] = spread(pulls);
+			const auto [om, os] = spread(olds);
+			const auto [dm, ds] = spread(devs);
+			std::cout << "DECAY BG : windows " << k << " times the gate : the pulls of T " << pm << " +- " << ps << " fitted with the gate, " << om << " +- " << os << " taken as known ; deviance/ndf " << dm << " (" << pulls.size() << " toys)" << std::endl;
+			Check(pulls.size() >= 295 and std::fabs(ps - 1.0) < 0.12 and std::fabs(pm) < 0.2 and std::fabs(dm - 1.0) < 0.05, "BG windows " + Viewer::FormatValue(k, 2) + " times the gate : the pulls of T spread by 1, deviance/ndf 1");
+		}
+	}
+
 	void TestDgate(const std::string& dir) {
 		const std::string path = dir + "/dgate.root";
 		TRandom3 rng(2468);
@@ -2608,7 +2672,8 @@ namespace {
 		Check(b1 != nullptr and Near(b1->Integral(1, 300), s.GetDgate()[0].counts, 1e-6), "a DGATE gate has the counts of GX on the same window");
 
 		Run(s, {"DGATE Et GATE 990,1010 BG 985,989 TIME 0,300"}, out);
-		Check(Contains(out, "are not wider than the gate"), "BG windows narrower than the gate : a warning");
+		const double dnarrow = T(0).error;
+		Check(dnarrow > dbg and not Contains(out, "are not wider than the gate"), "BG windows narrower than the gate : a larger error of T, their noise is in the fit");
 		int errors = s.ErrorCount();
 		Run(s, {"DGATE Et GATE 2100,2200 TIME 0,300"}, out);
 		Run(s, {"DGATE Et GATE 990,1010 GATE 1000,1020 TIME 0,300"}, out);
@@ -3047,6 +3112,7 @@ int main() {
 	TestWoodStep(dir);
 	TestFitLimits(dir);
 	TestPeaks(dir);
+	TestDecayBg();
 	TestDgate(dir);
 	TestIdent(dir);
 	TestIdentGet(dir);

@@ -31,13 +31,20 @@ namespace Viewer {
 			return nullptr;
 		}
 
-		/// the time bins of a 1D spectrum in lo..hi (by bin centre, as DECAY), with the known part of each
+		/// the time bins of a 1D spectrum in lo..hi (by bin centre, as DECAY), with the counts of the BG windows and the
+		/// ratio of the widths (the fit takes their noise into account)
 		std::vector<DecayBin> TimeBins(const TH1& h, double lo, double hi, const TH1* extra, double scale) {
 			std::vector<DecayBin> bins;
 			for (int bb = 1; bb <= h.GetNbinsX(); ++bb) {
 				const double c = h.GetBinCenter(bb);
 				if (c >= lo and c <= hi) {
-					bins.push_back({h.GetXaxis()->GetBinLowEdge(bb), h.GetXaxis()->GetBinUpEdge(bb), h.GetBinContent(bb), h.GetBinError(bb), extra != nullptr ? scale * extra->GetBinContent(bb) : 0.0});
+					DecayBin d{h.GetXaxis()->GetBinLowEdge(bb), h.GetXaxis()->GetBinUpEdge(bb), h.GetBinContent(bb), h.GetBinError(bb)};
+					if (extra != nullptr) {
+						d.bgn = extra->GetBinContent(bb);
+						d.bgerr = extra->GetBinError(bb);
+						d.bgscale = scale;
+					}
+					bins.push_back(d);
 				}
 			}
 			return bins;
@@ -350,9 +357,6 @@ namespace Viewer {
 				}
 				const int npk = peakbins[gi].second - peakbins[gi].first + 1;
 				r.scale = nbg > 0 ? static_cast<double>(npk) / nbg : 0.0;
-				if (nbg > 0 and nbg <= npk) {
-					warnings.push_back("gate " + std::to_string(gi + 1) + " : the BG windows (" + std::to_string(nbg) + " bins) are not wider than the gate (" + std::to_string(npk) + ") : their own noise, not in the fit, is as large as the gate's");
-				}
 				r.bins = TimeBins(*peak, lo, hi, bg.get(), r.scale);
 				rows.push_back(std::move(r));
 			}

@@ -48,6 +48,50 @@ namespace Viewer {
 			return mu;
 		}
 
+		double Dev(double n, double mu) {
+			mu = std::max(mu, 1e-300);
+			return 2.0 * (mu - n + (n > 0.0 ? n * std::log(n / mu) : 0.0));
+		}
+
+		/// a bin's share of the deviance (Poisson) or chi2 for the model a (the decay, B and a known extra) ; with BG
+		/// windows their true counts are profiled (Poisson) or their variance added (chi2) ; fitted : the gate's mean,
+		/// bgfit : the BG part of it, pearson : the bin's Pearson chi2
+		double BinTerm(const DecayBin& b, double a, bool poisson, double* fitted = nullptr, double* bgfit = nullptr, double* pearson = nullptr) {
+			a += b.extra;
+			double mu = a, bg = 0.0, term = 0.0, pe = 0.0;
+			if (poisson) {
+				if (b.bgscale > 0.0) {
+					const double beta = DecayBgProfile(std::max(a, 0.0), b.n, b.bgn, b.bgscale);
+					bg = b.bgscale * beta;
+					mu = a + bg;
+					term = Dev(b.n, mu) + Dev(b.bgn, beta);
+					pe = (b.n - mu) * (b.n - mu) / std::max(mu, 1e-300) + (beta > 0.0 ? (b.bgn - beta) * (b.bgn - beta) / beta : 0.0);
+				} else {
+					term = Dev(b.n, mu);
+					pe = (b.n - mu) * (b.n - mu) / std::max(mu, 1e-300);
+				}
+			} else {
+				double e2 = std::pow(b.err > 0.0 ? b.err : std::max(std::sqrt(std::fabs(b.n)), 1.0), 2);
+				if (b.bgscale > 0.0) {
+					bg = b.bgscale * b.bgn;
+					mu = a + bg;
+					e2 += b.bgscale * b.bgscale * (b.bgerr > 0.0 ? b.bgerr * b.bgerr : std::fabs(b.bgn));
+				}
+				term = (b.n - mu) * (b.n - mu) / e2;
+				pe = term;
+			}
+			if (fitted) {
+				*fitted = mu;
+			}
+			if (bgfit) {
+				*bgfit = bg;
+			}
+			if (pearson) {
+				*pearson = pe;
+			}
+			return term;
+		}
+
 		/// the half-life of the counts above b over the bins : a weighted line through ln(n - b)
 		std::optional<double> Slope(const std::vector<DecayBin>& bins, size_t from, size_t to, double bkg, double lo) {
 			double sw = 0, sx = 0, sy = 0, sxx = 0, sxy = 0;
@@ -190,15 +234,12 @@ namespace Viewer {
 		r.poisson = counts and not spec.chi2;
 		bool anyextra = false;
 		for (const auto& b : bins) {
-			anyextra = anyextra or b.extra != 0.0;
+			anyextra = anyextra or b.extra != 0.0 or b.bgscale > 0.0;
 		}
-		if (anyextra) {
-			r.extra = bins;
-		}
-		// the start values come from the counts less the known part
+		// the start values come from the counts less the known part and the scaled BG windows
 		std::vector<DecayBin> net = bins;
 		for (auto& b : net) {
-			b.n -= b.extra;
+			b.n -= b.extra + b.bgscale * b.bgn;
 		}
 		if (not counts and not spec.chi2) {
 			r.warnings.push_back("the contents are not counts (a rate ?) : chi2 with the plot's errors, not the Poisson likelihood");
@@ -212,7 +253,7 @@ namespace Viewer {
 			for (const auto& b : bins) {
 				const double c = 0.5 * (b.a + b.b);
 				if (c >= spec.bkgregion->first and c <= spec.bkgregion->second) {
-					sum += b.n - b.extra;
+					sum += b.n - b.extra - b.bgscale * b.bgn;
 					++n;
 				}
 			}
@@ -270,13 +311,7 @@ namespace Viewer {
 		auto fcn = [&](const double* p) {
 			double s = 0.0;
 			for (const auto& b : bins) {
-				const double mu = std::max(Model(model, p, b.a - lo, b.b - lo, width) + b.extra, 1e-300);
-				if (poisson) {
-					s += 2.0 * (mu - b.n + (b.n > 0.0 ? b.n * std::log(b.n / mu) : 0.0));
-				} else {
-					const double e = b.err > 0.0 ? b.err : std::max(std::sqrt(std::fabs(b.n)), 1.0);
-					s += (b.n - mu) * (b.n - mu) / (e * e);
-				}
+				s += BinTerm(b, Model(model, p, b.a - lo, b.b - lo, width), poisson);
 			}
 			return s;
 		};
@@ -356,10 +391,17 @@ namespace Viewer {
 		}
 		r.ndf = static_cast<int>(bins.size()) - free;
 		for (const auto& b : bins) {
-			const double mu = std::max(Model(model, x, b.a - lo, b.b - lo, width) + b.extra, 1e-300);
-			r.deviance += 2.0 * (mu - b.n + (b.n > 0.0 ? b.n * std::log(b.n / mu) : 0.0));
-			const double e2 = r.poisson ? mu : std::pow(b.err > 0.0 ? b.err : std::max(std::sqrt(std::fabs(b.n)), 1.0), 2);
-			r.pearson += (b.n - mu) * (b.n - mu) / e2;
+			double mu = 0.0, bg = 0.0, pe = 0.0;
+			const double a = Model(model, x, b.a - lo, b.b - lo, width);
+			const double term = BinTerm(b, a, r.poisson, &mu, &bg, &pe);
+			// the deviance : Poisson always (the chi2 fits too), as before
+			r.deviance += r.poisson ? term : Dev(b.n, mu);
+			r.pearson += pe;
+			if (anyextra) {
+				DecayBin e = b;
+				e.extra = b.extra + bg;
+				r.extra.push_back(e);
+			}
 		}
 		for (const auto& p : r.pars) {
 			if (p.limit and (std::fabs(p.value - p.limit->first) < 1e-3 * (p.limit->second - p.limit->first) or std::fabs(p.value - p.limit->second) < 1e-3 * (p.limit->second - p.limit->first))) {
@@ -423,13 +465,7 @@ DecayJointResult DecayJoint(const std::vector<std::vector<DecayBin>>& gates, con
 				}
 				const DecayResult& st = starts[g];
 				for (const auto& b : gates[g]) {
-					const double mu = std::max(Model(spec.model, q.data(), b.a - st.lo, b.b - st.lo, st.width) + b.extra, 1e-300);
-					if (r.poisson) {
-						s += 2.0 * (mu - b.n + (b.n > 0.0 ? b.n * std::log(b.n / mu) : 0.0));
-					} else {
-						const double e = b.err > 0.0 ? b.err : std::max(std::sqrt(std::fabs(b.n)), 1.0);
-						s += (b.n - mu) * (b.n - mu) / (e * e);
-					}
+					s += BinTerm(b, Model(spec.model, q.data(), b.a - st.lo, b.b - st.lo, st.width), r.poisson);
 				}
 			}
 			return s;
@@ -530,6 +566,19 @@ DecayJointResult DecayJoint(const std::vector<std::vector<DecayBin>>& gates, con
 		r.ndf = nbins - free;
 		r.ok = true;
 		return r;
+	}
+
+	double DecayBgProfile(double a, double n, double m, double s) {
+		if (not (s > 0.0)) {
+			return m;
+		}
+		const double qa = (s + 1.0) * s;
+		const double qb = (s + 1.0) * a - s * (n + m);
+		const double qc = -m * a;
+		const double d = std::sqrt(std::max(qb * qb - 4.0 * qa * qc, 0.0));
+		// the positive root, written so that it does not lose digits
+		const double beta = qb > 0.0 ? (-2.0 * qc) / (qb + d) : (-qb + d) / (2.0 * qa);
+		return std::max(beta, 0.0);
 	}
 
 	std::string DecayUnitOf(const std::string& title) {
