@@ -76,7 +76,8 @@ already halves the 2D parts).
 - **The start** : flat from a config ; `RLOptions::start` takes any start (scaled to the flat start's folded sum). A
   prior TH1 (`Prior: {File, Hist}`, with the binning of the states) would fill it ; the replicas would need it too
   (`RichardsonLucyBatch` starts them flat). On the synthetic set of the tests (20 states of 200 keV) a wrong start
-  is forgotten by the usual stop (within 0.002 of the replica errors, 2026-12-27).
+  is forgotten by the usual stop (within 0.002 of the replica errors, 2026-12-27) ; on 100 states of 40 keV a start
+  varying state by state is not, in the quasi-continuum (up to 6 sigma) : Errors.StartSpread puts it in the errors.
 - **chi2 of few counts** : Pearson's (d - f)^2 / f gives spikes where f is near 0 (tails). A Poisson deviance,
   2 (f - d + d ln(d / f)), as an option for `chi2_bins`, `chi2_iter`, the tolerance and the target.
 - **Smoothing between iterations** (regularised Richardson-Lucy) for many close states, if the weights oscillate.

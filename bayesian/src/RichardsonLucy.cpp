@@ -190,7 +190,7 @@ namespace Bayesian {
 		return r;
 	}
 
-	std::vector<RLResult> RichardsonLucyBatch(RLBatch& batch, const ResponseSet& set, const std::vector<std::vector<double>>& datas, const RLOptions& o) {
+	std::vector<RLResult> RichardsonLucyBatch(RLBatch& batch, const ResponseSet& set, const std::vector<std::vector<double>>& datas, const RLOptions& o, const std::vector<std::vector<double>>& starts) {
 		const size_t kb = static_cast<size_t>(batch.BatchSize());
 		const size_t used = std::min(kb, datas.size());
 		std::vector<RLResult> rs(used);
@@ -202,6 +202,9 @@ namespace Bayesian {
 			batch.SetBatchData(static_cast<int>(k), d);
 			RLResult start;
 			StartWeights(set, cover, d, start);
+			if (not starts.empty()) {
+				GivenStart(set, starts[k < used ? k : 0], start);
+			}
 			w[k] = start.weights;
 			if (k < used) {
 				rs[k] = start;

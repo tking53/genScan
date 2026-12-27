@@ -1530,6 +1530,65 @@ namespace {
 		Check(refused, "a start with a weight of 0 is refused");
 	}
 
+	/// Errors.StartSpread : off gives the same errors, the starts are reproducible, the errors grow where two states
+	/// cannot be told apart, batched as one by one on the GPU, bad values refused
+	void TestStartSpread(const Files& f) {
+		const std::string dir = f.dir;
+		const std::string it = "Iterations: {Max: 300, Tolerance: 0}\n";
+		auto run = [&](const std::string& name, const std::string& extra, const std::string& resp = "") {
+			std::string text = Matrix(f, dir + "/" + name + ".root", it + extra);
+			if (not resp.empty()) {
+				text.replace(text.find(f.resp), f.resp.size(), resp);
+			}
+			return Bayesian::RunUnfold(Bayesian::ParseConfig(text, name));
+		};
+		const auto off = run("ss_off", "Errors: {Replicas: 8, Seed: 3}\n");
+		const auto one = run("ss_one", "Errors: {Replicas: 8, Seed: 3, StartSpread: 1}\n");
+		Check(off.errors == one.errors, "Errors.StartSpread 1 : the same errors bit for bit as without it");
+		const auto s1 = run("ss_a", "Errors: {Replicas: 8, Seed: 3, StartSpread: 2}\n");
+		const auto s2 = run("ss_b", "Errors: {Replicas: 8, Seed: 3, StartSpread: 2}\n");
+		Check(s1.errors == s2.errors and s1.errors != off.errors and s1.fit.weights == off.fit.weights, "Errors.StartSpread 2 : the same errors run twice, other than flat starts, the fit itself unchanged");
+		// two states of the same response (the 7th, fed, copied into the 8th) : the data fix only their sum
+		const std::string twin = dir + "/twin.root";
+		{
+			TFile in(f.resp.c_str(), "READ");
+			std::unique_ptr<TH2D> m(static_cast<TH2D*>(in.Get<TH2D>("resp")->Clone("resp")));
+			m->SetDirectory(nullptr);
+			for (int i = 1; i <= m->GetNbinsX(); ++i) {
+				m->SetBinContent(i, 9, m->GetBinContent(i, 8));
+			}
+			TFile out(twin.c_str(), "RECREATE");
+			m->Write();
+		}
+		const auto tflat = run("ss_tf", "Errors: {Replicas: 16, Seed: 5}\n", twin);
+		const auto tspread = run("ss_ts", "Errors: {Replicas: 16, Seed: 5, StartSpread: 2}\n", twin);
+		std::cout << "two states of one response : errors flat " << tflat.errors[7] << ", " << tflat.errors[8] << " ; StartSpread 2 " << tspread.errors[7] << ", " << tspread.errors[8] << " ; a state apart (500 keV) " << tflat.errors[2] << " to " << tspread.errors[2] << std::endl;
+		Check(tspread.errors[7] > 3.0 * tflat.errors[7] and tspread.errors[8] > 3.0 * tflat.errors[8] and tspread.errors[2] < 1.5 * tflat.errors[2], "Errors.StartSpread 2 : the errors of two states of one response grow (over 3 times), a state apart's barely");
+		bool refused = true;
+		for (const std::string bad : {"0.5", "0", ".nan"}) {
+			try {
+				Bayesian::ParseConfig(Matrix(f, dir + "/ss_bad.root", "Errors: {Replicas: 8, StartSpread: " + bad + "}\n"), "ss_bad");
+				refused = false;
+			} catch (const std::exception&) {
+			}
+		}
+		Check(refused, "Errors.StartSpread below 1, 0 or not finite : refused");
+		if (Bayesian::GpuDevices().empty()) {
+			return;
+		}
+		const auto g1 = run("ss_g1", "Errors: {Replicas: 8, Seed: 3, StartSpread: 2, Batch: 1}\nCompute: {Device: gpu}\n");
+		const auto g8 = run("ss_g8", "Errors: {Replicas: 8, Seed: 3, StartSpread: 2, Batch: 8}\nCompute: {Device: gpu}\n");
+		double worst = 0.0, top = 0.0;
+		for (size_t k = 0; k < g1.replicaweights.size(); ++k) {
+			for (size_t j = 0; j < g1.replicaweights[k].size(); ++j) {
+				top = std::max(top, g1.replicaweights[k][j]);
+				worst = std::max(worst, std::fabs(g1.replicaweights[k][j] - g8.replicaweights[k][j]));
+			}
+		}
+		std::cout << "StartSpread 2 on the GPU : Batch 8 against one by one, each replica's weights within " << worst / top << " of the largest" << std::endl;
+		Check(g1.replicaweights.size() == 8 and g8.replicaweights.size() == 8 and worst <= 1e-5 * top, "Errors.StartSpread 2 on the GPU : Batch 8 gives the replicas of one by one (the same starts)");
+	}
+
 	/// the counts a float cannot hold : bins above 2^24 warned about on the GPU, a TH1F's on any device, float_bins
 	void TestFloatBins(const Files& f) {
 		const std::string dir = f.dir;
@@ -1718,6 +1777,7 @@ int main() {
 	TestLists(f, dir);
 	TestFloatBins(f);
 	TestStart(f);
+	TestStartSpread(f);
 	if (std::getenv("GENBAYES_TEST_KEEP")) {
 		std::cout << "the test files are kept in " << dir << std::endl;
 	} else {

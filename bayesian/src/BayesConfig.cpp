@@ -1,3 +1,4 @@
+#include <cmath>
 #include "BayesConfig.hpp"
 
 #include <algorithm>
@@ -31,6 +32,7 @@ namespace Bayesian {
 		replicas(0),
 		batch(64),
 		seed(12345),
+		startspread(1.0),
 		historyevery(0),
 		writeresponses(false) {
 	}
@@ -527,7 +529,7 @@ namespace Bayesian {
 			}
 		}
 		if (const YAML::Node er = doc["Errors"]) {
-			CheckKeys(er, {"Replicas", "Seed", "Batch"}, "Errors", path);
+			CheckKeys(er, {"Replicas", "Seed", "Batch", "StartSpread"}, "Errors", path);
 			if (er["Replicas"]) {
 				c.replicas = Value<int>(er, "Replicas", "Errors.", path);
 			}
@@ -538,6 +540,12 @@ namespace Bayesian {
 				c.batch = Value<int>(er, "Batch", "Errors.", path);
 				if (c.batch < 1 or c.batch > 256) {
 					Fail(path, "Errors.Batch must be from 1 (one by one) to 256");
+				}
+			}
+			if (er["StartSpread"]) {
+				c.startspread = Value<double>(er, "StartSpread", "Errors.", path);
+				if (not std::isfinite(c.startspread) or c.startspread < 1.0) {
+					Fail(path, "Errors.StartSpread must be 1 (every replica starts flat) or more : 2 starts each state of each replica within a factor 2 of flat (one sigma)");
 				}
 			}
 			if (c.replicas < 0 or c.replicas == 1) {

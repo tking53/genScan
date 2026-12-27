@@ -107,6 +107,9 @@ namespace Bayesian {
 		/// the replicas fitted at once on a GPU (Errors.Batch, 64 by default, a multiple of 4 ; 1 one by one) ; the CPU fits one by one
 		int batch;
 		unsigned int seed;
+		/// Errors.StartSpread : each replica starts from the flat start times a random factor per state, exp of a
+		/// gaussian of width ln StartSpread ; 1 (the default) : every replica starts flat
+		double startspread;
 		/// the weights are kept every this many iterations, 0 : every one up to about 2 million values, thinned past it
 		int historyevery;
 		/// responses/ (each response times its weight) in the output, and response/ for any size

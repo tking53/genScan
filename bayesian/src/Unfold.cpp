@@ -141,9 +141,25 @@ namespace Bayesian {
 		return d;
 	}
 
-	void Replicas(RLBackend& backend, const ResponseSet& set, const RLOptions& o, int n, unsigned int seed, UnfoldResult& u, int batch) {
+	void Replicas(RLBackend& backend, const ResponseSet& set, const RLOptions& o, int n, unsigned int seed, UnfoldResult& u, int batch, double spread) {
 		const size_t m = set.GetStates().size();
 		std::mt19937_64 rng(seed);
+		// the starts : their own generator, so the Poisson copies are those without StartSpread ; replica by replica
+		std::mt19937_64 startrng(static_cast<unsigned long long>(seed) ^ 0x9E3779B97F4A7C15ULL);
+		std::normal_distribution<double> gauss(0.0, std::log(std::max(spread, 1.0)));
+		auto startof = [&]() {
+			std::vector<double> s;
+			if (spread > 1.0) {
+				s.resize(m);
+				for (double& v : s) {
+					v = std::exp(gauss(startrng));
+				}
+			}
+			return s;
+		};
+		if (spread > 1.0) {
+			spdlog::info("each replica starts from its own start : the flat one times a factor per state within {} of 1 (one sigma, Errors.StartSpread), the errors include the start", spread);
+		}
 		std::vector<std::vector<double>> raws;
 		bool resample = false;
 		for (const auto& c : set.components) {
@@ -198,10 +214,13 @@ namespace Bayesian {
 			spdlog::info("the replicas run {} at once on the GPU (Errors.Batch)", kb);
 			for (int k0 = 0; k0 < n; k0 += kb) {
 				const int count = std::min(kb, n - k0);
-				std::vector<std::vector<double>> datas(count);
+				std::vector<std::vector<double>> datas(count), starts;
 				for (int k = 0; k < count; ++k) {
 					std::vector<std::vector<double>> rs;
 					draw(datas[k], rs);
+					if (spread > 1.0) {
+						starts.push_back(startof());
+					}
 					set.Backgrounds(rs, fixed, rows);
 					b->SetBatchBackground(k, fixed);
 					b->SetBatchScaleRows(k, rows);
@@ -211,7 +230,7 @@ namespace Bayesian {
 					set.Backgrounds(raws, fixed, rows);
 					b->SetBatchScaleRows(k, rows);
 				}
-				const auto rs = RichardsonLucyBatch(*b, set, datas, ro);
+				const auto rs = RichardsonLucyBatch(*b, set, datas, ro, starts);
 				int lo = rs.front().iterations, hi = lo;
 				for (const auto& r : rs) {
 					u.replicaweights.push_back(r.weights);
@@ -226,6 +245,7 @@ namespace Bayesian {
 				std::vector<double> d;
 				std::vector<std::vector<double>> rs;
 				draw(d, rs);
+				ro.start = startof();
 				if (resample) {
 					install(rs);
 				}
@@ -242,6 +262,7 @@ namespace Bayesian {
 			install(raws);
 		}
 		u.replicas = n;
+		u.startspread = spread;
 		u.errors = Spread(u.replicaweights);
 		if (m <= MaxCovariance) {
 			// n >= 2 (the config's rule) : the divisions in double
@@ -600,7 +621,7 @@ namespace Bayesian {
 		if (u.priorchi2 > 0.0) {
 			per += fmt::format(" ; the priors add {:.6g} to chi2", u.priorchi2);
 		}
-		TNamed("result", fmt::format("{} iterations, stopped by {} ; chi2 {:.8g}, ndf {} ; {} response functions, {} measured cells{}{}", r.iterations, r.stop, r.chi2.back(), r.ndf, m, set.Size(), per, u.replicas > 0 ? fmt::format(" ; errors from {} replicas", u.replicas) : std::string()).c_str()).Write();
+		TNamed("result", fmt::format("{} iterations, stopped by {} ; chi2 {:.8g}, ndf {} ; {} response functions, {} measured cells{}{}", r.iterations, r.stop, r.chi2.back(), r.ndf, m, set.Size(), per, u.replicas > 0 ? fmt::format(" ; errors from {} replicas{}", u.replicas, u.startspread > 1.0 ? fmt::format(", each from its own start (StartSpread {})", u.startspread) : std::string()) : std::string()).c_str()).Write();
 		f->Close();
 	}
 
@@ -659,7 +680,7 @@ namespace Bayesian {
 			spdlog::warn("the chi2 target stopped it after {} iterations : with many cells of few counts (a TH2) chi2/ndf falls below 1 early, the weights may be far from converged ; Iterations.Tolerance or Max is safer there", r.iterations);
 		}
 		if (c.replicas > 0) {
-			Replicas(*backend, set, o, c.replicas, c.seed, u, c.batch);
+			Replicas(*backend, set, o, c.replicas, c.seed, u, c.batch, c.startspread);
 		}
 		// the free background scales : the log, the priors' share, the correlations with the response functions
 		{

@@ -66,8 +66,9 @@ namespace Bayesian {
 	void StartWeights(const ResponseSet& set, const StartCoverage& c, const std::vector<double>& data, RLResult& r);
 	void StartWeights(const ResponseSet& set, const std::vector<double>& data, RLResult& r);
 	/// up to K fits of other data (the replicas) together on a batch, each with the start, stop rules and ndf of
-	/// RichardsonLucy alone (no history, no log) ; a fit that has stopped keeps its weights while the others go on
-	std::vector<RLResult> RichardsonLucyBatch(RLBatch& batch, const ResponseSet& set, const std::vector<std::vector<double>>& datas, const RLOptions& o);
+	/// RichardsonLucy alone (no history, no log) ; a fit that has stopped keeps its weights while the others go on.
+	/// starts : one start per fit as RLOptions::start (empty : every fit flat ; o.start is not used here)
+	std::vector<RLResult> RichardsonLucyBatch(RLBatch& batch, const ResponseSet& set, const std::vector<std::vector<double>>& datas, const RLOptions& o, const std::vector<std::vector<double>>& starts = {});
 	/// chi2 of each segment of the set (Pearson, over the cells with f > 0)
 	std::vector<double> SegmentChi2(const ResponseSet& set, const std::vector<double>& data, const std::vector<double>& folded);
 }
