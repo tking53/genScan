@@ -476,7 +476,12 @@ namespace Bayesian {
 					set.Backgrounds(raws, fixed, rows);
 					b->SetBatchScaleRows(k, rows);
 				}
-				const auto rs = RichardsonLucyBatch(*b, set, datas, ro, starts);
+				std::vector<RLResult> rs;
+				try {
+					rs = RichardsonLucyBatch(*b, set, datas, ro, starts);
+				} catch (const std::runtime_error& e) {
+					throw std::runtime_error(fmt::format("replicas {} to {} of {} : {}", k0 + 1, k0 + count, n, e.what()));
+				}
 				int lo = rs.front().iterations, hi = lo;
 				for (const auto& r : rs) {
 					u.replicaweights.push_back(r.weights);
@@ -498,7 +503,13 @@ namespace Bayesian {
 				}
 				// the replicas quietly, one line each
 				spdlog::set_level(spdlog::level::warn);
-				const RLResult r = RichardsonLucy(backend, set, d, ro);
+				RLResult r;
+				try {
+					r = RichardsonLucy(backend, set, d, ro);
+				} catch (const std::runtime_error& e) {
+					spdlog::set_level(level);
+					throw std::runtime_error(fmt::format("replica {} of {} : {}", k + 1, n, e.what()));
+				}
 				spdlog::set_level(level);
 				spdlog::info("replica {} of {} : {} iterations, stopped by {}", k + 1, n, r.iterations, r.stop);
 				u.replicaweights.push_back(r.weights);
@@ -1101,6 +1112,13 @@ namespace Bayesian {
 		}
 		u.fit = RichardsonLucy(*backend, set, set.GetData(), o);
 		const RLResult& r = u.fit;
+		{
+			const auto tails = TailBins(set.GetData(), HostFold(set, r.start), TailBelow);
+			if (not tails.empty()) {
+				u.tailwarning = fmt::format("at the start the fit is below {:g} of the counts in ", TailBelow) + TailText(set, tails, set.GetData()) + " : the response functions reach them only by their tails, so the fit pulls those states up to explain them ; leave them out with Range, or keep the response functions that feed them (ResponseRange)";
+				spdlog::warn("{}", u.tailwarning);
+			}
+		}
 		u.values = Derive(set, u.levels, r.weights);
 		u.segmentchi2 = SegmentChi2(set, set.GetData(), r.folded, c.deviance);
 		// both statistics at the end, in double on the host

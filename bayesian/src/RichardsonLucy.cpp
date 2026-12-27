@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 
 #include <spdlog/spdlog.h>
@@ -26,6 +27,75 @@ namespace Bayesian {
 			}
 		}
 		return c;
+	}
+
+	std::vector<double> HostFold(const ResponseSet& set, const std::vector<double>& w) {
+		std::vector<double> f = set.GetBackground();
+		const auto& states = set.GetStates();
+		for (size_t j = 0; j < states.size() and j < w.size(); ++j) {
+			const double wj = w[j];
+			states[j].r.Each([&](size_t i, double v) { f[i] += wj * v; });
+		}
+		return f;
+	}
+
+	std::vector<TailBin> TailBins(const std::vector<double>& data, const std::vector<double>& fold, double below) {
+		std::vector<TailBin> t;
+		for (size_t i = 0; i < data.size(); ++i) {
+			if (data[i] > 0.0 and fold[i] > 0.0 and fold[i] < below * data[i]) {
+				t.push_back({i, data[i], fold[i]});
+			}
+		}
+		std::sort(t.begin(), t.end(), [](const TailBin& a, const TailBin& b) { return a.d * b.f > b.d * a.f; });
+		return t;
+	}
+
+	std::string BinWhere(const ResponseSet& set, size_t i) {
+		for (const auto& s : set.GetSegments()) {
+			if (i >= s.offset and i < s.offset + s.Size()) {
+				const auto [ix, iy] = s.cells[i - s.offset];
+				const double x = 0.5 * (s.xedges[static_cast<size_t>(ix)] + s.xedges[static_cast<size_t>(ix) + 1]);
+				if (s.dim == 1) {
+					return fmt::format("{} at {:g}", s.name, x);
+				}
+				const double y = 0.5 * (s.yedges[static_cast<size_t>(iy)] + s.yedges[static_cast<size_t>(iy) + 1]);
+				return fmt::format("{} at ({:g}, {:g})", s.name, x, y);
+			}
+		}
+		return fmt::format("cell {}", i);
+	}
+
+	std::string TailText(const ResponseSet& set, const std::vector<TailBin>& t, const std::vector<double>& data) {
+		double counts = 0.0, all = 0.0;
+		for (const auto& b : t) {
+			counts += b.d;
+		}
+		for (double v : data) {
+			all += v > 0.0 ? v : 0.0;
+		}
+		std::vector<std::string> named;
+		for (size_t k = 0; k < t.size() and k < 5; ++k) {
+			named.push_back(fmt::format("{} ({:.4g} counts, the fit {:.3g})", BinWhere(set, t[k].i), t[k].d, t[k].f));
+		}
+		return fmt::format("{} bin{} ({:.3g} % of the counts) : {}{}", t.size(), t.size() == 1 ? "" : "s", all > 0.0 ? 100.0 * counts / all : 0.0, fmt::join(named, ", "), t.size() > named.size() ? fmt::format(" and {} more", t.size() - named.size()) : std::string());
+	}
+
+	namespace {
+		/// the error for a fit whose chi2 is no longer finite : the bins its start reached only by tails
+		[[noreturn]] void NotFinite(const ResponseSet& set, const std::vector<double>& data, const std::vector<double>& start, int iteration, const std::string& who) {
+			const auto fold = HostFold(set, start);
+			auto t = TailBins(data, fold, TailBelow);
+			std::string where;
+			if (t.empty()) {
+				// none below the threshold : the largest d / f
+				t = TailBins(data, fold, std::numeric_limits<double>::infinity());
+				t.resize(std::min<size_t>(t.size(), 5));
+				where = t.empty() ? std::string(" ; no bin has data and a fit above 0") : " ; the largest data / fit at the start : " + TailText(set, t, data);
+			} else {
+				where = fmt::format(" ; at the start the fit was below {:g} of the counts in ", TailBelow) + TailText(set, t, data);
+			}
+			throw std::runtime_error(fmt::format("{}the fit is no longer finite at iteration {} (chi2 inf or NaN : data / fit overflowed where the response functions reach the data only by their tails){} ; leave those bins out with Range, or keep the response functions that feed them (ResponseRange)", who, iteration, where));
+		}
 	}
 
 	std::vector<double> SignedDeviance(const std::vector<double>& data, const std::vector<double>& folded) {
@@ -170,6 +240,9 @@ namespace Bayesian {
 		backend.SetDeviance(o.deviance);
 		backend.SetData(data);
 		r.chi2.push_back(backend.SetWeights(r.weights));
+		if (not std::isfinite(r.chi2.back())) {
+			NotFinite(set, data, r.start, 0, "");
+		}
 		keep(0);
 		const int logevery = std::max(1, o.maxiterations / 20);
 		r.stop = "the maximum of iterations";
@@ -177,6 +250,9 @@ namespace Bayesian {
 			r.chi2.push_back(backend.Iterate());
 			r.iterations = k;
 			const double c = r.chi2.back(), before = r.chi2[r.chi2.size() - 2];
+			if (not std::isfinite(c)) {
+				NotFinite(set, data, r.start, k, "");
+			}
 			if (k % logevery == 0) {
 				spdlog::info("iteration {} : {} {:.6g}{}", k, o.deviance ? "deviance" : "chi2", c, r.ndf > 0 ? fmt::format(", /ndf {:.5g}", c / r.ndf) : std::string());
 			} else {
@@ -220,6 +296,7 @@ namespace Bayesian {
 				GivenStart(set, starts[k < used ? k : 0], start);
 			}
 			w[k] = start.weights;
+			start.start = start.weights;
 			if (k < used) {
 				rs[k] = start;
 				rs[k].historyevery = -1;
@@ -231,6 +308,9 @@ namespace Bayesian {
 		for (size_t k = 0; k < used; ++k) {
 			rs[k].chi2.push_back(c0[k]);
 			active[k] = 1;
+			if (not std::isfinite(c0[k])) {
+				NotFinite(set, datas[k], rs[k].start, 0, fmt::format("replica {} of the batch : ", k + 1));
+			}
 		}
 		size_t left = used;
 		for (int it = 1; it <= o.maxiterations and left > 0; ++it) {
@@ -243,6 +323,9 @@ namespace Bayesian {
 				const double before = r.chi2.back();
 				r.chi2.push_back(c[k]);
 				r.iterations = it;
+				if (not std::isfinite(c[k])) {
+					NotFinite(set, datas[k], r.start, it, fmt::format("replica {} of the batch : ", k + 1));
+				}
 				bool stop = it == o.maxiterations;
 				if (o.tolerance > 0.0 and std::fabs(c[k] - before) <= o.tolerance * std::max(before, 1e-300)) {
 					r.stop = "the tolerance";

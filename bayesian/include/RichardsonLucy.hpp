@@ -60,6 +60,20 @@ namespace Bayesian {
 
 	/// the signed chi2 of each bin : sign(d - f) (d - f)^2 / f, positive where the data are above the fit, 0 where f is 0
 	std::vector<double> SignedChi2(const std::vector<double>& data, const std::vector<double>& folded);
+	/// the fit of these weights on the host (in double), the fixed background included
+	std::vector<double> HostFold(const ResponseSet& set, const std::vector<double>& w);
+	/// a bin with data the fit reaches only by tails : f below TailBelow of its counts at the start
+	constexpr double TailBelow = 1.0e-9;
+	struct TailBin {
+		size_t i;
+		double d, f;
+	};
+	/// the bins with d > 0 and 0 < f < below x d, the largest d / f first
+	std::vector<TailBin> TailBins(const std::vector<double>& data, const std::vector<double>& fold, double below);
+	/// where a cell of the measured vector is : its spectrum and bin centres
+	std::string BinWhere(const ResponseSet& set, size_t i);
+	/// "N bins (P % of the counts) : the first five, where and how much"
+	std::string TailText(const ResponseSet& set, const std::vector<TailBin>& t, const std::vector<double>& data);
 	/// each bin's Poisson deviance (DevianceTerm), signed as d - f, 0 where f is 0
 	std::vector<double> SignedDeviance(const std::vector<double>& data, const std::vector<double>& folded);
 	/// what the start of a fit needs from the set alone (not the data) : the bins covered, the sums

@@ -107,7 +107,8 @@ __kernel void ratio_chi2(__global const float* d, __global const float* f, __glo
 	for (int i = get_global_id(0); i < n; i += get_global_size(0)) {
 		const float fi = f[i];
 		float qi = 0.0f;
-		if (fi > 0.0f) {
+		// a NaN fit is not skipped : it makes chi2 NaN (refused on the host)
+		if (!(fi <= 0.0f)) {
 			const float di = d[i];
 			qi = di / fi;
 			const float r = di - fi;
@@ -305,7 +306,7 @@ __kernel void ratio_chi2_batch(__global const float* d, __global const float* f,
 			const ulong at = (ulong)i * KB + k;
 			const float fi = f[at];
 			float qi = 0.0f;
-			if (fi > 0.0f) {
+			if (!(fi <= 0.0f)) {
 				const float di = d[at];
 				qi = di / fi;
 				const float r = di - fi;

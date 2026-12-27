@@ -65,6 +65,8 @@ namespace Bayesian {
 		double pearsonchi2 = 0.0, poissondeviance = 0.0;
 		/// Prior : the levels raised to its floor
 		size_t priorfloored = 0;
+		/// the bins the fit's start reaches only by tails (below TailBelow of their counts), empty when none
+		std::string tailwarning;
 		/// per spectrum : the data counts above the diagonal left out (Triangle)
 		std::vector<double> excludeddata;
 		/// the priors' share of chi2, sum ((s - mean) / sigma)^2 ; each free scale's strongest correlation (replicas)

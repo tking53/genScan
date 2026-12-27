@@ -57,7 +57,8 @@ namespace Bayesian {
 	double CpuBackend::Chi2() const {
 		double c = 0.0;
 		for (size_t i = 0; i < this->D.size(); ++i) {
-			if (this->F[i] > 0.0) {
+			// a NaN fit is not skipped : it makes chi2 NaN (the fit is refused) instead of hiding it
+			if (not (this->F[i] <= 0.0)) {
 				c += this->Deviance ? DevianceTerm(this->D[i], this->F[i]) : (this->D[i] - this->F[i]) * (this->D[i] - this->F[i]) / this->F[i];
 			}
 		}

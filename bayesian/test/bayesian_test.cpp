@@ -1991,6 +1991,52 @@ namespace {
 		Check(Throws([&] { Bayesian::ParseConfig("Data: {File: a, Hist: b}\nResponse: {Mode: List, States: x, Hists: [{Hist: h, Tag: 1}]}\n", "sx"); }, "Response.States goes with Mode Matrix2D"), "Response.States on Mode List refused");
 	}
 
+	/// a fit no longer finite (data reached only by tails of 1e-300) refused with the bins named, on the CPU and the GPU,
+	/// Pearson and the deviance, a batch ; tails within range warned of and fitted ; a good fit without the warning
+	void TestNotFinite(const Files& f) {
+		const std::string dir = f.dir;
+		auto text = [&](const std::string& name, const std::string& extra) {
+			return Matrix(f, dir + "/" + name + ".root", "Iterations: {Max: 300, Tolerance: 0}\n" + extra);
+		};
+		auto run = [&](const std::string& name, const std::string& extra) {
+			return Bayesian::RunUnfold(Bayesian::ParseConfig(text(name, extra), name));
+		};
+		const std::string cut = "ResponseRange: [400, 2000]\n", near = "ResponseRange: [400, 3200]\n";
+		std::vector<std::string> devices{"cpu"};
+		if (not Bayesian::GpuDevices().empty()) {
+			devices.push_back("gpu");
+		}
+		for (const auto& dev : devices) {
+			for (const std::string chi : {"", ", Chi2: deviance"}) {
+				const std::string what = dev + (chi.empty() ? ", Pearson" : ", the deviance");
+				Check(Throws([&] { Bayesian::RunUnfold(Bayesian::ParseConfig(Matrix(f, dir + "/nf.root", "Iterations: {Max: 300, Tolerance: 0" + chi + "}\n" + cut + "Compute: {Device: " + dev + "}\n"), "nf")); }, "no longer finite at iteration 0"), "data reached only by tails of 1e-300 (" + what + ") : refused");
+			}
+		}
+		Check(Throws([&] { run("nf_msg", cut); }, "below 1e-09 of the counts in 92 bins (12.1 % of the counts) : data at 3015"), "the refusal names the bins the start reached only by tails, their share of the counts");
+		const auto w = run("nf_warn", near + "Errors: {Replicas: 4, Seed: 3}\n");
+		Check(w.tailwarning.find("14 bins (1.62 % of the counts)") != std::string::npos and std::isfinite(w.fit.chi2.back()), "tails of 1e-18 to 1e-10 : warned of (14 bins), the fit finite");
+		Check(run("nf_good", "").tailwarning.empty(), "a fit whose responses cover the data : no tail warning");
+		if (devices.size() > 1) {
+			const auto set = Bayesian::LoadResponses(Bayesian::ParseConfig(text("nf_b", cut + "Compute: {Device: gpu}\n"), "nf_b"));
+			Bayesian::ComputeOptions co;
+			co.device = "gpu";
+			auto g = Bayesian::MakeBackend(set, co);
+			auto* b = Bayesian::MakeBatch(*g, 4);
+			Check(b != nullptr, "a batch of 4 on the GPU");
+			if (b != nullptr) {
+				Bayesian::RLOptions o;
+				o.maxiterations = 10;
+				o.tolerance = 0.0;
+				o.historyevery = -1;
+				for (int k = 0; k < 4; ++k) {
+					b->SetBatchBackground(k, set.GetBackground());
+				}
+				const std::vector<std::vector<double>> datas(4, set.GetData());
+				Check(Throws([&] { Bayesian::RichardsonLucyBatch(*b, set, datas, o); }, "replica 1 of the batch : the fit is no longer finite"), "a batch no longer finite : refused, the replica named");
+			}
+		}
+	}
+
 	/// Levels : one state per window as no Levels, a set made by the model recovered within its errors, the rules
 	/// (a level without a state, two in one, the dropped, a level above From, cascades, Temperature), the GPU, Prior on
 	/// pseudo-levels, the outputs, bad configs refused
@@ -2610,6 +2656,7 @@ int main() {
 	TestPrior(f, dir);
 	TestLevels(f, dir);
 	TestStatesX(f);
+	TestNotFinite(f);
 	if (std::getenv("GENBAYES_TEST_KEEP")) {
 		std::cout << "the test files are kept in " << dir << std::endl;
 	} else {
