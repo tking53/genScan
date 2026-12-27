@@ -143,6 +143,7 @@ For the states and the fit :
 | weights | TTree, one entry per state : index, name, cascade (its levels as text), tag and level (the same), lo, hi, norm, sum and sum_&lt;spectrum&gt; (in the ranges, after Normalize), weight, error, fraction, fraction_error, simulated, incident, incident_error, feeding, feeding_error |
 | levels | TTree, one entry per feeding level : level, cascades (how many), incident, incident_error, feeding, feeding_error |
 | unfolded_sums, unfolded_sums_feeding | with Sums : the incident counts and the feeding summed over each window, the windows as bins |
+| replicas | with Errors.Replicas (unless Errors: {Tree: false}) : TTree, one entry per replica : replica, iterations, chi2, and vectors in the order of weights, levels and sums : weight, fraction, incident, feeding, scale (the free background scales), level_incident, level_feeding, sum_incident, sum_feeding, sum_fraction (with Sums). Aliases name the values : weight_<state>, feeding_<state>, scale_<scale>, level_feeding_<E>, level_incident_<E>, sum_feeding_<lo>_<hi>, sum_incident_<lo>_<hi> (other characters as _, a . as p, a - as m) |
 | sums | with Sums : TTree, one entry per window with levels : lo, hi, levels (how many), incident, incident_error, feeding, feeding_error, fraction, fraction_error |
 | scales | TTree, one entry per free background scale : name (its Group), components, start, scale, error, prior_mean, prior_sigma, pull ((scale - mean) / sigma) |
 | scale_&lt;name&gt; | each free scale (TParameter&lt;double&gt;) |
@@ -194,6 +195,17 @@ Each iteration reads the response functions twice (the fold and the back-project
 | Batch 64, dense, full TH2 | 1.82 ms | 1.60 ms |
 
 **What the replica errors include.** Each replica is a Poisson copy of the data (and of the background histograms with Resample) fitted with the same start and the same stop : the errors are the data's noise. Where neighbouring states have responses the detector cannot tell apart (level bins narrower than the resolution, a quasi-continuum) the data fix only their sum, and how it is split among them stays near the start, so the single states' errors can be far too small (on a synthetic set of 40 keV states, a weak continuum state 53 sigma from its truth). `Errors: {StartSpread: 2}` starts each replica from the flat start times a random factor per state (within a factor 2 at one sigma), so the errors include the start : they grow where states overlap and barely change where they do not. It does not change the fit itself, the Poisson copies or the errors of separated states, and it is off (1) by default. It cannot include the bias of the stop that all replicas share : on that synthetic set it brought the continuum's states from 35 % to 45 % within one sigma (StartSpread 3). Where states overlap, quote their feedings summed over about the resolution as well (the covariance gives the errors of such sums).
+
+**Every replica's values (the tree replicas).** With replicas the output keeps each replica's own weights, fractions, incident counts, feedings, level sums and Sums windows, so their distributions and correlations can be plotted afterwards ; the spread of each over the tree is its reported error. In ROOT :
+
+```
+replicas->Draw("level_feeding_3200")                       // the distribution of a level's feeding
+replicas->Draw("level_feeding_3200:level_feeding_3300")    // two levels against each other : the anticorrelation
+replicas->Draw("feeding[3]")                               // by index, the order of the tree weights
+replicas->Draw("sum_feeding_3000_3200", "chi2 < 1000")     // a window, a cut on the replicas' chi2
+```
+
+A pull uses the central values from `levels` (or `weights`, `sums`) : `replicas->Draw("(level_feeding_3200 - F) / E")` with that level's feeding F and feeding_error E. Its size is about 8 bytes x replicas x (4 x states + 2 x levels + 3 x windows) before compression ; `Errors: {Tree: false}` leaves it out.
 
 **Feedings summed over the resolution (Sums).** Where levels lie closer than the resolution, their sum is what the data fix. `Sums` gives windows in level energy (the tag : the feeding level, the y bin centre, the Tag), each from lo up to hi (not included), in one of three ways :
 

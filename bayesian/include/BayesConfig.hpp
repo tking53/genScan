@@ -110,6 +110,8 @@ namespace Bayesian {
 		/// Errors.StartSpread : each replica starts from the flat start times a random factor per state, exp of a
 		/// gaussian of width ln StartSpread ; 1 (the default) : every replica starts flat
 		double startspread;
+		/// Errors.Tree : the tree replicas (every replica's values) in the output, on by default
+		bool replicatree;
 		/// Sums : windows in level energy whose feedings are summed (Width, Edges or an FWHM table times Factor)
 		struct SumsConfig {
 			bool given = false;

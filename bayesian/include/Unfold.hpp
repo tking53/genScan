@@ -51,6 +51,8 @@ namespace Bayesian {
 		std::vector<std::vector<double>> replicaweights;
 		/// the iterations each replica took
 		std::vector<int> replicaiterations;
+		/// the chi2 each replica stopped at
+		std::vector<double> replicachi2;
 		int replicas = 0;
 		/// Errors.StartSpread the replicas started with (1 : flat)
 		double startspread = 1.0;
@@ -68,6 +70,8 @@ namespace Bayesian {
 		/// replicas anticorrelate below -0.5
 		std::vector<double> sumedges;
 		std::vector<WindowSum> sums;
+		/// the window of each response function (sumedges.size() - 1 : none)
+		std::vector<size_t> sumof;
 		std::vector<std::string> sumwarnings;
 	};
 

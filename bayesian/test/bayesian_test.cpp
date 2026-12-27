@@ -1671,6 +1671,126 @@ namespace {
 		Check(refused("{Width: 200, Edges: [0, 100]}") and refused("{}") and refused("{Edges: [0, 500, 400]}") and refused("{Width: 0}") and refused("{FWHM: [[0, 10], [100, -1]]}") and refused("{Width: 200, Factor: 2}"), "Sums : two ways, none, falling edges, Width 0, an FWHM below 0, Factor without FWHM : refused");
 	}
 
+	/// the tree replicas : one entry per replica, each its own derived values, their spread the errors, the aliases,
+	/// Errors.Tree false and no replicas write none, the chi2 and iterations one by one and batched
+	void TestReplicaTree(const Files& f) {
+		const std::string dir = f.dir;
+		const std::string it = "Iterations: {Max: 300, Tolerance: 0}\n";
+		auto run = [&](const std::string& name, const std::string& extra) {
+			return Bayesian::RunUnfold(Bayesian::ParseConfig(Matrix(f, dir + "/" + name + ".root", it + extra), name));
+		};
+		// the spread as the errors are computed
+		auto spread = [](const std::vector<std::vector<double>>& values) {
+			const size_t m = values.front().size();
+			const double n = static_cast<double>(values.size());
+			std::vector<double> mean(m, 0.0), var(m, 0.0);
+			for (const auto& v : values) {
+				for (size_t j = 0; j < m; ++j) {
+					mean[j] += v[j] / n;
+				}
+			}
+			for (const auto& v : values) {
+				for (size_t j = 0; j < m; ++j) {
+					var[j] += (v[j] - mean[j]) * (v[j] - mean[j]) / (n - 1.0);
+				}
+			}
+			for (double& x : var) {
+				x = std::sqrt(x);
+			}
+			return var;
+		};
+		struct Read {
+			long long entries = -1;
+			std::vector<int> iterations;
+			std::vector<double> chi2;
+			std::vector<std::vector<double>> feeding, lfeed, sfeed;
+			std::vector<double> alias1500, lfeed1500, aliasstate, feeding0;
+			std::string statealias;
+		};
+		auto read = [](const std::string& path) {
+			Read r;
+			TFile in(path.c_str(), "READ");
+			auto* t = in.Get<TTree>("replicas");
+			if (t == nullptr) {
+				return r;
+			}
+			r.entries = t->GetEntries();
+			int iterations = 0;
+			double chi2 = 0.0;
+			std::vector<double>*feeding = nullptr, *lfeed = nullptr, *sfeed = nullptr;
+			t->SetBranchAddress("iterations", &iterations);
+			t->SetBranchAddress("chi2", &chi2);
+			t->SetBranchAddress("feeding", &feeding);
+			t->SetBranchAddress("level_feeding", &lfeed);
+			const bool sums = t->GetBranch("sum_feeding") != nullptr;
+			if (sums) {
+				t->SetBranchAddress("sum_feeding", &sfeed);
+			}
+			for (long long k = 0; k < r.entries; ++k) {
+				t->GetEntry(k);
+				r.iterations.push_back(iterations);
+				r.chi2.push_back(chi2);
+				r.feeding.push_back(*feeding);
+				r.lfeed.push_back(*lfeed);
+				if (sums) {
+					r.sfeed.push_back(*sfeed);
+				}
+			}
+			t->ResetBranchAddresses();
+			auto draw = [&](const std::string& what) {
+				std::vector<double> v;
+				const long long n = t->Draw(what.c_str(), "", "goff");
+				for (long long k = 0; k < n; ++k) {
+					v.push_back(t->GetV1()[k]);
+				}
+				return v;
+			};
+			r.alias1500 = draw("level_feeding_1500");
+			r.lfeed1500 = draw("level_feeding[7]");
+			for (auto* o : *t->GetListOfAliases()) {
+				const std::string n = o->GetName();
+				if (n.rfind("feeding_", 0) == 0) {
+					r.statealias = n;
+					break;
+				}
+			}
+			if (not r.statealias.empty()) {
+				r.aliasstate = draw(r.statealias);
+				r.feeding0 = draw("feeding[0]");
+			}
+			return r;
+		};
+		const auto u = run("rt", "Errors: {Replicas: 8, Seed: 3}\nSums: {Width: 400}\n");
+		const auto r = read(dir + "/rt.root");
+		const auto set = Bayesian::LoadResponses(Bayesian::ParseConfig(Matrix(f, dir + "/rt.root", it), "rt"));
+		bool same = r.entries == 8 and r.feeding.size() == 8 and r.sfeed.size() == 8;
+		for (size_t k = 0; same and k < 8; ++k) {
+			same = r.feeding[k] == Bayesian::Derive(set, u.levels, u.replicaweights[k]).feeding and r.feeding[k].size() == 20 and r.lfeed[k].size() == u.levels.energies.size() and r.sfeed[k].size() == 10 and r.iterations[k] == u.replicaiterations[k] and r.chi2[k] > 0.0;
+		}
+		Check(same, "the tree replicas : 8 entries, each replica's feedings as Derive of its weights, the vectors' sizes, its iterations and chi2");
+		if (same) {
+			std::vector<double> sumerr;
+			for (const auto& s : u.sums) {
+				sumerr.push_back(s.feedingerror);
+			}
+			Check(spread(r.feeding) == u.errorsof.feeding and spread(r.lfeed) == u.errorsof.levelfeeding and spread(r.sfeed) == sumerr, "the tree replicas : the spread of its values is the errors (feedings, levels, Sums) bit for bit");
+		}
+		Check(r.alias1500.size() == 8 and r.alias1500 == r.lfeed1500 and not r.statealias.empty() and r.aliasstate == r.feeding0, "the tree replicas : the aliases level_feeding_1500 and " + r.statealias + " draw the values of their indices");
+		run("rt_off", "Errors: {Replicas: 8, Seed: 3, Tree: false}\n");
+		run("rt_none", "");
+		Check(read(dir + "/rt_off.root").entries == -1 and read(dir + "/rt_none.root").entries == -1, "Errors.Tree false, or no replicas : no tree replicas");
+		if (Bayesian::GpuDevices().empty()) {
+			return;
+		}
+		const auto g = run("rt_gpu", "Errors: {Replicas: 8, Seed: 3, Batch: 8}\nCompute: {Device: gpu}\n");
+		const auto rg = read(dir + "/rt_gpu.root");
+		bool filled = rg.entries == 8;
+		for (size_t k = 0; filled and k < 8; ++k) {
+			filled = rg.iterations[k] == 300 and rg.chi2[k] > 0.0 and rg.chi2[k] == g.replicachi2[k];
+		}
+		Check(filled, "the tree replicas batched on the GPU : the iterations and chi2 of each replica");
+	}
+
 	/// the counts a float cannot hold : bins above 2^24 warned about on the GPU, a TH1F's on any device, float_bins
 	void TestFloatBins(const Files& f) {
 		const std::string dir = f.dir;
@@ -1861,6 +1981,7 @@ int main() {
 	TestStart(f);
 	TestStartSpread(f);
 	TestSums(f);
+	TestReplicaTree(f);
 	if (std::getenv("GENBAYES_TEST_KEEP")) {
 		std::cout << "the test files are kept in " << dir << std::endl;
 	} else {

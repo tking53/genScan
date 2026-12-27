@@ -1,10 +1,12 @@
 #include "Unfold.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <map>
 #include <memory>
 #include <random>
+#include <set>
 #include <stdexcept>
 
 #include <spdlog/spdlog.h>
@@ -173,6 +175,19 @@ namespace Bayesian {
 	}
 
 	namespace {
+		/// the sums of one fit's derived values per window : incident (0 .. nw - 1), feeding (nw ..), fraction (2 nw ..)
+		std::vector<double> WindowValues(const std::vector<size_t>& of, size_t nw, const Derived& d) {
+			std::vector<double> v(3 * nw, 0.0);
+			for (size_t j = 0; j < of.size(); ++j) {
+				if (of[j] < nw) {
+					v[of[j]] += d.incident[j];
+					v[nw + of[j]] += d.feeding[j];
+					v[2 * nw + of[j]] += d.fraction[j];
+				}
+			}
+			return v;
+		}
+
 		/// the Sums windows : each window's levels summed, its errors from the replicas' own sums ; the neighbouring
 		/// levels in different windows that the replicas anticorrelate below -0.5
 		void SumWindows(const Config& c, const ResponseSet& set, UnfoldResult& u) {
@@ -198,16 +213,9 @@ namespace Bayesian {
 			if (outside > 0) {
 				spdlog::warn("Sums : {} response functions have levels outside the windows ({} to {} keV), they are in no sum", outside, e.front(), e.back());
 			}
+			u.sumof = of;
 			auto sums = [&](const Derived& d) {
-				std::vector<double> v(3 * nw, 0.0);
-				for (size_t j = 0; j < m; ++j) {
-					if (of[j] < nw) {
-						v[of[j]] += d.incident[j];
-						v[nw + of[j]] += d.feeding[j];
-						v[2 * nw + of[j]] += d.fraction[j];
-					}
-				}
-				return v;
+				return WindowValues(of, nw, d);
 			};
 			const std::vector<double> val = sums(u.values);
 			std::vector<std::vector<double>> reps, lfeed;
@@ -334,6 +342,7 @@ namespace Bayesian {
 		const auto level = spdlog::get_level();
 		u.replicaweights.clear();
 		u.replicaiterations.clear();
+		u.replicachi2.clear();
 		// the copies : the data, then the backgrounds resampled, replica by replica (the same draws batched or not)
 		auto draw = [&](std::vector<double>& d, std::vector<std::vector<double>>& rs) {
 			d = set.GetData();
@@ -374,6 +383,7 @@ namespace Bayesian {
 				for (const auto& r : rs) {
 					u.replicaweights.push_back(r.weights);
 					u.replicaiterations.push_back(r.iterations);
+					u.replicachi2.push_back(r.chi2.empty() ? 0.0 : r.chi2.back());
 					lo = std::min(lo, r.iterations);
 					hi = std::max(hi, r.iterations);
 				}
@@ -395,6 +405,7 @@ namespace Bayesian {
 				spdlog::info("replica {} of {} : {} iterations, stopped by {}", k + 1, n, r.iterations, r.stop);
 				u.replicaweights.push_back(r.weights);
 				u.replicaiterations.push_back(r.iterations);
+				u.replicachi2.push_back(r.chi2.empty() ? 0.0 : r.chi2.back());
 			}
 		}
 		if (resample) {
@@ -631,6 +642,87 @@ namespace Bayesian {
 			si.Write();
 			sf.Write();
 			t.Write();
+		}
+		// every replica's values, one entry each : their spread is the errors
+		if (c.replicatree and u.replicaweights.size() >= 2) {
+			TTree t("replicas", "every replica's values (one entry each, the order of weights, levels and sums) : their spread is the errors");
+			int replica = 0, iterations = 0;
+			double chi2 = 0.0;
+			std::vector<double> weight, fraction, incident, feeding, scale, linc, lfeed, sinc, sfeed, sfrac;
+			t.Branch("replica", &replica, "replica/I");
+			t.Branch("iterations", &iterations, "iterations/I");
+			t.Branch("chi2", &chi2, "chi2/D");
+			t.Branch("weight", &weight);
+			t.Branch("fraction", &fraction);
+			t.Branch("incident", &incident);
+			t.Branch("feeding", &feeding);
+			if (mall > m) {
+				t.Branch("scale", &scale);
+			}
+			t.Branch("level_incident", &linc);
+			t.Branch("level_feeding", &lfeed);
+			const bool sums = not u.sumedges.empty();
+			const size_t nw = sums ? u.sumedges.size() - 1 : 0;
+			if (sums) {
+				t.Branch("sum_incident", &sinc);
+				t.Branch("sum_feeding", &sfeed);
+				t.Branch("sum_fraction", &sfrac);
+			}
+			for (size_t k = 0; k < u.replicaweights.size(); ++k) {
+				const auto& w = u.replicaweights[k];
+				const Derived d = Derive(set, u.levels, w);
+				replica = static_cast<int>(k);
+				iterations = k < u.replicaiterations.size() ? u.replicaiterations[k] : 0;
+				chi2 = k < u.replicachi2.size() ? u.replicachi2[k] : 0.0;
+				weight.assign(w.begin(), w.begin() + static_cast<long>(m));
+				scale.assign(w.begin() + static_cast<long>(m), w.end());
+				fraction = d.fraction;
+				incident = d.incident;
+				feeding = d.feeding;
+				linc = d.levelincident;
+				lfeed = d.levelfeeding;
+				if (sums) {
+					const std::vector<double> v = WindowValues(u.sumof, nw, d);
+					sinc.assign(v.begin(), v.begin() + static_cast<long>(nw));
+					sfeed.assign(v.begin() + static_cast<long>(nw), v.begin() + static_cast<long>(2 * nw));
+					sfrac.assign(v.begin() + static_cast<long>(2 * nw), v.end());
+				}
+				t.Fill();
+			}
+			// names for the values, so a plot needs no index : letters, digits and _ ; the first of a name kept
+			std::set<std::string> taken;
+			auto clean = [](std::string s) {
+				for (char& ch : s) {
+					if (not std::isalnum(static_cast<unsigned char>(ch))) {
+						ch = ch == '.' ? 'p' : (ch == '-' ? 'm' : '_');
+					}
+				}
+				return s;
+			};
+			auto alias = [&](const std::string& name, const std::string& formula) {
+				const std::string n = clean(name);
+				if (taken.insert(n).second) {
+					t.SetAlias(n.c_str(), formula.c_str());
+				}
+			};
+			for (size_t j = 0; j < m; ++j) {
+				alias("weight_" + states[j].name, fmt::format("weight[{}]", j));
+				alias("feeding_" + states[j].name, fmt::format("feeding[{}]", j));
+			}
+			for (size_t j = m; j < mall; ++j) {
+				alias("scale_" + states[j].name, fmt::format("scale[{}]", j - m));
+			}
+			for (size_t q = 0; q < u.levels.energies.size(); ++q) {
+				alias(fmt::format("level_feeding_{:g}", u.levels.energies[q]), fmt::format("level_feeding[{}]", q));
+				alias(fmt::format("level_incident_{:g}", u.levels.energies[q]), fmt::format("level_incident[{}]", q));
+			}
+			for (size_t q = 0; q < nw; ++q) {
+				const std::string w = fmt::format("{:g}_{:g}", u.sumedges[q], u.sumedges[q + 1]);
+				alias("sum_feeding_" + w, fmt::format("sum_feeding[{}]", q));
+				alias("sum_incident_" + w, fmt::format("sum_incident[{}]", q));
+			}
+			t.Write();
+			spdlog::info("the tree replicas : {} entries of {} values each", t.GetEntries(), 4 * m + (mall - m) + 2 * u.levels.energies.size() + 3 * nw);
 		}
 		// chi2 against iteration
 		{
