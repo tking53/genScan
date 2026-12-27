@@ -21,8 +21,13 @@ ResponseRange: [100, 4000]
 # emitted event the weights are the incident counts) ; false is the default, as leaving it out
 Normalize: true
 
-# stop at Max iterations, when chi2 changes by less than Tolerance (relative), or at chi2/ndf Chi2Target
+# stop at Max iterations, when chi2 changes by less than Tolerance (relative), or at chi2/ndf Chi2Target ;
+# Chi2: deviance makes the Poisson deviance the statistic of these (pearson, the default)
 Iterations: {Max: 5000, Tolerance: 1.0e-6}
+
+# start the fit and the replicas from the shape of a feeding per level (a TH1 along the level energy, keV), as an
+# earlier unfolding's unfolded_levels_feeding ; levels it leaves at 0 start at Floor times its mean
+# Prior: {File: previous.root, Hist: unfolded_levels_feeding, Floor: 1.0e-3}
 
 # a fixed background added to the folded spectrum, with the binning of the data
 # Background: {File: room.root, Hist: MTAS_total}

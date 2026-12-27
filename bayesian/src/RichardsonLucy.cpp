@@ -146,6 +146,7 @@ namespace Bayesian {
 		if (not o.start.empty()) {
 			GivenStart(set, o.start, r);
 		}
+		r.start = r.weights;
 		r.historyevery = o.historyevery;
 		if (r.historyevery == 0) {
 			const double values = static_cast<double>(m) * (o.maxiterations + 1.0);

@@ -306,17 +306,86 @@ namespace Bayesian {
 		return f;
 	}
 
+	PriorStart PriorWeights(const Config& c, const ResponseSet& set, const Levels& levels) {
+		const std::string& file = c.prior.ref.file;
+		const std::string& hist = c.prior.ref.hist;
+		std::unique_ptr<TFile> f(TFile::Open(file.c_str(), "READ"));
+		if (not f or f->IsZombie()) {
+			throw std::runtime_error("Prior : cannot open the ROOT file " + file);
+		}
+		TObject* o = f->Get(hist.c_str());
+		if (o == nullptr) {
+			throw std::runtime_error("Prior : there is no " + hist + " in " + file);
+		}
+		const TH1* h = dynamic_cast<const TH1*>(o);
+		if (h == nullptr or h->GetDimension() != 1) {
+			throw std::runtime_error("Prior : " + hist + " in " + file + " is a " + o->ClassName() + ", not a TH1 (the feeding per level, along x)");
+		}
+		const size_t nl = levels.energies.size();
+		std::vector<double> value(nl, 0.0);
+		std::vector<bool> off(nl, false);
+		double sum = 0.0;
+		size_t good = 0;
+		for (size_t k = 0; k < nl; ++k) {
+			const int b = h->GetXaxis()->FindFixBin(levels.energies[k]);
+			off[k] = b < 1 or b > h->GetNbinsX();
+			value[k] = off[k] ? 0.0 : h->GetBinContent(b);
+			if (value[k] > 0.0 and std::isfinite(value[k])) {
+				sum += value[k];
+				++good;
+			}
+		}
+		if (good == 0) {
+			throw std::runtime_error("Prior : " + hist + " in " + file + " is 0 or below at every level : nothing to start from");
+		}
+		PriorStart p;
+		p.floor = c.prior.floor * sum / static_cast<double>(good);
+		for (size_t k = 0; k < nl; ++k) {
+			if (value[k] > 0.0 and std::isfinite(value[k])) {
+				continue;
+			}
+			const std::string what = fmt::format("{:g} keV ({})", levels.energies[k], off[k] ? "off its axis" : fmt::format("{:g}", value[k]));
+			if (c.prior.floor <= 0.0) {
+				throw std::runtime_error("Prior : " + hist + " in " + file + " gives the level " + what + " : a weight that starts at 0 stays 0 ; Prior.Floor above 0 raises such levels");
+			}
+			value[k] = p.floor;
+			++p.floored;
+			p.outside += off[k] ? 1 : 0;
+			if (p.named.size() < 5) {
+				p.named.push_back(what);
+			}
+		}
+		const auto& states = set.GetStates();
+		const size_t m = set.Responses();
+		p.weights.assign(states.size(), 1.0);
+		for (size_t j = 0; j < m; ++j) {
+			const size_t k = levels.of[j];
+			p.weights[j] = value[k] / static_cast<double>(levels.cascades[k]) / (states[j].norm * states[j].simulated);
+		}
+		return p;
+	}
+
 	void Replicas(RLBackend& backend, const ResponseSet& set, const RLOptions& o, int n, unsigned int seed, UnfoldResult& u, int batch, double spread) {
 		const size_t m = set.GetStates().size();
 		std::mt19937_64 rng(seed);
 		// the starts : one factor per state (the free scales' are drawn and not used), replica by replica
 		u.replicastarts = StartFactors(seed, spread, n, m);
 		size_t nextstart = 0;
+		// with a Prior (o.start) : its start, times the factors with StartSpread
 		auto startof = [&]() {
-			return nextstart < u.replicastarts.size() ? u.replicastarts[nextstart++] : std::vector<double>();
+			std::vector<double> s = nextstart < u.replicastarts.size() ? u.replicastarts[nextstart++] : std::vector<double>();
+			if (not o.start.empty()) {
+				if (s.empty()) {
+					return o.start;
+				}
+				for (size_t j = 0; j < s.size(); ++j) {
+					s[j] *= o.start[j];
+				}
+			}
+			return s;
 		};
 		if (spread > 1.0) {
-			spdlog::info("each replica starts from its own start : the flat one times a factor per state within {} of 1 (one sigma, Errors.StartSpread), the errors include the start", spread);
+			spdlog::info("each replica starts from its own start : the {} one times a factor per state within {} of 1 (one sigma, Errors.StartSpread), the errors include the start", o.start.empty() ? "flat" : "Prior's", spread);
 		}
 		std::vector<std::vector<double>> raws;
 		bool resample = false;
@@ -377,8 +446,9 @@ namespace Bayesian {
 				for (int k = 0; k < count; ++k) {
 					std::vector<std::vector<double>> rs;
 					draw(datas[k], rs);
-					if (spread > 1.0) {
-						starts.push_back(startof());
+					std::vector<double> s = startof();
+					if (not s.empty()) {
+						starts.push_back(std::move(s));
 					}
 					set.Backgrounds(rs, fixed, rows);
 					b->SetBatchBackground(k, fixed);
@@ -584,6 +654,9 @@ namespace Bayesian {
 			h->Write();
 		};
 		statehist("unfolded", "the weights of the response functions (raw, as fitted)", r.weights, u.errors);
+		if (c.prior.given) {
+			statehist("prior_start", "the weights the fit started from (Prior " + c.prior.ref.hist + " of " + c.prior.ref.file + ", scaled)", std::vector<double>(r.start.begin(), r.start.begin() + static_cast<long>(m)), {});
+		}
 		statehist("unfolded_fraction", "the weights as fractions of their sum, w_j / sum w", u.values.fraction, u.errorsof.fraction);
 		statehist("unfolded_incident", "the incident counts, weight x norm x simulated", u.values.incident, u.errorsof.incident);
 		statehist("unfolded_feeding", "the feeding of each response function, incident / sum incident", u.values.feeding, u.errorsof.feeding);
@@ -909,7 +982,7 @@ namespace Bayesian {
 		if (u.priorchi2 > 0.0) {
 			per += fmt::format(" ; the priors add {:.6g} to chi2", u.priorchi2);
 		}
-		TNamed("result", fmt::format("{} iterations, stopped by {} ; {} {:.8g}, ndf {} (at the end in double : Pearson chi2 {:.8g}, Poisson deviance {:.8g}) ; {} response functions, {} measured cells{}{}", r.iterations, r.stop, u.deviance ? "the Poisson deviance" : "chi2 (Pearson)", r.chi2.back(), r.ndf, u.pearsonchi2, u.poissondeviance, m, set.Size(), per, u.replicas > 0 ? fmt::format(" ; errors from {} replicas{}", u.replicas, u.startspread > 1.0 ? fmt::format(", each from its own start (StartSpread {})", u.startspread) : std::string()) : std::string()).c_str()).Write();
+		TNamed("result", (fmt::format("{} iterations, stopped by {} ; {} {:.8g}, ndf {} (at the end in double : Pearson chi2 {:.8g}, Poisson deviance {:.8g}) ; {} response functions, {} measured cells{}{}", r.iterations, r.stop, u.deviance ? "the Poisson deviance" : "chi2 (Pearson)", r.chi2.back(), r.ndf, u.pearsonchi2, u.poissondeviance, m, set.Size(), per, u.replicas > 0 ? fmt::format(" ; errors from {} replicas{}", u.replicas, u.startspread > 1.0 ? fmt::format(", each from its own start (StartSpread {})", u.startspread) : std::string()) : std::string()) + (c.prior.given ? fmt::format(" ; started from Prior {} of {}{}", c.prior.ref.hist, c.prior.ref.file, u.priorfloored > 0 ? fmt::format(", {} levels at its floor", u.priorfloored) : std::string()) : std::string())).c_str()).Write();
 		f->Close();
 	}
 
@@ -949,9 +1022,18 @@ namespace Bayesian {
 		for (const auto& w : u.floatwarnings) {
 			spdlog::warn("{}", w);
 		}
+		u.levels = FindLevels(set);
+		if (c.prior.given) {
+			const PriorStart p = PriorWeights(c, set, u.levels);
+			o.start = p.weights;
+			u.priorfloored = p.floored;
+			spdlog::info("the fit starts from Prior {} of {} : its shape, scaled to the flat start's folded sum", c.prior.ref.hist, c.prior.ref.file);
+			if (p.floored > 0) {
+				spdlog::warn("Prior : {} of {} levels at 0, below or off its axis{} start at the floor {:.4g} (Prior.Floor {} times its mean) : {}{}", p.floored, u.levels.energies.size(), p.outside > 0 ? fmt::format(" ({} off its axis)", p.outside) : std::string(), p.floor, c.prior.floor, fmt::join(p.named, ", "), p.floored > p.named.size() ? fmt::format(" and {} more", p.floored - p.named.size()) : std::string());
+			}
+		}
 		u.fit = RichardsonLucy(*backend, set, set.GetData(), o);
 		const RLResult& r = u.fit;
-		u.levels = FindLevels(set);
 		u.values = Derive(set, u.levels, r.weights);
 		u.segmentchi2 = SegmentChi2(set, set.GetData(), r.folded, c.deviance);
 		// both statistics at the end, in double on the host

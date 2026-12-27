@@ -33,6 +33,8 @@ namespace Bayesian {
 		/// the weights, the folded spectrum (with the background)
 		std::vector<double> weights;
 		std::vector<double> folded;
+		/// the weights it started from (flat, or the given start scaled)
+		std::vector<double> start;
 		/// chi2 (Pearson, (d - f)^2 / f over the bins with f > 0) after each iteration, [0] at the start
 		std::vector<double> chi2;
 		/// the iterations the weights were kept at, and the weights then

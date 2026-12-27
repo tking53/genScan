@@ -1925,6 +1925,142 @@ namespace {
 		Check(filled, "the tree replicas batched on the GPU : the iterations and chi2 of each replica");
 	}
 
+	/// Prior : a flat prior as no prior, the truth's shape converging sooner to the same weights, the floor, a level off
+	/// its axis, the cascades sharing a level, the replicas from it, the output, bad configs refused
+	void TestPrior(const Files& f, const std::string& base) {
+		const std::string dir = f.dir;
+		// the priors : flat, the truth (16 of 20 levels 0), the truth on half the axis, a TH2
+		const std::string pf = dir + "/priors.root";
+		{
+			TFile out(pf.c_str(), "RECREATE");
+			TH1D flat("flat", "", 40, 0, XMAX), truth("truth", "", NY, 0, XMAX), half("half", "", NY / 2, 0, XMAX / 2);
+			TH2D two("two", "", NY, 0, XMAX, 2, 0, 1);
+			const auto t = Truth();
+			for (int i = 1; i <= 40; ++i) {
+				flat.SetBinContent(i, 7.0);
+			}
+			for (int j = 0; j < NY; ++j) {
+				truth.SetBinContent(j + 1, t[j]);
+				if (j < NY / 2) {
+					half.SetBinContent(j + 1, t[j]);
+				}
+			}
+			flat.Write();
+			truth.Write();
+			half.Write();
+			two.Write();
+		}
+		auto prior = [&](const std::string& hist, const std::string& more = "") {
+			return "Prior: {File: " + pf + ", Hist: " + hist + more + "}\n";
+		};
+		auto run = [&](const std::string& name, const std::string& extra) {
+			return Bayesian::RunUnfold(Bayesian::ParseConfig(Matrix(f, dir + "/" + name + ".root", extra), name));
+		};
+		auto close = [](const std::vector<double>& a, const std::vector<double>& b, double rel) {
+			if (a.size() != b.size()) {
+				return false;
+			}
+			for (size_t j = 0; j < a.size(); ++j) {
+				if (std::fabs(a[j] - b[j]) > rel * std::max(std::fabs(a[j]), std::fabs(b[j])) + 1e-300) {
+					return false;
+				}
+			}
+			return true;
+		};
+		const std::string it = "Iterations: {Max: 300, Tolerance: 0}\nErrors: {Replicas: 8, Seed: 3}\n";
+		const auto none = run("pr_none", it);
+		const auto flat = run("pr_flat", it + prior("flat"));
+		Check(close(none.fit.weights, flat.fit.weights, 1e-12) and close(none.errors, flat.errors, 1e-10) and flat.priorfloored == 0, "Prior flat (no Normalize) : the fit and errors of no prior, within 1e-12 and 1e-10");
+		// the truth's shape : sooner to the same weights
+		const std::string tol = "Iterations: {Max: 20000, Tolerance: 1.0e-8}\nErrors: {Replicas: 8, Seed: 3}\n";
+		const auto ft = run("pr_tflat", tol);
+		const auto tt = run("pr_truth", tol + prior("truth"));
+		double worst = 0.0;
+		for (size_t j = 0; j < ft.fit.weights.size(); ++j) {
+			worst = std::max(worst, std::fabs(tt.fit.weights[j] - ft.fit.weights[j]) / std::max(ft.errors[j], 1e-300));
+		}
+		double itf = 0.0, itt = 0.0;
+		for (size_t k = 0; k < 8; ++k) {
+			itf += ft.replicaiterations[k];
+			itt += tt.replicaiterations[k];
+		}
+		std::cout << "Prior truth : " << tt.fit.iterations << " iterations against " << ft.fit.iterations << " flat, replicas " << itt / 8 << " against " << itf / 8 << ", weights within " << worst << " errors" << std::endl;
+		Check(tt.priorfloored == 16 and tt.fit.iterations < ft.fit.iterations and itt < itf and worst < 1.0, "Prior truth (16 levels floored) : fewer iterations for the fit and its replicas, the same weights within their errors");
+		{
+			TFile in((dir + "/pr_truth.root").c_str(), "READ");
+			auto* ps = in.Get<TH1D>("prior_start");
+			auto* res = in.Get<TNamed>("result");
+			const auto t = Truth();
+			bool shape = ps != nullptr;
+			double mean = 0.0;
+			for (double v : t) {
+				mean += v;
+			}
+			mean /= 4.0;
+			for (int j = 0; shape and j < NY; ++j) {
+				const double expect = (t[j] > 0.0 ? t[j] : 1.0e-3 * mean) / t[7];
+				shape = Near(ps->GetBinContent(j + 1) / ps->GetBinContent(8), expect, 1e-12 * expect);
+			}
+			Check(shape and res != nullptr and std::string(res->GetTitle()).find("started from Prior truth") != std::string::npos and std::string(res->GetTitle()).find("16 levels at its floor") != std::string::npos, "Prior : prior_start holds its shape with the floor (1e-3 of the mean), the result names it");
+		}
+		Check(Throws([&] { run("pr_f0", it + prior("truth", ", Floor: 0")); }, "Prior.Floor above 0"), "Prior Floor 0 with levels at 0 : refused");
+		{
+			const auto c = Bayesian::ParseConfig(Matrix(f, dir + "/pr_half.root", prior("half")), "pr_half");
+			const auto set = Bayesian::LoadResponses(c);
+			const auto p = Bayesian::PriorWeights(c, set, Bayesian::FindLevels(set));
+			Check(p.outside == static_cast<size_t>(NY / 2) and p.floored == static_cast<size_t>(NY - 2), "Prior on half the axis : the levels off it floored and counted as off it");
+		}
+		// the cascades : a level's value shared equally, divided by norm x simulated
+		{
+			const CFiles cf = MakeCascades(base + "/prior");
+			const std::string cp = base + "/prior/cprior.root";
+			{
+				TFile out(cp.c_str(), "RECREATE");
+				TH1D h("feed", "", 5000, 0, 5000);
+				for (int b = 1; b <= 5000; ++b) {
+					h.SetBinContent(b, 1.0 + b);
+				}
+				h.Write();
+			}
+			const auto c = Bayesian::ParseConfig(CascadeConfig(cf, base + "/prior/c.root", "Prior: {File: " + cp + ", Hist: feed}\n"), "c");
+			const auto set = Bayesian::LoadResponses(c);
+			const auto lv = Bayesian::FindLevels(set);
+			const auto p = Bayesian::PriorWeights(c, set, lv);
+			const auto& st = set.GetStates();
+			bool ok = true, shared = false;
+			for (size_t j = 0; j < set.Responses(); ++j) {
+				const size_t k = lv.of[j];
+				const double expect = (1.0 + std::floor(lv.energies[k]) + 1.0) / lv.cascades[k];
+				ok = ok and Near(p.weights[j] * st[j].norm * st[j].simulated, expect, 1e-12 * expect);
+				shared = shared or lv.cascades[k] > 1;
+			}
+			Check(ok and shared, "Prior with cascades : each level's value shared equally by its cascades, over norm x simulated");
+			const auto u = Bayesian::RunUnfold(c);
+			Check(u.fit.iterations > 0, "Prior with cascades : the unfolding runs");
+		}
+		// the replicas from it with StartSpread, on the GPU batched as one by one
+		const auto sp = run("pr_sp", it + "Errors: {Replicas: 8, Seed: 3, StartSpread: 2}\n" + prior("truth"));
+		CheckTree(dir + "/pr_sp.root", sp, "Prior with StartSpread on the CPU");
+		if (not Bayesian::GpuDevices().empty()) {
+			const std::string gt = "Iterations: {Max: 300, Tolerance: 0}\nCompute: {Device: gpu}\n" + prior("truth");
+			const auto g1 = run("pr_g1", gt + "Errors: {Replicas: 8, Seed: 3, Batch: 1, StartSpread: 2}\n");
+			const auto g8 = run("pr_g8", gt + "Errors: {Replicas: 8, Seed: 3, Batch: 8, StartSpread: 2}\n");
+			double we = 0.0;
+			for (size_t j = 0; j < g1.errors.size(); ++j) {
+				we = std::max(we, std::fabs(g1.errors[j] - g8.errors[j]) / std::max(g1.errors[j], 1e-300));
+			}
+			std::cout << "Prior with StartSpread on the GPU : Batch 8 against one by one, errors within " << we << std::endl;
+			Check(we < 1e-3, "Prior with StartSpread on the GPU : Batch 8 as one by one");
+			CheckTree(dir + "/pr_g8.root", g8, "Prior batched on the GPU");
+		}
+		// refused
+		Check(Throws([&] { run("pr_b1", prior("flat").replace(prior("flat").find(pf), pf.size(), dir + "/none.root")); }, "cannot open"), "Prior : a missing file refused");
+		Check(Throws([&] { run("pr_b2", prior("nothing")); }, "there is no nothing"), "Prior : a missing histogram refused");
+		Check(Throws([&] { run("pr_b3", prior("two")); }, "not a TH1"), "Prior : a TH2 refused");
+		Check(Throws([&] { Bayesian::RunUnfold(Bayesian::ParseConfig(Matrix(f, pf, prior("flat")), "pr_b4")); }, "overwritten"), "Prior : an Output that is the prior's file refused");
+		Check(Throws([&] { Bayesian::ParseConfig(Matrix(f, dir + "/pr_b5.root", prior("flat", ", Floor: -1")), "pr_b5"); }, "Prior.Floor"), "Prior : a negative Floor refused");
+	}
+
 	/// Iterations.Chi2 deviance : the stable term against an integral, the GPU's float against the CPU's double, the
 	/// deviance never rising, Pearson unchanged, the stops, the outputs, a bad value
 	void TestDeviance(const Files& f) {
@@ -2221,6 +2357,7 @@ int main() {
 	TestSums(f);
 	TestReplicaTree(f);
 	TestDeviance(f);
+	TestPrior(f, dir);
 	if (std::getenv("GENBAYES_TEST_KEEP")) {
 		std::cout << "the test files are kept in " << dir << std::endl;
 	} else {

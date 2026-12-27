@@ -33,6 +33,9 @@ its line in the README, a commented line in configs/Bayesian (the tests read tho
 - Responses by pieces (`Row` in ResponseSet.hpp) on the host, and on the GPU with `Compute.Storage` (auto, dense,
   sparse) and `Compute.Piece` : the kernels read R through `RV(jl, i)` (kernels/rl.cl, -DPIECE) ; 1.5 x for one fit and
   1.2 x for the batch, 2.5 x less memory, at 62 % of the pieces empty.
+- Starts : `Prior: {File, Hist, Floor}` (a feeding per level, its shape), `Errors.StartSpread` ; on 100 states of 40
+  keV a start varying state by state is not forgotten in the quasi-continuum (up to 6 sigma) : StartSpread puts it in
+  the errors, and a two-pass prior (the fit's own result) makes its errors smaller, not better (README).
 - Packed triangles : `Triangle: lower` per TH2 spectrum (22 ms per iteration on the M1 at 4000 x 36922 against 38 ms
   dense).
 
@@ -73,11 +76,6 @@ copy stays double (the CPU backend, the double reference, computes with it).
 
 ## 3. Smaller things
 
-- **The start** : flat from a config ; `RLOptions::start` takes any start (scaled to the flat start's folded sum). A
-  prior TH1 (`Prior: {File, Hist}`, with the binning of the states) would fill it, for the fit and the replicas
-  (`RichardsonLucyBatch` takes a start per replica, as StartSpread uses). On the synthetic set of the tests (20 states of 200 keV) a wrong start
-  is forgotten by the usual stop (within 0.002 of the replica errors, 2026-12-27) ; on 100 states of 40 keV a start
-  varying state by state is not, in the quasi-continuum (up to 6 sigma) : Errors.StartSpread puts it in the errors.
 - **Smoothing between iterations** : tried and not kept (2026-12-27). A one-step-late penalty (Green 1990) on the
   differences of neighbouring levels' detected counts, U = 1/2 sum c_kl (D_k - D_l)^2 / (D_k + D_l) with c_kl from
   the resolution (within 3 sigma), on the CPU and the GPU, worked as designed (two states of one response started

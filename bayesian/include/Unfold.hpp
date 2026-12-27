@@ -63,6 +63,8 @@ namespace Bayesian {
 		/// the statistic the fit used (the Poisson deviance, or Pearson's chi2), and both at the end in double
 		bool deviance = false;
 		double pearsonchi2 = 0.0, poissondeviance = 0.0;
+		/// Prior : the levels raised to its floor
+		size_t priorfloored = 0;
 		/// per spectrum : the data counts above the diagonal left out (Triangle)
 		std::vector<double> excludeddata;
 		/// the priors' share of chi2, sum ((s - mean) / sigma)^2 ; each free scale's strongest correlation (replicas)
@@ -87,6 +89,17 @@ namespace Bayesian {
 	/// the start factors of Errors.StartSpread : per replica (in order) one per state, exp of a gaussian of width
 	/// ln spread, from their own generator of the seed ; empty for spread 1
 	std::vector<std::vector<double>> StartFactors(unsigned int seed, double spread, int replicas, size_t states);
+	/// the start from Prior : each level's value (the bin of its energy) shared equally by its cascades, divided by
+	/// norm x simulated (incident = weight x norm x simulated), so a feeding gives weights ; levels at 0, below or off
+	/// the axis raised to Floor times the mean of the others (Floor 0 : refused) ; the free scales 1 (their Start kept)
+	struct PriorStart {
+		std::vector<double> weights;
+		/// the levels raised to the floor (named : up to 5), and of them those off the prior's axis
+		size_t floored = 0, outside = 0;
+		std::vector<std::string> named;
+		double floor = 0.0;
+	};
+	PriorStart PriorWeights(const Config& c, const ResponseSet& set, const Levels& levels);
 	/// writes the output ROOT file (see the README for what is in it)
 	void WriteOutput(const Config& c, const ResponseSet& set, const UnfoldResult& u, const std::string& path);
 	/// loads, unfolds and writes prefix.root (the config's Output) ; throws with a message on any problem

@@ -274,6 +274,9 @@ namespace Bayesian {
 				inputs.push_back({"a response file", f});
 			}
 		}
+		if (c.prior.given) {
+			inputs.push_back({"the Prior file", c.prior.ref.file});
+		}
 		if (not c.path.empty()) {
 			inputs.push_back({"the config", c.path});
 		}
@@ -317,7 +320,7 @@ namespace Bayesian {
 		if (not doc.IsMap()) {
 			Fail(path, "the config must be a map of keys (Data:, Response:, ...)");
 		}
-		CheckKeys(doc, {"Data", "Response", "Range", "ResponseRange", "Normalize", "NormalizeOn", "Simulated", "Iterations", "Background", "Errors", "Sums", "History", "WriteResponses", "Compute", "Output"}, "", path);
+		CheckKeys(doc, {"Data", "Response", "Range", "ResponseRange", "Normalize", "NormalizeOn", "Simulated", "Iterations", "Background", "Errors", "Sums", "Prior", "History", "WriteResponses", "Compute", "Output"}, "", path);
 		// the spectra : one map (Range and Background may be beside it) or a list
 		const YAML::Node data = doc["Data"];
 		if (not data) {
@@ -562,6 +565,17 @@ namespace Bayesian {
 			}
 			if (c.replicas < 0 or c.replicas == 1) {
 				Fail(path, "Errors.Replicas must be 0 (no errors) or 2 or more");
+			}
+		}
+		if (const YAML::Node pr = doc["Prior"]) {
+			CheckKeys(pr, {"File", "Hist", "Floor"}, "Prior", path);
+			c.prior.given = true;
+			c.prior.ref = {Text(pr, "File", "Prior", path), Text(pr, "Hist", "Prior", path)};
+			if (pr["Floor"]) {
+				c.prior.floor = Value<double>(pr, "Floor", "Prior.", path);
+				if (not std::isfinite(c.prior.floor) or c.prior.floor < 0.0) {
+					Fail(path, "Prior.Floor must be 0 (a level the prior leaves at 0 is refused) or more (times the prior's mean)");
+				}
 			}
 		}
 		if (const YAML::Node su = doc["Sums"]) {

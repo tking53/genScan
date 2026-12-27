@@ -123,6 +123,13 @@ namespace Bayesian {
 			std::vector<std::pair<double, double>> fwhm;
 			double factor = 1.0;
 		} sums;
+		/// Prior : {File, Hist} a TH1 of the feeding per level (any units) the fit and the replicas start from, its
+		/// shape only ; levels where it is 0, negative or off its axis start at Floor times its mean (0 : refused)
+		struct PriorConfig {
+			bool given = false;
+			HistRef ref;
+			double floor = 1.0e-3;
+		} prior;
 		/// the weights are kept every this many iterations, 0 : every one up to about 2 million values, thinned past it
 		int historyevery;
 		/// responses/ (each response times its weight) in the output, and response/ for any size
