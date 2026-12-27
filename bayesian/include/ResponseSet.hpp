@@ -32,6 +32,23 @@ namespace Bayesian {
 		/// the sum of r, and in each segment
 		double sum = 0.0;
 		std::vector<double> sums;
+		/// a free background scale (its r : its components), not a response function ; after them in the set
+		bool scale = false;
+		/// a scale : where it starts, its gaussian prior (sigma 0 : none)
+		double start = 1.0;
+		double priormean = 0.0, priorsigma = 0.0;
+	};
+
+	/// one background component of a spectrum, as read (its cut cells, not scaled)
+	struct BackgroundComponent {
+		size_t segment = 0;
+		std::string file, hist;
+		std::vector<double> raw;
+		bool free = false;
+		double factor = 1.0;
+		/// the state of its free scale, -1 when fixed
+		int state = -1;
+		bool resample = true;
 	};
 
 	/// one measured spectrum : its cut cells are entries offset .. offset + cells.size() - 1 of the measured vector
@@ -63,8 +80,15 @@ namespace Bayesian {
 
 			/// a segment of data (and background, empty for none) ; returns its offset
 			size_t AddSegment(const Segment& s, const std::vector<double>& data, const std::vector<double>& background);
-			/// a state, r over the whole measured vector ; its span and sums are found here
+			/// a state, r over the whole measured vector ; its span and sums are found here (the scales after the response
+			/// functions)
 			void AddState(State s);
+			/// the response functions : states 0 .. Responses() - 1 ; the free background scales follow them
+			size_t Responses() const { return this->NumResponses; }
+			/// the background components ; their histograms (resampled for a replica) give the fixed background and the
+			/// response of each free scale (rows[j - Responses()])
+			std::vector<BackgroundComponent> components;
+			void Backgrounds(const std::vector<std::vector<double>>& raws, std::vector<double>& fixed, std::vector<std::vector<double>>& rows) const;
 
 			size_t Size() const { return this->Data.size(); }
 			const std::vector<double>& GetData() const { return this->Data; }
@@ -83,6 +107,7 @@ namespace Bayesian {
 			std::vector<double> Data;
 			std::vector<double> Background;
 			bool HaveBackground;
+			size_t NumResponses;
 			std::vector<Segment> Segments;
 			std::vector<State> States;
 	};

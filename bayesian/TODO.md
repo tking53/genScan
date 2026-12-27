@@ -26,24 +26,12 @@ its line in the README, a commented line in configs/Bayesian (the tests read tho
 
 - States with several histograms (a TH1 and two TH2, ...) : `Data` a list of spectra, `Mode: Files` (one file per
   cascade), List `Hists` per spectrum, `NormalizeOn`, `Simulated`, the incident counts and the feeding per level.
+- Backgrounds : a list of components per spectrum, fixed (a factor) or free (fitted as states after the response
+  functions, `Group` to share, a gaussian `Prior` in the update), resampled in the replicas.
 - Packed triangles : `Triangle: lower` per TH2 spectrum (22 ms per iteration on the M1 at 4000 x 36922 against 38 ms
   dense).
 
-## 1. A background with a free scale
-
-Today `Background` is fixed. A free scale s : f = R w + s b.
-
-1. **Config** : `Background: {File, Hist, Scale: fixed | free}` (fixed by default, as now), maybe a start value.
-2. **RichardsonLucy** : the simplest is to make the background one more state (its response b, its weight s), so
-   Richardson-Lucy updates it with the others and it stays positive. Keep it apart in the result (`backgroundscale`,
-   its error from the replicas) and leave it out of `unfolded` and of the tree of the states (or give it its own
-   entry with a flag).
-3. **WriteOutput / log** : the scale and its error in the log, in `result` and as a TParameter ; `background` is
-   the scaled background.
-4. **Tests** : data made with a background times 1.7 : s comes out 1.7 within its error, the weights as with the
-   right fixed background.
-
-## 2. More response modes
+## 1. More response modes
 
 `ResponseMode` and `LoadResponses` : one branch per mode, filling `State` (index, tag, lo, hi, hasedges, r).
 Candidates : a TH2 with the states along x (a transposed matrix), a simulation tree (fill the responses from it
@@ -51,7 +39,7 @@ with a cut per state), a text file of columns. Each needs its keys in `ParseConf
 its files in `CheckOutputs`, an example in configs/Bayesian and a test that it gives the weights of Matrix2D for
 the same responses.
 
-## 3. The GPU : reading less
+## 2. The GPU : reading less
 
 An iteration on the GPU is limited by reading the matrix twice (about 53 GB/s on the M1 at 4000 x 65536 ; Triangle: lower
 already halves the 2D parts).
@@ -63,7 +51,7 @@ already halves the 2D parts).
 3. **Host memory** : `State::r` is double over the whole measured vector ; float, or only the span, would halve it or
    more (2.4 GB at 4000 x 65536).
 
-## 4. Smaller things
+## 3. Smaller things
 
 - **The start** : flat only ; a prior TH1 (`Prior: {File, Hist}`, with the binning of the states) would replace the
   flat start in `RichardsonLucy` (`r.weights.assign(...)`).

@@ -11,7 +11,15 @@ Data:
   - {Name: total, File: mtas_run.root, Hist: MTAS_total, Range: [50, 8000]}
   - {Name: imo, File: mtas_run.root, Hist: MTAS_3350, Range: [[50, 8000], [50, 8000]], Triangle: lower}
   - {Name: c, File: mtas_run.root, Hist: MTAS_3351, Range: [[50, 8000], [0, 8000]], Triangle: lower}
-#   a fixed background per spectrum : add Background: {File: room.root, Hist: MTAS_total} to its line
+#   backgrounds per spectrum, a list of components, each fixed (Scale: a factor, 1 without) or free :
+#   - Name: total
+#     File: mtas_run.root
+#     Hist: MTAS_total
+#     Background:
+#       - {File: room.root, Hist: MTAS_total, Scale: free, Prior: {Mean: 0.37, Sigma: 0.02}}  # a live-time ratio
+#       - {File: daughter.root, Hist: MTAS_total, Scale: free, Group: daughter}  # one scale with imo's
+#       - {File: pileup.root, Hist: MTAS_total, Scale: 0.05, Resample: false}    # fixed ; not counts
+#   a free scale is its own unless components share a Group ; Start: s its start (1, or the prior's mean)
 
 # one ROOT file per cascade ; in each, the response of a spectrum is the histogram of its data name (MTAS_total, ...)
 Response:

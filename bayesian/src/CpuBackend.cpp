@@ -14,7 +14,20 @@ namespace Bayesian {
 		D(set.GetData()),
 		W(set.GetStates().size(), 0.0),
 		F(set.Size(), 0.0),
-		Q(set.Size(), 0.0) {
+		Q(set.Size(), 0.0),
+		B(set.GetBackground()) {
+		for (const auto& s : set.GetStates()) {
+			this->R.push_back(&s.r);
+			this->S.push_back(s.sum);
+			this->Mu.push_back(s.priormean);
+			this->Iv.push_back(s.priorsigma > 0.0 ? 1.0 / (s.priorsigma * s.priorsigma) : 0.0);
+		}
+	}
+
+	void CpuBackend::SetResponse(size_t j, const std::vector<double>& r, double sum) {
+		this->Owned[j] = r;
+		this->R[j] = &this->Owned[j];
+		this->S[j] = sum;
 	}
 
 	void CpuBackend::SetData(const std::vector<double>& data) {
@@ -22,13 +35,14 @@ namespace Bayesian {
 	}
 
 	void CpuBackend::Fold() {
-		this->F = this->Set.GetBackground();
+		this->F = this->B;
 		const auto& states = this->Set.GetStates();
 		for (size_t j = 0; j < states.size(); ++j) {
 			const State& s = states[j];
 			const double wj = this->W[j];
+			const std::vector<double>& r = *this->R[j];
 			for (size_t i = s.first; i < s.last; ++i) {
-				this->F[i] += wj * s.r[i];
+				this->F[i] += wj * r[i];
 			}
 		}
 	}
@@ -57,14 +71,15 @@ namespace Bayesian {
 		const auto& states = this->Set.GetStates();
 		for (size_t j = 0; j < states.size(); ++j) {
 			const State& s = states[j];
-			if (not (s.sum > 0.0)) {
+			if (not (this->S[j] > 0.0)) {
 				continue;
 			}
+			const std::vector<double>& r = *this->R[j];
 			double a = 0.0;
 			for (size_t i = s.first; i < s.last; ++i) {
-				a += s.r[i] * this->Q[i];
+				a += r[i] * this->Q[i];
 			}
-			this->W[j] *= a / s.sum;
+			this->W[j] = UpdateWeight(this->W[j], a, this->S[j], this->Mu[j], this->Iv[j]);
 		}
 		this->Fold();
 		return this->Chi2();

@@ -30,7 +30,7 @@ Range: [50, 4000]                            # optional : the measured (x) bins 
 ResponseRange: [100, 4000]                   # optional : the response functions used, by their tag
 Normalize: true                              # optional (false) : each response scaled to a sum of 1
 Iterations: {Max: 5000, Tolerance: 1.0e-6, Chi2Target: 1.0}   # Max 1000 and Tolerance 1e-6 by default
-Background: {File: bkg.root, Hist: room}     # optional : fixed, added to the folded spectrum
+Background: {File: bkg.root, Hist: room}     # optional : fixed (or Scale: free, ...), added to the folded spectrum
 Errors: {Replicas: 50, Seed: 12345}          # optional : errors from Poisson copies of the data (0 : none)
 History: {Every: 10}                         # optional : keep the weights every N iterations
 WriteResponses: true                         # optional (false) : responses/, each response times its weight
@@ -74,6 +74,24 @@ NormalizeOn: total                           # with Normalize : the spectrum who
 - **Simulated** gives the events simulated for each response, by its name, with a `Default` for the others ; `Object: nevents` reads it instead from a TParameter (or the entries of a TTree) of that name in each response file (a name given still wins). Without it all are taken as equal (the log says so).
 - Fitting spectra made from the **same events** (the total and a part of MTAS both count every event) counts those events more than once : the weights are sound, but chi2/ndf and the replica errors are optimistic (by about the square root of the number of spectra). The log says so.
 
+### Backgrounds : fixed and free
+
+Each spectrum's `Background` is one component or a list of them, each added to the fit of that spectrum :
+
+```yaml
+Background:
+  - {File: room.root, Hist: MTAS_total, Scale: free, Start: 0.4, Prior: {Mean: 0.37, Sigma: 0.02}}
+  - {File: daughter.root, Hist: MTAS_total, Scale: free, Group: daughter}
+  - {File: pileup.root, Hist: MTAS_total, Scale: 0.05, Resample: false}
+```
+
+- **Scale** : `free` is fitted ; a number is a fixed factor ; without it the component is fixed at 1.
+- A free scale is fitted as one more state : its response is the background, its weight the scale. Richardson-Lucy is the EM algorithm of a Poisson likelihood, so the scale is the likelihood's maximum with the weights, and stays positive. Each free component has its own scale unless several give the same **Group** (one room run cut into several spectra) : they share one. **Start** is where it starts (1, or the prior's mean) ; the response functions start flat over what is left.
+- **Prior: {Mean, Sigma}** holds a free scale near a value known otherwise (a live-time ratio) : its update is the maximum of the EM step's posterior with a gaussian on the scale (`UpdateWeight` in Backend.hpp), which stays positive and becomes plain Richardson-Lucy as Sigma grows. chi2 stays the data's ; the priors' share, sum ((s - Mean) / Sigma)^2, is in the log and `result`. A scale without a prior is counted off ndf, one with a prior is not.
+- **Resample** (true by default) : the replicas Poisson-sample the component's histogram too, so its own counting noise is in the errors (a short room run adds a lot). It must hold counts : the log warns of cells that are not whole numbers ; `Resample: false` for a component that is not counts (a model, a scaled histogram).
+- With replicas the log gives each scale's strongest correlation over them, and warns above 0.9 : a component the data cannot tell from a response function (a β continuum and the room) trades counts with it.
+- A free component with no counts in its ranges is an error.
+
 ### The keys
 
 - **Tags** : for Matrix2D each state is tagged by its y bin : the index (the ROOT bin number), its centre (the tag) and its edges. For Files, its feeding level.
@@ -101,7 +119,8 @@ Per spectrum `<name>` (TH1, or TH2 for a TH2 spectrum ; the cells left out by Tr
 | name | what |
 |---|---|
 | data/&lt;name&gt; | the data in Range |
-| background/&lt;name&gt; | the fixed background in Range (with Background) |
+| background/&lt;name&gt; | the background as fitted, in Range : the fixed components and the free scales times theirs (with Background) |
+| background_components/&lt;name&gt;/&lt;N&gt;_&lt;hist&gt; | each component as fitted (times its factor or its scale), when a spectrum has several |
 | folded/&lt;name&gt; | the response functions times their weights, with the background : the fit of the data |
 | chi2_bins/&lt;name&gt; | signed chi2 per bin, sign(d - f) (d - f)^2 / f : positive where the data are above the fit (it underpredicts), negative where below |
 | chi2_iter_spectra/&lt;name&gt; | the chi2 of that spectrum against iteration, at the history points (with several spectra) |
@@ -113,7 +132,7 @@ For the states and the fit :
 | name | what |
 |---|---|
 | chi2_iter | chi2 (all the spectra) against iteration (TGraph, iteration 0 is the start) |
-| weights_history | the weight of each state against iteration, one TH1 (W_&lt;index&gt;) per state in a THStack : `weights_history->Draw("nostack l")` |
+| weights_history | the weight of each response function against iteration, one TH1 (W_&lt;index&gt;) per state in a THStack : `weights_history->Draw("nostack l")` |
 | unfolded | the weights (raw, as fitted) against the y axis (Matrix2D) or the state number with the names as labels (List, Files), the errors with Replicas |
 | unfolded_fraction | the weights as fractions of their sum, w_j / sum w |
 | unfolded_incident | the incident counts, weight x norm x simulated |
@@ -122,9 +141,12 @@ For the states and the fit :
 | unfolded_levels_feeding | the β-feeding per level (sum 1), in 1 keV bins |
 | weights | TTree, one entry per state : index, name, cascade (its levels as text), tag and level (the same), lo, hi, norm, sum and sum_&lt;spectrum&gt; (in the ranges, after Normalize), weight, error, fraction, fraction_error, simulated, incident, incident_error, feeding, feeding_error |
 | levels | TTree, one entry per feeding level : level, cascades (how many), incident, incident_error, feeding, feeding_error |
-| covariance | the covariance of the weights, by state number (with Replicas, up to 2000 states) |
+| scales | TTree, one entry per free background scale : name (its Group), components, start, scale, error, prior_mean, prior_sigma, pull ((scale - mean) / sigma) |
+| scale_&lt;name&gt; | each free scale (TParameter&lt;double&gt;) |
+| scale_history | the free scales against iteration (THStack of S_&lt;name&gt;) |
+| covariance | the covariance of the weights, by state number, the free scales after the response functions, labelled (with Replicas, up to 2000) |
 | config | the yaml config as it was read (TNamed) |
-| result | the iterations, why it stopped, chi2 and ndf, the chi2 of each spectrum (TNamed) |
+| result | the iterations, why it stopped, chi2 and ndf, the chi2 of each spectrum, the scales, the priors' share of chi2 (TNamed) |
 
 ## Where it runs (Compute)
 
@@ -148,4 +170,4 @@ The GPU reads about 53 GB/s there, near what the M1's memory gives : the next ga
 
 ## To come
 
-The steps for each extension are in `bayesian/TODO.md` : a background with a free scale, more response modes, and reading less on the GPU (batched replicas, sparse responses).
+The steps for each extension are in `bayesian/TODO.md` : more response modes, and reading less on the GPU (batched replicas, sparse responses).

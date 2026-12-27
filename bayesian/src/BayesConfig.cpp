@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <fnmatch.h>
 #include <fstream>
+#include <map>
 #include <set>
 #include <sstream>
 #include <stdexcept>
@@ -12,6 +13,12 @@
 #include <yaml-cpp/yaml.h>
 
 namespace Bayesian {
+	BackgroundConfig::BackgroundConfig() :
+		free(false),
+		factor(1.0),
+		resample(true) {
+	}
+
 	SpectrumConfig::SpectrumConfig() :
 		triangle(false) {
 	}
@@ -94,6 +101,76 @@ namespace Bayesian {
 			return {lo, hi};
 		}
 
+		BackgroundConfig Component(const YAML::Node& node, const std::string& where, const std::string& path) {
+			if (not node.IsMap()) {
+				Fail(path, where + " must be a map {File: ..., Hist: ..., Scale: free | a number}");
+			}
+			CheckKeys(node, {"File", "Hist", "Scale", "Start", "Group", "Prior", "Resample"}, where, path);
+			BackgroundConfig b;
+			b.ref = {Text(node, "File", where, path), Text(node, "Hist", where, path)};
+			if (node["Scale"]) {
+				const std::string s = node["Scale"].as<std::string>();
+				if (s == "free") {
+					b.free = true;
+				} else {
+					b.factor = Value<double>(node, "Scale", where + ".", path);
+					if (not (b.factor >= 0.0)) {
+						Fail(path, where + ".Scale must be free or a factor of 0 or more");
+					}
+				}
+			}
+			for (const char* key : {"Start", "Group", "Prior"}) {
+				if (node[key] and not b.free) {
+					Fail(path, where + "." + key + " is for a free scale (Scale: free)");
+				}
+			}
+			if (node["Start"]) {
+				b.start = Value<double>(node, "Start", where + ".", path);
+				if (not (*b.start > 0.0)) {
+					Fail(path, where + ".Start must be more than 0");
+				}
+			}
+			if (node["Group"]) {
+				b.group = Text(node, "Group", where, path);
+				if (b.group.empty() or b.group.find_first_of("/ ") != std::string::npos) {
+					Fail(path, where + ".Group must not be empty nor have a / or a blank");
+				}
+			}
+			if (const YAML::Node p = node["Prior"]) {
+				if (not p.IsMap()) {
+					Fail(path, where + ".Prior must be {Mean: m, Sigma: s}");
+				}
+				CheckKeys(p, {"Mean", "Sigma"}, where + ".Prior", path);
+				if (not p["Mean"] or not p["Sigma"]) {
+					Fail(path, where + ".Prior needs Mean and Sigma");
+				}
+				const double mean = Value<double>(p, "Mean", where + ".Prior.", path), sigma = Value<double>(p, "Sigma", where + ".Prior.", path);
+				if (not (sigma > 0.0) or mean < 0.0) {
+					Fail(path, where + ".Prior : Sigma must be more than 0, Mean 0 or more");
+				}
+				b.prior = std::make_pair(mean, sigma);
+			}
+			if (node["Resample"]) {
+				b.resample = Value<bool>(node, "Resample", where + ".", path);
+			}
+			return b;
+		}
+
+		/// a background : one component (a map) or a list of them
+		std::vector<BackgroundConfig> Components(const YAML::Node& node, const std::string& where, const std::string& path) {
+			std::vector<BackgroundConfig> out;
+			if (node.IsMap()) {
+				out.push_back(Component(node, where, path));
+			} else if (node.IsSequence() and node.size() > 0) {
+				for (size_t ii = 0; ii < node.size(); ++ii) {
+					out.push_back(Component(node[ii], where + "[" + std::to_string(ii) + "]", path));
+				}
+			} else {
+				Fail(path, where + " must be a map {File:, Hist:, Scale:} or a list of them");
+			}
+			return out;
+		}
+
 		/// [lo, hi] for x, or [[xlo, xhi], [ylo, yhi]] for a TH2
 		void Ranges(const YAML::Node& node, const std::string& key, SpectrumConfig& s, const std::string& path) {
 			if (node.IsSequence() and node.size() == 2 and node[0].IsSequence()) {
@@ -119,7 +196,7 @@ namespace Bayesian {
 				Ranges(node["Range"], where + ".Range", s, path);
 			}
 			if (node["Background"]) {
-				s.background = Ref(node["Background"], where + ".Background", path);
+				s.backgrounds = Components(node["Background"], where + ".Background", path);
 			}
 			if (node["Triangle"]) {
 				const std::string t = Text(node, "Triangle", where, path);
@@ -178,8 +255,8 @@ namespace Bayesian {
 		std::vector<std::pair<std::string, std::string>> inputs;
 		for (const auto& s : c.spectra) {
 			inputs.push_back({"the Data file of " + s.name, s.data.file});
-			if (s.background) {
-				inputs.push_back({"the Background file of " + s.name, s.background->file});
+			for (const auto& b : s.backgrounds) {
+				inputs.push_back({"the Background file of " + s.name, b.ref.file});
 			}
 		}
 		if (c.mode == ResponseMode::Matrix2D) {
@@ -251,10 +328,10 @@ namespace Bayesian {
 				Ranges(doc["Range"], "Range", c.spectra[0], path);
 			}
 			if (doc["Background"]) {
-				if (c.spectra[0].background) {
+				if (not c.spectra[0].backgrounds.empty()) {
 					Fail(path, "Background is given both in Data and beside it");
 				}
-				c.spectra[0].background = Ref(doc["Background"], "Background", path);
+				c.spectra[0].backgrounds = Components(doc["Background"], "Background", path);
 			}
 		} else if (data.IsSequence() and data.size() > 0) {
 			if (doc["Range"] or doc["Background"]) {
@@ -269,6 +346,33 @@ namespace Bayesian {
 			}
 		} else {
 			Fail(path, "Data must be a map (File:, Hist:) or a list of them");
+		}
+		// the free scales : a group of its own by default ; a Start or a Prior given twice in a group must agree
+		{
+			std::map<std::string, const BackgroundConfig*> seen;
+			for (auto& s : c.spectra) {
+				for (size_t k = 0; k < s.backgrounds.size(); ++k) {
+					BackgroundConfig& b = s.backgrounds[k];
+					if (not b.free) {
+						continue;
+					}
+					if (b.group.empty()) {
+						b.group = s.name + "_bg" + std::to_string(k + 1);
+					}
+					const auto it = seen.find(b.group);
+					if (it == seen.end()) {
+						seen[b.group] = &b;
+						continue;
+					}
+					const BackgroundConfig& a = *it->second;
+					if (a.start and b.start and *a.start != *b.start) {
+						Fail(path, "the backgrounds of Group " + b.group + " give two Starts");
+					}
+					if (a.prior and b.prior and *a.prior != *b.prior) {
+						Fail(path, "the backgrounds of Group " + b.group + " give two Priors");
+					}
+				}
+			}
 		}
 		auto spectrum = [&](const std::string& name) {
 			for (const auto& s : c.spectra) {

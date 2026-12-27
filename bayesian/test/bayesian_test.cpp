@@ -20,8 +20,10 @@
 #include <THStack.h>
 #include <TList.h>
 #include <TNamed.h>
+#include <TParameter.h>
 #include <TTree.h>
 
+#include "Backend.hpp"
 #include "BayesConfig.hpp"
 #include "ResponseSet.hpp"
 #include "RichardsonLucy.hpp"
@@ -436,7 +438,7 @@ namespace {
 	void TestExamples() {
 		const std::string dir = BAYES_EXAMPLE_DIR;
 		const auto m = Bayesian::LoadConfig(dir + "/matrix2d.yaml");
-		Check(m.mode == Bayesian::ResponseMode::Matrix2D and m.matrix.hist == "response_matrix" and m.spectra.size() == 1 and m.spectra[0].xrange and m.spectra[0].xrange->first == 50.0 and m.responserange and m.normalize and m.maxiterations == 5000 and not m.spectra[0].background and m.replicas == 0 and m.output == "unfold_matrix", "configs/Bayesian/matrix2d.yaml reads as it says");
+		Check(m.mode == Bayesian::ResponseMode::Matrix2D and m.matrix.hist == "response_matrix" and m.spectra.size() == 1 and m.spectra[0].xrange and m.spectra[0].xrange->first == 50.0 and m.responserange and m.normalize and m.maxiterations == 5000 and m.spectra[0].backgrounds.empty() and m.replicas == 0 and m.output == "unfold_matrix", "configs/Bayesian/matrix2d.yaml reads as it says");
 		const auto l = Bayesian::LoadConfig(dir + "/list.yaml");
 		Check(l.mode == Bayesian::ResponseMode::List and l.list.size() == 4 and l.list[1].tag and *l.list[1].tag == 1279.0 and l.list[0].ref.file == "levels.root" and l.list[3].ref.file == "more_levels.root" and l.chi2target and l.replicas == 50 and l.compute.device == "auto" and l.output == "unfold_list", "configs/Bayesian/list.yaml reads as it says");
 		const auto k = Bayesian::LoadConfig(std::string(BAYES_EXAMPLE_DIR) + "/cascades.yaml");
@@ -963,6 +965,220 @@ namespace {
 			Check(worst < 1e-4 and std::fabs(g.fit.chi2.back() - c.fit.chi2.back()) < 1e-3 * c.fit.chi2.back(), "three spectra : the GPU gives the CPU's feeding within 1e-4, its chi2 within 1e-3");
 		}
 	}
+	// ---- backgrounds : fixed and free components, groups, priors, resampled replicas ----
+	struct BFiles {
+		std::string room, daughter, data, data2d, roomlow;
+	};
+
+	/// the room background (counts, a long run), a daughter decay (a peak and a shelf), and data with 1.7 room + 0.4
+	/// daughter on the truth ; a second spectrum (the same in another binning) for the groups ; a room of few counts
+	BFiles MakeBackgrounds(const std::string& dir, const Files& f) {
+		BFiles b{dir + "/room.root", dir + "/daughter.root", dir + "/bgdata.root", dir + "/bgdata2.root", dir + "/roomlow.root"};
+		std::mt19937_64 rng(99);
+		TFile rf(f.resp.c_str(), "READ");
+		auto* m = rf.Get<TH2D>("resp");
+		TH1D room("room", "", NX, 0, XMAX), roomlow("room", "", NX, 0, XMAX), dau("daughter", "", NX, 0, XMAX), d("data", "", NX, 0, XMAX);
+		TH1D room2("room2", "", NX, 0, XMAX), d2("data2", "", NX, 0, XMAX);
+		const auto t = Truth();
+		for (int i = 1; i <= NX; ++i) {
+			const double x = (i - 0.5) * XMAX / NX;
+			const double r = 3000.0 * std::exp(-x / 500.0) + 40.0;
+			const double r2 = 1500.0 * std::exp(-x / 700.0) + 60.0;
+			std::poisson_distribution<long long> pr(r), pr2(r2), pl(0.02 * r);
+			room.SetBinContent(i, static_cast<double>(pr(rng)));
+			room2.SetBinContent(i, static_cast<double>(pr2(rng)));
+			roomlow.SetBinContent(i, static_cast<double>(pl(rng)));
+			const double dd = 20000.0 * std::exp(-0.5 * std::pow((x - 1450.0) / 25.0, 2)) + (x < 1200.0 ? 800.0 : 0.0);
+			dau.SetBinContent(i, dd);
+			double mu = 0.0;
+			for (int j = 0; j < NY; ++j) {
+				mu += t[j] * m->GetBinContent(i, j + 1) / 1.0e6;
+			}
+			std::poisson_distribution<long long> pd(mu + 1.7 * r + 0.4 * dd), pd2(0.5 * mu + 1.7 * r2);
+			d.SetBinContent(i, static_cast<double>(pd(rng)));
+			d2.SetBinContent(i, static_cast<double>(pd2(rng)));
+		}
+		{
+			TFile o(b.room.c_str(), "RECREATE");
+			room.Write();
+			room2.Write();
+		}
+		{
+			TFile o(b.roomlow.c_str(), "RECREATE");
+			roomlow.Write();
+		}
+		{
+			TFile o(b.daughter.c_str(), "RECREATE");
+			dau.Write();
+		}
+		{
+			TFile o(b.data.c_str(), "RECREATE");
+			d.Write();
+		}
+		{
+			TFile o(b.data2d.c_str(), "RECREATE");
+			d2.Write();
+		}
+		return b;
+	}
+
+	std::string BgConfig(const Files& f, const BFiles& b, const std::string& out, const std::string& background, const std::string& extra = "") {
+		return "Data: {File: " + b.data + ", Hist: data, Range: [50, 4000]}\nResponse: {Mode: Matrix2D, File: " + f.resp + ", Hist: resp}\nBackground:\n" + background + "Normalize: true\nOutput: " + out + "\nCompute: {Device: cpu}\nIterations: {Max: 40000, Tolerance: 1.0e-11}\n" + extra;
+	}
+
+	void TestBackgroundScales(const Files& f) {
+		const BFiles b = MakeBackgrounds(f.dir, f);
+		const std::string room = "  - {File: " + b.room + ", Hist: room, Scale: free}\n";
+		const std::string dau = "  - {File: " + b.daughter + ", Hist: daughter, Scale: free}\n";
+		const auto t = Detected();
+		// both free
+		const auto u = Bayesian::RunUnfold(Bayesian::ParseConfig(BgConfig(f, b, f.dir + "/bg_free.root", room + dau, "Errors: {Replicas: 20, Seed: 3}\n"), "bgfree"));
+		Check(u.fit.weights.size() == NY + 2, "two free scales : two more weights after the response functions");
+		if (u.fit.weights.size() != NY + 2) {
+			return;
+		}
+		const double sr = u.fit.weights[NY], sd = u.fit.weights[NY + 1], er = u.errors[NY], ed = u.errors[NY + 1];
+		std::cout << "free scales : room " << sr << " +- " << er << " (true 1.7), daughter " << sd << " +- " << ed << " (true 0.4) ; ndf " << u.fit.ndf << std::endl;
+		Check(std::fabs(sr - 1.7) < 4.0 * er and std::fabs(sd - 0.4) < 4.0 * ed and er > 0.0 and ed > 0.0, "free scales : 1.7 and 0.4 within 4 errors");
+		bool near = true;
+		for (int j = 0; j < NY; ++j) {
+			if (t[j] > 0.0) {
+				near = near and std::fabs(u.fit.weights[j] - t[j]) < 0.03 * t[j];
+			}
+		}
+		Check(near, "free scales : the weights within 3 % of the truth");
+		// fixed at the fitted values : the same weights
+		const std::string fixed = "  - {File: " + b.room + ", Hist: room, Scale: " + fmt::format("{:.17g}", sr) + "}\n  - {File: " + b.daughter + ", Hist: daughter, Scale: " + fmt::format("{:.17g}", sd) + "}\n";
+		const auto fx = Bayesian::RunUnfold(Bayesian::ParseConfig(BgConfig(f, b, f.dir + "/bg_fixed.root", fixed), "bgfixed"));
+		double worst = 0.0;
+		for (int j = 0; j < NY; ++j) {
+			if (t[j] > 0.0) {
+				worst = std::max(worst, std::fabs(fx.fit.weights[j] - u.fit.weights[j]) / u.fit.weights[j]);
+			}
+		}
+		std::cout << "fixed at the fitted scales : the weights within " << worst << " ; ndf " << fx.fit.ndf << std::endl;
+		Check(worst < 2e-3 and fx.fit.weights.size() == NY and fx.fit.ndf == u.fit.ndf + 2, "fixed at the fitted scales : the weights of the free fit (within 0.2 %), ndf 2 more");
+		// Start does not matter
+		const auto s3 = Bayesian::RunUnfold(Bayesian::ParseConfig(BgConfig(f, b, f.dir + "/bg_start.root", "  - {File: " + b.room + ", Hist: room, Scale: free, Start: 3}\n  - {File: " + b.daughter + ", Hist: daughter, Scale: free, Start: 0.05}\n"), "bgstart"));
+		Check(std::fabs(s3.fit.weights[NY] - sr) < 0.1 * er and std::fabs(s3.fit.weights[NY + 1] - sd) < 0.1 * ed, "Start 3 and 0.05 : the same scales (within a tenth of their errors)");
+		// the prior : wide = no prior ; narrow = its mean ; between : the formula on one bin
+		const auto wide = Bayesian::RunUnfold(Bayesian::ParseConfig(BgConfig(f, b, f.dir + "/bg_wide.root", "  - {File: " + b.room + ", Hist: room, Scale: free, Prior: {Mean: 1.0, Sigma: 1000}}\n" + dau), "bgwide"));
+		const auto narrow = Bayesian::RunUnfold(Bayesian::ParseConfig(BgConfig(f, b, f.dir + "/bg_narrow.root", "  - {File: " + b.room + ", Hist: room, Scale: free, Prior: {Mean: 1.6, Sigma: 1.0e-6}}\n" + dau), "bgnarrow"));
+		const auto mid = Bayesian::RunUnfold(Bayesian::ParseConfig(BgConfig(f, b, f.dir + "/bg_mid.root", "  - {File: " + b.room + ", Hist: room, Scale: free, Prior: {Mean: 1.6, Sigma: " + fmt::format("{:.6g}", er) + "}}\n" + dau), "bgmid"));
+		std::cout << "priors : wide " << wide.fit.weights[NY] << ", narrow " << narrow.fit.weights[NY] << ", sigma = its error " << mid.fit.weights[NY] << " (free " << sr << ", mean 1.6) ; ndf " << wide.fit.ndf << std::endl;
+		Check(std::fabs(wide.fit.weights[NY] - sr) < 0.02 * er and wide.fit.ndf == u.fit.ndf + 1, "a wide prior : the free scale ; a scale with a prior is not counted off ndf");
+		Check(std::fabs(narrow.fit.weights[NY] - 1.6) < 1e-5, "a narrow prior : held at its mean");
+		Check(mid.fit.weights[NY] < sr - 0.2 * (sr - 1.6) and mid.fit.weights[NY] > 1.6 + 0.2 * (sr - 1.6), "a prior as wide as the error : between the free scale and its mean");
+		Check(mid.priorchi2 > 0.0, "the priors' share of chi2 is reported");
+		// the update with a prior, on one bin : the maximum of z ln s - s B - (s - mu)^2 / 2 sigma^2
+		{
+			const double w = 1.3, a = 2.0, s = 5.0, mu = 0.4, iv = 1.0 / (0.1 * 0.1);
+			const double x = Bayesian::UpdateWeight(w, a, s, mu, iv), z = w * a;
+			Check(std::fabs(z / x - s - (x - mu) * iv) < 1e-9 and x > 0.0 and std::fabs(Bayesian::UpdateWeight(w, a, s, mu, 0.0) - w * a / s) < 1e-15, "UpdateWeight : the posterior's maximum, plain Richardson-Lucy without a prior");
+		}
+		// groups : one shared scale over two spectra, against two of their own
+		{
+			const std::string two = "Data:\n"
+				"  - {Name: a, File: " + b.data2d + ", Hist: data2, Range: [50, 4000], Background: {File: " + b.room + ", Hist: room2, Scale: free, Group: room}}\n"
+				"  - {Name: b, File: " + b.data2d + ", Hist: data2, Range: [50, 4000], Background: {File: " + b.room + ", Hist: room2, Scale: free, Group: room}}\n"
+				"Response:\n  Mode: List\n  File: " + f.list + "\n  Hists:\n";
+			std::string list;
+			for (int j = 0; j < NY; ++j) {
+				list += "    - {Name: s" + std::to_string(j + 1) + ", Hists: {a: lvl_" + std::to_string(j + 1) + ", b: lvl_" + std::to_string(j + 1) + "}}\n";
+			}
+			const std::string rest = "Output: " + f.dir + "/bg_group.root\nCompute: {Device: cpu}\nIterations: {Max: 20000, Tolerance: 1.0e-10}\n";
+			const auto g = Bayesian::RunUnfold(Bayesian::ParseConfig(two + list + rest, "group"));
+			std::string sep = two;
+			for (size_t p = sep.find(", Group: room"); p != std::string::npos; p = sep.find(", Group: room")) {
+				sep.erase(p, 13);
+			}
+			std::string rest2 = rest;
+			rest2.replace(rest2.find("bg_group.root"), 13, "bg_separate.root");
+			const auto s = Bayesian::RunUnfold(Bayesian::ParseConfig(sep + list + rest2, "separate"));
+			std::cout << "Group room over two spectra : " << g.fit.weights.size() - NY << " scale " << g.fit.weights.back() << " ; without the group " << s.fit.weights.size() - NY << " scales " << s.fit.weights[NY] << " " << s.fit.weights[NY + 1] << " (true 1.7)" << std::endl;
+			Check(g.fit.weights.size() == NY + 1 and s.fit.weights.size() == NY + 2 and std::fabs(g.fit.weights.back() - 1.7) < 0.05 and std::fabs(s.fit.weights[NY] - s.fit.weights[NY + 1]) < 1e-6 * s.fit.weights[NY], "a Group over two spectra : one scale (1.7), without it one each (the same here, the same data)");
+			TFile in((f.dir + "/bg_group.root").c_str(), "READ");
+			auto* st = in.Get<TTree>("scales");
+			Check(st and st->GetEntries() == 1 and in.Get<TParameter<double>>("scale_room") and in.Get<THStack>("scale_history") and in.Get<TH1D>("background/a"), "the output : the scales tree, scale_room, scale_history, background/<spectrum>");
+		}
+		// several components : background_components/ ; the weights tree leaves the scales out
+		{
+			TFile in((f.dir + "/bg_free.root").c_str(), "READ");
+			auto* tr = in.Get<TTree>("weights");
+			auto* cov = in.Get<TH2D>("covariance");
+			auto* bg = in.Get<TH1D>("background/data");
+			auto* c1 = in.Get<TH1D>("background_components/data/1_room");
+			auto* c2 = in.Get<TH1D>("background_components/data/2_daughter");
+			Check(tr and tr->GetEntries() == NY and cov and cov->GetNbinsX() == NY + 2 and bg and c1 and c2 and std::fabs(bg->Integral() - c1->Integral() - c2->Integral()) < 1e-6 * bg->Integral(), "the weights tree has the response functions only, the covariance the scales too ; background_components sum to background");
+			auto* wh = in.Get<THStack>("weights_history");
+			Check(wh and wh->GetHists()->GetSize() == NY, "weights_history : the response functions only");
+		}
+		// a fixed factor : as the histogram scaled by it
+		{
+			const auto a = Bayesian::RunUnfold(Bayesian::ParseConfig(BgConfig(f, b, f.dir + "/bg_factor.root", "  - {File: " + b.room + ", Hist: room, Scale: 1.7}\n  - {File: " + b.daughter + ", Hist: daughter, Scale: 0.4}\n"), "factor"));
+			Check(a.fit.weights.size() == NY and a.fit.ndf == u.fit.ndf + 2, "fixed factors : no scale fitted");
+			TFile in((f.dir + "/bg_factor.root").c_str(), "READ"), rf(b.room.c_str(), "READ"), df(b.daughter.c_str(), "READ");
+			auto* bg = in.Get<TH1D>("background/data");
+			const double want = 1.7 * rf.Get<TH1D>("room")->Integral(6, 400) + 0.4 * df.Get<TH1D>("daughter")->Integral(6, 400);
+			Check(bg and std::fabs(bg->Integral() - want) < 1e-9 * want, "Scale: 1.7 and 0.4 : the background is 1.7 room + 0.4 daughter");
+		}
+		// resampling : a room of few counts gives larger errors resampled
+		{
+			const std::string low = "  - {File: " + b.roomlow + ", Hist: room, Scale: free}\n" + dau;
+			const std::string rep = "Errors: {Replicas: 30, Seed: 8}\nIterations: {Max: 3000, Tolerance: 1.0e-8}\n";
+			auto cfg = [&](const std::string& bgs, const std::string& out) {
+				std::string s = BgConfig(f, b, out, bgs);
+				s.erase(s.find("Iterations: {Max: 40000, Tolerance: 1.0e-11}\n"));
+				return s + rep;
+			};
+			const auto on = Bayesian::RunUnfold(Bayesian::ParseConfig(cfg(low, f.dir + "/bg_rs.root"), "rs"));
+			std::string offs = low;
+			offs.replace(offs.find("Scale: free}"), 12, "Scale: free, Resample: false}");
+			const auto off = Bayesian::RunUnfold(Bayesian::ParseConfig(cfg(offs, f.dir + "/bg_nors.root"), "nors"));
+			std::cout << "a room of few counts : its scale's error " << on.errors[NY] << " resampled, " << off.errors[NY] << " not" << std::endl;
+			Check(on.errors[NY] > 1.2 * off.errors[NY], "Resample : the error of a scale of few counts grows when its histogram is resampled");
+		}
+		// a component like a state : the correlation warning ; mistakes
+		{
+			const std::string like = "  - {File: " + f.list + ", Hist: lvl_8, Scale: free}\n";
+			std::string lc = BgConfig(f, b, f.dir + "/bg_like.root", like, "Errors: {Replicas: 10}\n");
+			const std::string longit = "Iterations: {Max: 40000, Tolerance: 1.0e-11}";
+			lc.replace(lc.find(longit), longit.size(), "Iterations: {Max: 2000, Tolerance: 1.0e-8}");
+			const auto c = Bayesian::RunUnfold(Bayesian::ParseConfig(lc, "like"));
+			std::cout << "a background shaped as state 8 : correlated by " << (c.scalecorrelation.empty() ? 0.0 : c.scalecorrelation[0]) << std::endl;
+			Check(not c.scalecorrelation.empty() and std::fabs(c.scalecorrelation[0]) > 0.9, "a background shaped as a state : correlated above 0.9 (the log warns)");
+			Check(Throws([&] { Bayesian::ParseConfig(BgConfig(f, b, "x", "  - {File: a, Hist: b, Scale: 2, Start: 1}\n"), "x"); }, "is for a free scale"), "Start on a fixed component : an error");
+			Check(Throws([&] { Bayesian::ParseConfig(BgConfig(f, b, "x", "  - {File: a, Hist: b, Scale: free, Group: g, Prior: {Mean: 1, Sigma: 0.1}}\n  - {File: a, Hist: c, Scale: free, Group: g, Prior: {Mean: 2, Sigma: 0.1}}\n"), "x"); }, "two Priors"), "two Priors in a group : an error");
+			Check(Throws([&] { Bayesian::ParseConfig(BgConfig(f, b, "x", "  - {File: a, Hist: b, Scale: free, Prior: {Mean: 1, Sigma: 0}}\n"), "x"); }, "Sigma must be more than 0"), "Prior Sigma 0 : an error");
+			// a free component empty in the ranges
+			TH1D e("empty", "", NX, 0, XMAX);
+			e.SetBinContent(1, 100.0);
+			{
+				TFile o((f.dir + "/emptybg.root").c_str(), "RECREATE");
+				e.Write();
+			}
+			Check(Throws([&] { Bayesian::RunUnfold(Bayesian::ParseConfig(BgConfig(f, b, f.dir + "/x2.root", "  - {File: " + f.dir + "/emptybg.root, Hist: empty, Scale: free}\n"), "x2")); }, "has no counts in its ranges"), "a free background with no counts in Range : an error");
+		}
+		// the GPU against the CPU, with a prior
+		if (not Bayesian::GpuDevices().empty()) {
+			const std::string bgs = "  - {File: " + b.room + ", Hist: room, Scale: free, Prior: {Mean: 1.65, Sigma: 0.02}}\n" + dau;
+			std::string cc = BgConfig(f, b, f.dir + "/bg_cpu.root", bgs);
+			cc.erase(cc.find("Iterations: {Max: 40000, Tolerance: 1.0e-11}\n"));
+			std::string gc = cc;
+			gc.replace(gc.find("Compute: {Device: cpu}"), 22, "Compute: {Device: gpu}");
+			gc.replace(gc.find(f.dir + "/bg_cpu.root"), (f.dir + "/bg_cpu.root").size(), f.dir + "/bg_gpu.root");
+			const auto c = Bayesian::RunUnfold(Bayesian::ParseConfig(cc + "Iterations: {Max: 3000, Tolerance: 0}\n", "c"));
+			const auto g = Bayesian::RunUnfold(Bayesian::ParseConfig(gc + "Iterations: {Max: 3000, Tolerance: 0}\n", "g"));
+			double worst = 0.0;
+			for (size_t j = 0; j < c.fit.weights.size(); ++j) {
+				if (j >= NY or t[j] > 0.0) {
+					worst = std::max(worst, std::fabs(g.fit.weights[j] - c.fit.weights[j]) / c.fit.weights[j]);
+				}
+			}
+			std::cout << "free scales with a prior, GPU against CPU after 3000 iterations : within " << worst << std::endl;
+			Check(worst < 1e-4, "free scales with a prior : the GPU gives the CPU's weights and scales within 1e-4");
+		}
+	}
 }
 
 int main() {
@@ -982,6 +1198,7 @@ int main() {
 	TestExamples();
 	TestGpu(f);
 	TestCascades(dir);
+	TestBackgroundScales(f);
 	if (std::getenv("GENBAYES_TEST_KEEP")) {
 		std::cout << "the test files are kept in " << dir << std::endl;
 	} else {

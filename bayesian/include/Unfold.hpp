@@ -31,8 +31,9 @@ namespace Bayesian {
 		RLResult fit;
 		Levels levels;
 		Derived values;
-		/// the spread over the replicas (empty without) of the weights and of each derived value ; the covariance of the
-		/// weights (m x m, row major, up to 2000 states)
+		/// the weights (fit.weights) and their errors hold the response functions, then the free background scales
+		/// (set.Responses() on) ; the spread over the replicas (empty without) of the weights and of each derived value ;
+		/// the covariance of all the weights (row major, up to 2000)
 		std::vector<double> errors, covariance;
 		Derived errorsof;
 		std::vector<std::vector<double>> replicaweights;
@@ -41,9 +42,13 @@ namespace Bayesian {
 		std::vector<double> segmentchi2;
 		/// per spectrum : the data counts above the diagonal left out (Triangle)
 		std::vector<double> excludeddata;
+		/// the priors' share of chi2, sum ((s - mean) / sigma)^2 ; each free scale's strongest correlation (replicas)
+		double priorchi2 = 0.0;
+		std::vector<double> scalecorrelation;
 	};
 
-	/// the weights of N Poisson copies of the data, each unfolded as the data were (on the same backend), and their spread
+	/// the weights of N Poisson copies of the data (and of the background histograms with Resample), each unfolded as the
+	/// data were (on the same backend), and their spread
 	void Replicas(RLBackend& backend, const ResponseSet& set, const RLOptions& o, int n, unsigned int seed, UnfoldResult& u);
 	/// writes the output ROOT file (see the README for what is in it)
 	void WriteOutput(const Config& c, const ResponseSet& set, const UnfoldResult& u, const std::string& path);

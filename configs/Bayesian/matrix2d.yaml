@@ -18,7 +18,7 @@ ResponseRange: [100, 4000]
 
 # each response function scaled to a sum of 1 over its whole x range : a weight is then the counts that state
 # puts in the data (incident times its efficiency) ; false keeps the units of the matrix (with a matrix per
-# emitted event the weights are the incident counts)
+# emitted event the weights are the incident counts) ; false is the default, as leaving it out
 Normalize: true
 
 # stop at Max iterations, when chi2 changes by less than Tolerance (relative), or at chi2/ndf Chi2Target

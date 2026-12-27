@@ -9,6 +9,7 @@
 #include <filesystem>
 
 #include <spdlog/spdlog.h>
+#include <spdlog/fmt/ranges.h>
 
 #include <TAxis.h>
 #include <TFile.h>
@@ -32,7 +33,22 @@ namespace Bayesian {
 	}
 
 	ResponseSet::ResponseSet() :
-		HaveBackground(false) {
+		HaveBackground(false),
+		NumResponses(0) {
+	}
+
+	void ResponseSet::Backgrounds(const std::vector<std::vector<double>>& raws, std::vector<double>& fixed, std::vector<std::vector<double>>& rows) const {
+		fixed.assign(this->Data.size(), 0.0);
+		rows.assign(this->States.size() - this->NumResponses, std::vector<double>(this->Data.size(), 0.0));
+		for (size_t k = 0; k < this->components.size(); ++k) {
+			const BackgroundComponent& c = this->components[k];
+			const size_t off = this->Segments[c.segment].offset;
+			std::vector<double>& to = c.state < 0 ? fixed : rows[static_cast<size_t>(c.state) - this->NumResponses];
+			const double f = c.state < 0 ? c.factor : 1.0;
+			for (size_t i = 0; i < raws[k].size(); ++i) {
+				to[off + i] += f * raws[k][i];
+			}
+		}
 	}
 
 	size_t ResponseSet::AddSegment(const Segment& s, const std::vector<double>& data, const std::vector<double>& background) {
@@ -82,6 +98,12 @@ namespace Bayesian {
 		}
 		if (s.last == 0) {
 			s.first = 0;
+		}
+		if (not s.scale) {
+			if (this->NumResponses != this->States.size()) {
+				throw std::runtime_error("a response function after the background scales");
+			}
+			++this->NumResponses;
 		}
 		this->States.push_back(std::move(s));
 	}
@@ -238,8 +260,7 @@ namespace Bayesian {
 		}
 
 		/// the segment of a data spectrum, its data and background
-		Segment MakeSegment(const SpectrumConfig& sc, const TH1& data, std::vector<double>& d, std::vector<double>& bg, double& above, ResponseSet* unused) {
-			(void)unused;
+		Segment MakeSegment(const SpectrumConfig& sc, const TH1& data, std::vector<double>& d, std::vector<double>& bg, double& above, std::vector<BackgroundComponent>& comps) {
 			Segment s;
 			s.name = sc.name;
 			s.dim = data.GetDimension();
@@ -286,14 +307,37 @@ namespace Bayesian {
 				}
 			}
 			above = Above(data, s);
-			if (sc.background) {
-				auto bf = Open(sc.background->file);
-				auto b = Get(*bf, sc.background->hist, sc.background->file, "the Background of " + sc.name);
-				SameAs(data, "the data " + sc.name, *b, "the background " + sc.background->hist);
-				bg = Cells(*b, s);
-				for (double& v : bg) {
+			// the background components : fixed ones summed (times their factor) into bg, free ones kept for their scale
+			for (const auto& bc : sc.backgrounds) {
+				auto bf = Open(bc.ref.file);
+				auto b = Get(*bf, bc.ref.hist, bc.ref.file, "a Background of " + sc.name);
+				SameAs(data, "the data " + sc.name, *b, "the background " + bc.ref.hist + " of " + bc.ref.file);
+				BackgroundComponent comp;
+				comp.file = bc.ref.file;
+				comp.hist = bc.ref.hist;
+				comp.raw = Cells(*b, s);
+				comp.free = bc.free;
+				comp.factor = bc.factor;
+				comp.resample = bc.resample;
+				int fractional = 0;
+				for (double& v : comp.raw) {
 					v = std::max(0.0, v);
+					fractional += std::fabs(v - std::round(v)) > 1e-6 ? 1 : 0;
 				}
+				if (bc.resample and fractional > 0) {
+					spdlog::warn("the background {} of {} has {} cells that are not whole counts : the replicas Poisson-sample it as counts ; Resample: false if it is not counts", bc.ref.hist, bc.ref.file, fractional);
+				}
+				const double ab = Above(*b, s);
+				if (ab > 0.0) {
+					spdlog::warn("the background {} of {} : {} counts above the diagonal are left out by Triangle: lower", bc.ref.hist, bc.ref.file, ab);
+				}
+				if (not bc.free) {
+					bg.resize(comp.raw.size(), 0.0);
+					for (size_t i = 0; i < comp.raw.size(); ++i) {
+						bg[i] += bc.factor * comp.raw[i];
+					}
+				}
+				comps.push_back(std::move(comp));
 			}
 			return s;
 		}
@@ -352,8 +396,17 @@ namespace Bayesian {
 			auto data = Get(*df, sc.data.hist, sc.data.file, "Data " + sc.name);
 			std::vector<double> d, bg;
 			double above = 0.0;
-			Segment s = MakeSegment(sc, *data, d, bg, above, nullptr);
+			std::vector<BackgroundComponent> comps;
+			Segment s = MakeSegment(sc, *data, d, bg, above, comps);
+			if (bg.empty() and not comps.empty()) {
+				// only free components : the fixed part is 0, but the segment has a background
+				bg.assign(d.size(), 0.0);
+			}
 			set.AddSegment(s, d, bg);
+			for (auto& comp : comps) {
+				comp.segment = k;
+				set.components.push_back(std::move(comp));
+			}
 			set.excludeddata.back() = above;
 			if (above > 0.0) {
 				spdlog::warn("Data {} : {} counts above the diagonal (y > x) are left out by Triangle: lower", sc.name, above);
@@ -506,6 +559,71 @@ namespace Bayesian {
 			}
 			spdlog::info("Response.Files : {} cascade files", files.size());
 		}
+		// the free scales : one state per group, its response its components in their spectra
+		{
+			std::vector<std::string> groups;
+			std::map<std::string, std::vector<size_t>> members;
+			std::map<std::string, const BackgroundConfig*> firststart, firstprior;
+			size_t ci = 0;
+			for (const auto& sc : c.spectra) {
+				for (const auto& bc : sc.backgrounds) {
+					if (bc.free) {
+						if (not members.count(bc.group)) {
+							groups.push_back(bc.group);
+						}
+						members[bc.group].push_back(ci);
+						if (bc.start and not firststart.count(bc.group)) {
+							firststart[bc.group] = &bc;
+						}
+						if (bc.prior and not firstprior.count(bc.group)) {
+							firstprior[bc.group] = &bc;
+						}
+					}
+					++ci;
+				}
+			}
+			int index = 0;
+			for (const auto& g : groups) {
+				State s;
+				s.scale = true;
+				s.index = ++index;
+				s.name = g;
+				s.r.assign(set.Size(), 0.0);
+				for (size_t k : members[g]) {
+					const BackgroundComponent& comp = set.components[k];
+					const size_t off = segs[comp.segment].offset;
+					for (size_t i = 0; i < comp.raw.size(); ++i) {
+						s.r[off + i] += comp.raw[i];
+					}
+					set.components[k].state = static_cast<int>(set.GetStates().size());
+					if (not s.cascade.empty()) {
+						s.cascade += ", ";
+					}
+					s.cascade += segs[comp.segment].name + ":" + comp.hist;
+				}
+				if (firststart.count(g)) {
+					s.start = *firststart[g]->start;
+				}
+				if (firstprior.count(g)) {
+					s.priormean = firstprior[g]->prior->first;
+					s.priorsigma = firstprior[g]->prior->second;
+					if (not firststart.count(g)) {
+						s.start = std::max(s.priormean, 1e-6);
+					}
+				}
+				double sum = 0.0;
+				for (double v : s.r) {
+					sum += v;
+				}
+				if (not (sum > 0.0)) {
+					throw std::runtime_error("the free background " + g + " (" + s.cascade + ") has no counts in its ranges : its scale cannot be fitted");
+				}
+				set.AddState(std::move(s));
+			}
+			if (not groups.empty()) {
+				spdlog::info("{} free background scales : {}", groups.size(), fmt::format("{}", fmt::join(groups, ", ")));
+			}
+		}
 		if (outside > 0) {
 			spdlog::info("{} response functions outside ResponseRange [{}, {}] left out", outside, c.responserange->first, c.responserange->second);
 		}
@@ -517,7 +635,7 @@ namespace Bayesian {
 		for (const auto& d : set.dropped) {
 			spdlog::warn("left out {}", d);
 		}
-		if (set.GetStates().empty()) {
+		if (set.Responses() == 0) {
 			throw std::runtime_error("no response function is left to unfold with (see the ones left out above)");
 		}
 		if (not c.simulated.given) {

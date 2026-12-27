@@ -16,6 +16,7 @@
 #include <TH2D.h>
 #include <THStack.h>
 #include <TNamed.h>
+#include <TParameter.h>
 #include <TTree.h>
 
 #include "Backend.hpp"
@@ -29,10 +30,10 @@ namespace Bayesian {
 
 		/// the y axis of the states : their edges (gaps between them as empty bins) when every state has edges and they
 		/// do not overlap ; empty for an axis of the state number
-		std::vector<double> StateEdges(const std::vector<State>& states, std::vector<int>& bin) {
+		std::vector<double> StateEdges(const std::vector<State>& states, size_t m, std::vector<int>& bin) {
 			std::vector<double> edges;
-			bin.assign(states.size(), 0);
-			for (size_t j = 0; j < states.size(); ++j) {
+			bin.assign(m, 0);
+			for (size_t j = 0; j < m; ++j) {
 				const State& s = states[j];
 				if (not s.hasedges or not (s.hi > s.lo)) {
 					return {};
@@ -99,13 +100,15 @@ namespace Bayesian {
 	Levels FindLevels(const ResponseSet& set) {
 		Levels l;
 		const auto& states = set.GetStates();
-		for (const auto& s : states) {
-			l.energies.push_back(s.tag);
+		const size_t m = set.Responses();
+		for (size_t j = 0; j < m; ++j) {
+			l.energies.push_back(states[j].tag);
 		}
 		std::sort(l.energies.begin(), l.energies.end());
 		l.energies.erase(std::unique(l.energies.begin(), l.energies.end()), l.energies.end());
 		l.cascades.assign(l.energies.size(), 0);
-		for (const auto& s : states) {
+		for (size_t j = 0; j < m; ++j) {
+			const State& s = states[j];
 			const size_t k = static_cast<size_t>(std::lower_bound(l.energies.begin(), l.energies.end(), s.tag) - l.energies.begin());
 			l.of.push_back(k);
 			++l.cascades[k];
@@ -115,7 +118,7 @@ namespace Bayesian {
 
 	Derived Derive(const ResponseSet& set, const Levels& levels, const std::vector<double>& w) {
 		const auto& states = set.GetStates();
-		const size_t m = states.size();
+		const size_t m = set.Responses();
 		Derived d;
 		double wsum = 0.0, isum = 0.0;
 		d.incident.assign(m, 0.0);
@@ -140,17 +143,51 @@ namespace Bayesian {
 	void Replicas(RLBackend& backend, const ResponseSet& set, const RLOptions& o, int n, unsigned int seed, UnfoldResult& u) {
 		const size_t m = set.GetStates().size();
 		std::mt19937_64 rng(seed);
+		std::vector<std::vector<double>> raws;
+		bool resample = false;
+		for (const auto& c : set.components) {
+			raws.push_back(c.raw);
+			resample = resample or c.resample;
+		}
+		auto poisson = [&](std::vector<double>& v) {
+			for (double& x : v) {
+				if (x > 0.0) {
+					std::poisson_distribution<long long> p(x);
+					x = static_cast<double>(p(rng));
+				}
+			}
+		};
+		std::vector<double> fixed;
+		std::vector<std::vector<double>> rows;
+		auto install = [&](const std::vector<std::vector<double>>& rs) {
+			set.Backgrounds(rs, fixed, rows);
+			backend.SetBackground(fixed);
+			for (size_t q = 0; q < rows.size(); ++q) {
+				double sum = 0.0;
+				for (double v : rows[q]) {
+					sum += v;
+				}
+				backend.SetResponse(set.Responses() + q, rows[q], sum);
+			}
+		};
+		if (resample) {
+			spdlog::info("the replicas resample the background histograms too (Resample: false leaves one out)");
+		}
 		RLOptions ro = o;
 		ro.historyevery = -1;
 		const auto level = spdlog::get_level();
 		u.replicaweights.clear();
 		for (int k = 0; k < n; ++k) {
 			std::vector<double> d = set.GetData();
-			for (double& v : d) {
-				if (v > 0.0) {
-					std::poisson_distribution<long long> p(v);
-					v = static_cast<double>(p(rng));
+			poisson(d);
+			if (resample) {
+				std::vector<std::vector<double>> rs = raws;
+				for (size_t c = 0; c < rs.size(); ++c) {
+					if (set.components[c].resample) {
+						poisson(rs[c]);
+					}
 				}
+				install(rs);
 			}
 			// the replicas quietly, one line each
 			spdlog::set_level(spdlog::level::warn);
@@ -158,6 +195,9 @@ namespace Bayesian {
 			spdlog::set_level(level);
 			spdlog::info("replica {} of {} : {} iterations, stopped by {}", k + 1, n, r.iterations, r.stop);
 			u.replicaweights.push_back(r.weights);
+		}
+		if (resample) {
+			install(raws);
 		}
 		u.replicas = n;
 		u.errors = Spread(u.replicaweights);
@@ -204,8 +244,15 @@ namespace Bayesian {
 		}
 		const auto& states = set.GetStates();
 		const auto& segs = set.GetSegments();
-		const size_t m = states.size();
+		const size_t m = set.Responses(), mall = states.size();
 		const RLResult& r = u.fit;
+		// the background as fitted : the fixed part and each free scale times its components
+		std::vector<double> bgfit = set.GetBackground();
+		for (size_t j = m; j < mall; ++j) {
+			for (size_t i = states[j].first; i < states[j].last; ++i) {
+				bgfit[i] += r.weights[j] * states[j].r[i];
+			}
+		}
 		auto err = [](const std::vector<double>& e, size_t j) { return e.empty() ? 0.0 : e[j]; };
 		auto dir = [&](const char* name) {
 			TDirectory* d = f->GetDirectory(name);
@@ -221,7 +268,28 @@ namespace Bayesian {
 			d->Write();
 			if (set.backgrounds[k]) {
 				dir("background")->cd();
-				SegmentHist(s, s.name, "the fixed background of " + s.name, set.GetBackground())->Write();
+				SegmentHist(s, s.name, "the background of " + s.name + " as fitted (the fixed components and the free scales)", bgfit)->Write();
+				// each component, as fitted, when there are several
+				std::vector<size_t> mine;
+				for (size_t q = 0; q < set.components.size(); ++q) {
+					if (set.components[q].segment == k) {
+						mine.push_back(q);
+					}
+				}
+				if (mine.size() > 1) {
+					TDirectory* bd = dir("background_components");
+					TDirectory* sd = bd->GetDirectory(s.name.c_str()) != nullptr ? bd->GetDirectory(s.name.c_str()) : bd->mkdir(s.name.c_str());
+					sd->cd();
+					for (size_t q = 0; q < mine.size(); ++q) {
+						const BackgroundComponent& comp = set.components[mine[q]];
+						const double f = comp.state < 0 ? comp.factor : r.weights[static_cast<size_t>(comp.state)];
+						std::vector<double> v(set.Size(), 0.0);
+						for (size_t i = 0; i < comp.raw.size(); ++i) {
+							v[s.offset + i] = f * comp.raw[i];
+						}
+						SegmentHist(s, fmt::format("{}_{}", q + 1, comp.hist), fmt::format("{} of {} times {:.6g}{}", comp.hist, comp.file, f, comp.state < 0 ? " (fixed)" : " (its free scale)"), v)->Write();
+					}
+				}
 			}
 			dir("folded")->cd();
 			SegmentHist(s, s.name, "the fit of " + s.name + " : the response functions times their weights, with the background", r.folded)->Write();
@@ -241,7 +309,7 @@ namespace Bayesian {
 			if (s.dim == 1 and (c.writeresponses or static_cast<double>(m) * s.Size() <= MaxResponseCells)) {
 				dir("response")->cd();
 				std::vector<int> bin;
-				const std::vector<double> yedges = StateEdges(states, bin);
+				const std::vector<double> yedges = StateEdges(states, m, bin);
 				const int nx = static_cast<int>(s.xedges.size()) - 1;
 				std::unique_ptr<TH2D> resp = yedges.empty() ? std::make_unique<TH2D>(s.name.c_str(), ("the response functions of " + s.name + " as used, by number").c_str(), nx, s.xedges.data(), static_cast<int>(m), 0.5, m + 0.5) : std::make_unique<TH2D>(s.name.c_str(), ("the response functions of " + s.name + " as used").c_str(), nx, s.xedges.data(), static_cast<int>(yedges.size()) - 1, yedges.data());
 				resp->SetDirectory(nullptr);
@@ -275,7 +343,7 @@ namespace Bayesian {
 		f->cd();
 		// the states : weights, fractions, incident counts, feeding
 		std::vector<int> bin;
-		const std::vector<double> yedges = StateEdges(states, bin);
+		const std::vector<double> yedges = StateEdges(states, m, bin);
 		const bool edges = not yedges.empty();
 		auto statehist = [&](const char* name, const std::string& title, const std::vector<double>& v, const std::vector<double>& e) {
 			auto h = edges ? std::make_unique<TH1D>(name, title.c_str(), static_cast<int>(yedges.size()) - 1, yedges.data()) : std::make_unique<TH1D>(name, (title + " (by number, the names as labels)").c_str(), static_cast<int>(m), 0.5, m + 0.5);
@@ -418,19 +486,76 @@ namespace Bayesian {
 			t.Write();
 		}
 		if (not u.covariance.empty()) {
-			TH2D cov("covariance", "the covariance of the weights (replicas), by number", static_cast<int>(m), 0.5, m + 0.5, static_cast<int>(m), 0.5, m + 0.5);
+			TH2D cov("covariance", "the covariance of the weights (replicas), by number : the response functions, then the free background scales", static_cast<int>(mall), 0.5, mall + 0.5, static_cast<int>(mall), 0.5, mall + 0.5);
 			cov.SetDirectory(nullptr);
-			for (size_t a = 0; a < m; ++a) {
-				for (size_t b = 0; b < m; ++b) {
-					cov.SetBinContent(static_cast<int>(a) + 1, static_cast<int>(b) + 1, u.covariance[a * m + b]);
+			for (size_t a = 0; a < mall; ++a) {
+				for (size_t b = 0; b < mall; ++b) {
+					cov.SetBinContent(static_cast<int>(a) + 1, static_cast<int>(b) + 1, u.covariance[a * mall + b]);
 				}
 			}
+			for (size_t a = m; a < mall; ++a) {
+				cov.GetXaxis()->SetBinLabel(static_cast<int>(a) + 1, ("scale " + states[a].name).c_str());
+				cov.GetYaxis()->SetBinLabel(static_cast<int>(a) + 1, ("scale " + states[a].name).c_str());
+			}
 			cov.Write();
+		}
+		// the free background scales
+		if (mall > m) {
+			TTree t("scales", "the free background scales");
+			std::string name, components;
+			double start = 0.0, scale = 0.0, error = 0.0, mean = 0.0, sigma = 0.0, pull = 0.0;
+			t.Branch("name", &name);
+			t.Branch("components", &components);
+			t.Branch("start", &start, "start/D");
+			t.Branch("scale", &scale, "scale/D");
+			t.Branch("error", &error, "error/D");
+			t.Branch("prior_mean", &mean, "prior_mean/D");
+			t.Branch("prior_sigma", &sigma, "prior_sigma/D");
+			t.Branch("pull", &pull, "pull/D");
+			for (size_t j = m; j < mall; ++j) {
+				name = states[j].name;
+				components = states[j].cascade;
+				start = states[j].start;
+				scale = r.weights[j];
+				error = err(u.errors, j);
+				mean = states[j].priormean;
+				sigma = states[j].priorsigma;
+				pull = sigma > 0.0 ? (scale - mean) / sigma : 0.0;
+				t.Fill();
+				TParameter<double>(("scale_" + name).c_str(), scale).Write();
+			}
+			t.Write();
+			if (not r.historyiterations.empty()) {
+				std::vector<double> it;
+				for (int k : r.historyiterations) {
+					it.push_back(k);
+				}
+				it.push_back(it.back() + 1.0);
+				THStack stack("scale_history", "the free background scales against iteration;iteration;scale");
+				std::vector<std::unique_ptr<TH1D>> keep;
+				for (size_t j = m; j < mall; ++j) {
+					auto h = std::make_unique<TH1D>(("S_" + states[j].name).c_str(), ("scale " + states[j].name).c_str(), static_cast<int>(it.size()) - 1, it.data());
+					h->SetDirectory(nullptr);
+					for (size_t k = 0; k < r.history.size(); ++k) {
+						h->SetBinContent(static_cast<int>(k) + 1, r.history[k][j]);
+					}
+					h->SetLineColor(static_cast<Color_t>(1 + (j - m) % 9));
+					stack.Add(h.get());
+					keep.push_back(std::move(h));
+				}
+				stack.Write();
+			}
 		}
 		TNamed("config", c.text.c_str()).Write();
 		std::string per;
 		for (size_t k = 0; k < segs.size(); ++k) {
 			per += fmt::format("{}{} {:.8g} ({} cells)", k == 0 ? " ; chi2 of each spectrum : " : ", ", segs[k].name, u.segmentchi2[k], segs[k].Size());
+		}
+		for (size_t j = m; j < mall; ++j) {
+			per += fmt::format("{}{} {:.6g}{}", j == m ? " ; background scales : " : ", ", states[j].name, r.weights[j], u.errors.empty() ? std::string() : fmt::format(" +- {:.3g}", u.errors[j]));
+		}
+		if (u.priorchi2 > 0.0) {
+			per += fmt::format(" ; the priors add {:.6g} to chi2", u.priorchi2);
 		}
 		TNamed("result", fmt::format("{} iterations, stopped by {} ; chi2 {:.8g}, ndf {} ; {} response functions, {} measured cells{}{}", r.iterations, r.stop, r.chi2.back(), r.ndf, m, set.Size(), per, u.replicas > 0 ? fmt::format(" ; errors from {} replicas", u.replicas) : std::string()).c_str()).Write();
 		f->Close();
@@ -479,6 +604,68 @@ namespace Bayesian {
 		}
 		if (c.replicas > 0) {
 			Replicas(*backend, set, o, c.replicas, c.seed, u);
+		}
+		// the free background scales : the log, the priors' share, the correlations with the response functions
+		{
+			const auto& states = set.GetStates();
+			const size_t m = set.Responses(), mall = states.size();
+			for (size_t j = m; j < mall; ++j) {
+				const State& s = states[j];
+				const double w = r.weights[j];
+				std::string prior;
+				if (s.priorsigma > 0.0) {
+					const double pull = (w - s.priormean) / s.priorsigma;
+					u.priorchi2 += pull * pull;
+					prior = fmt::format(", prior {:.5g} +- {:.3g} : {:+.2f} sigma", s.priormean, s.priorsigma, pull);
+				}
+				spdlog::info("background scale {} ({}) : {:.6g}{}{}", s.name, s.cascade, w, u.errors.empty() ? std::string() : fmt::format(" +- {:.3g}", u.errors[j]), prior);
+				if (u.replicaweights.size() > 2) {
+					const double nrep = static_cast<double>(u.replicaweights.size());
+					auto column = [&](size_t q, double& mean, double& sd) {
+						mean = 0.0;
+						for (const auto& v : u.replicaweights) {
+							mean += v[q] / nrep;
+						}
+						sd = 0.0;
+						for (const auto& v : u.replicaweights) {
+							sd += (v[q] - mean) * (v[q] - mean);
+						}
+						sd = std::sqrt(sd / (nrep - 1.0));
+					};
+					double mj = 0.0, sj = 0.0;
+					column(j, mj, sj);
+					double best = 0.0;
+					size_t at = 0;
+					for (size_t q = 0; q < mall and sj > 0.0; ++q) {
+						if (q == j) {
+							continue;
+						}
+						double mq = 0.0, sq = 0.0;
+						column(q, mq, sq);
+						if (not (sq > 0.0)) {
+							continue;
+						}
+						double cov = 0.0;
+						for (const auto& v : u.replicaweights) {
+							cov += (v[j] - mj) * (v[q] - mq) / (nrep - 1.0);
+						}
+						const double rho = cov / (sj * sq);
+						if (std::fabs(rho) > std::fabs(best)) {
+							best = rho;
+							at = q;
+						}
+					}
+					u.scalecorrelation.push_back(best);
+					if (std::fabs(best) > 0.9) {
+						spdlog::warn("background scale {} and {} are correlated by {:.3f} over the replicas : they trade counts, the data barely tell them apart", s.name, states[at].scale ? "scale " + states[at].name : states[at].name, best);
+					} else if (best != 0.0) {
+						spdlog::info("  its strongest correlation : {:.3f} with {}", best, states[at].scale ? "scale " + states[at].name : states[at].name);
+					}
+				}
+			}
+			if (u.priorchi2 > 0.0) {
+				spdlog::info("the priors on the scales add {:.4g} to chi2", u.priorchi2);
+			}
 		}
 		// the feeding per level (Files : the cascades of a level summed)
 		if (c.mode == ResponseMode::Files and u.levels.energies.size() <= 100) {

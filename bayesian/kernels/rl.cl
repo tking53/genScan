@@ -58,8 +58,9 @@ __kernel void ratio_chi2(__global const float* d, __global const float* f, __glo
 	}
 }
 
-// w_j *= sum_i R_ij q_i / s_j for the states of one chunk : one work-group per state
-__kernel void back_chunk(__global const float* R, __global const float* q, __global const int* first, __global const int* last, __global const float* s, const int j0, const int n, __global float* w, __local float* scratch) {
+// w_j *= sum_i R_ij q_i / s_j for the states of one chunk : one work-group per state ; with a gaussian prior (iv_j =
+// 1 / sigma^2 > 0, mean mu_j) the maximum of the EM step's posterior instead (UpdateWeight in Backend.hpp)
+__kernel void back_chunk(__global const float* R, __global const float* q, __global const int* first, __global const int* last, __global const float* s, const int j0, const int n, __global float* w, __local float* scratch, __global const float* mu, __global const float* iv) {
 	const int j = get_group_id(0);
 	const int g = j0 + j;
 	const int l = get_local_id(0);
@@ -76,7 +77,13 @@ __kernel void back_chunk(__global const float* R, __global const float* q, __glo
 		}
 		barrier(CLK_LOCAL_MEM_FENCE);
 	}
-	if (l == 0 && s[g] > 0.0f) {
-		w[g] *= scratch[0] / s[g];
+	if (l == 0) {
+		const float a = scratch[0], sj = s[g], ivj = iv[g];
+		if (ivj > 0.0f) {
+			const float z = w[g] * a, c = sj - mu[g] * ivj, disc = sqrt(c * c + 4.0f * z * ivj);
+			w[g] = c >= 0.0f ? (disc + c > 0.0f ? 2.0f * z / (c + disc) : 0.0f) : (disc - c) / (2.0f * ivj);
+		} else if (sj > 0.0f) {
+			w[g] *= a / sj;
+		}
 	}
 }

@@ -26,7 +26,26 @@ namespace Bayesian {
 		Files
 	};
 
-	/// one measured spectrum : a TH1 or a TH2, its cut, its fixed background
+	/// one background component of a spectrum : fixed (times a factor) or with a free scale
+	struct BackgroundConfig {
+		BackgroundConfig();
+
+		HistRef ref;
+		/// Scale: free
+		bool free;
+		/// Scale: a number (1 without Scale) ; a fixed component is factor x its histogram
+		double factor;
+		/// the free scale's start (1 without)
+		std::optional<double> start;
+		/// the free scale it shares with the components of the same Group ; its own (<spectrum>_bg<N>) without
+		std::string group;
+		/// Prior: {Mean, Sigma} : a gaussian constraint on the free scale
+		std::optional<std::pair<double, double>> prior;
+		/// the replicas Poisson-sample its histogram (counts) too
+		bool resample;
+	};
+
+	/// one measured spectrum : a TH1 or a TH2, its cut, its backgrounds
 	struct SpectrumConfig {
 		SpectrumConfig();
 
@@ -35,7 +54,7 @@ namespace Bayesian {
 		HistRef data;
 		/// the bins used, by bin centre : x, and y for a TH2 ; all without
 		std::optional<std::pair<double, double>> xrange, yrange;
-		std::optional<HistRef> background;
+		std::vector<BackgroundConfig> backgrounds;
 		/// a TH2 whose cells above the diagonal (y > x, by bin centre) are 0 : only y <= x is used
 		bool triangle;
 		/// the name of this spectrum's histogram in the response files (Files, Matrix2D) : the data's Hist by default

@@ -1,6 +1,8 @@
 #ifndef __BAYES_BACKEND_HPP__
 #define __BAYES_BACKEND_HPP__
 
+#include <cmath>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -37,7 +39,23 @@ namespace Bayesian {
 			virtual void GetFolded(std::vector<double>& f) = 0;
 			/// true for float arithmetic (a Tolerance below about 1e-6 is then noise)
 			virtual bool SinglePrecision() const = 0;
+			/// a new fixed background (a replica resamples it)
+			virtual void SetBackground(const std::vector<double>& b) = 0;
+			/// a new response for state j (a free background scale, resampled), over the whole vector, within the span
+			/// of the set's ; sum its sum
+			virtual void SetResponse(size_t j, const std::vector<double>& r, double sum) = 0;
 	};
+
+	/// the update of one weight : w a / s (Richardson-Lucy), or with a gaussian prior (mean mu, 1 / sigma^2 iv) the
+	/// maximum of the EM step's posterior, z ln w - w s - (w - mu)^2 iv / 2 with z = w a, the positive root of
+	/// iv w^2 + (s - mu iv) w - z = 0
+	inline double UpdateWeight(double w, double a, double s, double mu, double iv) {
+		if (not (iv > 0.0)) {
+			return s > 0.0 ? w * a / s : w;
+		}
+		const double z = w * a, c = s - mu * iv, disc = std::sqrt(c * c + 4.0 * z * iv);
+		return c >= 0.0 ? (disc + c > 0.0 ? 2.0 * z / (c + disc) : 0.0) : (disc - c) / (2.0 * iv);
+	}
 
 	/// the reference : double, single threaded
 	class CpuBackend : public RLBackend {
@@ -50,13 +68,19 @@ namespace Bayesian {
 			void GetWeights(std::vector<double>& w) override { w = this->W; }
 			void GetFolded(std::vector<double>& f) override { f = this->F; }
 			bool SinglePrecision() const override { return false; }
+			void SetBackground(const std::vector<double>& b) override { this->B = b; }
+			void SetResponse(size_t j, const std::vector<double>& r, double sum) override;
 
 		private:
 			void Fold();
 			double Chi2() const;
 
 			const ResponseSet& Set;
-			std::vector<double> D, W, F, Q;
+			std::vector<double> D, W, F, Q, B;
+			/// each state's response (the set's, or one SetResponse gave), its sum, its prior
+			std::vector<const std::vector<double>*> R;
+			std::map<size_t, std::vector<double>> Owned;
+			std::vector<double> S, Mu, Iv;
 	};
 
 	/// the OpenCL GPUs this build can use, "platform p device i : name (memory)" ; empty without OpenCL or without a GPU

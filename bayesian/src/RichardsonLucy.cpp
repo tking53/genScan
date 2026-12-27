@@ -52,9 +52,16 @@ namespace Bayesian {
 		RLResult r;
 		// the sums of the responses, the bins nothing covers
 		std::vector<bool> covered(n, false);
-		double total = 0.0;
+		double total = 0.0, scaled = 0.0;
+		int fitted = 0;
 		for (const auto& s : states) {
-			total += s.sum;
+			if (s.scale) {
+				scaled += s.start * s.sum;
+				fitted += s.priorsigma > 0.0 ? 0 : 1;
+			} else {
+				total += s.sum;
+				++fitted;
+			}
 			for (size_t i = s.first; i < s.last; ++i) {
 				covered[i] = covered[i] or s.r[i] > 0.0;
 			}
@@ -71,10 +78,16 @@ namespace Bayesian {
 				++r.uncovered;
 			}
 		}
-		r.ndf = used - static_cast<int>(m);
-		// the flat start : the folded sum is the data's (less the background)
-		const double net = sumd - sumb > 0.0 ? sumd - sumb : sumd;
+		// the free scales without a prior are fitted parameters too (a prior is as a measurement of its scale)
+		r.ndf = used - fitted;
+		// the flat start : the folded sum is the data's (less the fixed background and the scales at their start)
+		const double net = sumd - sumb - scaled > 0.0 ? sumd - sumb - scaled : (sumd - sumb > 0.0 ? sumd - sumb : sumd);
 		r.weights.assign(m, total > 0.0 ? net / total : 1.0);
+		for (size_t j = 0; j < m; ++j) {
+			if (states[j].scale) {
+				r.weights[j] = states[j].start;
+			}
+		}
 		r.historyevery = o.historyevery;
 		if (r.historyevery == 0) {
 			const double values = static_cast<double>(m) * (o.maxiterations + 1.0);

@@ -18,6 +18,8 @@ Response:
 Range: [50, 4000]
 # the levels used, by their Tag
 # ResponseRange: [0, 3000]
+# each response scaled to a sum of 1 (a weight is then the counts it puts in the data) ; leave it out, or
+# Normalize: false (the default), to use the responses as they are in the file
 Normalize: true
 # stop when chi2/ndf reaches 1, before Richardson-Lucy starts fitting the noise
 Iterations: {Max: 20000, Tolerance: 1.0e-8, Chi2Target: 1.0}

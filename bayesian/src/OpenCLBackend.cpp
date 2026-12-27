@@ -184,6 +184,24 @@ namespace Bayesian {
 				w.assign(f.begin(), f.end());
 			}
 
+			void SetBackground(const std::vector<double>& b) override {
+				std::vector<float> f(b.begin(), b.end());
+				Ok(clEnqueueWriteBuffer(this->Queue, this->BB.Get(), CL_TRUE, 0, f.size() * sizeof(float), f.data(), 0, nullptr, nullptr), "uploading the background");
+			}
+
+			void SetResponse(size_t j, const std::vector<double>& r, double sum) override {
+				const State& st = this->Set.GetStates()[j];
+				for (const auto& c : this->Chunks) {
+					if (j >= c.j0 and j < c.j0 + c.nj and st.last > st.first) {
+						std::vector<float> row(r.begin() + static_cast<long>(st.first), r.begin() + static_cast<long>(st.last));
+						const size_t at = ((j - c.j0) * this->N + st.first) * sizeof(float);
+						Ok(clEnqueueWriteBuffer(this->Queue, c.buffer.Get(), CL_TRUE, at, row.size() * sizeof(float), row.data(), 0, nullptr, nullptr), "uploading a response");
+					}
+				}
+				const float s = static_cast<float>(sum);
+				Ok(clEnqueueWriteBuffer(this->Queue, this->BS.Get(), CL_TRUE, j * sizeof(float), sizeof(float), &s, 0, nullptr, nullptr), "uploading a sum");
+			}
+
 			void GetFolded(std::vector<double>& out) override {
 				std::vector<float> f(this->N);
 				Ok(clEnqueueReadBuffer(this->Queue, this->BF.Get(), CL_TRUE, 0, f.size() * sizeof(float), f.data(), 0, nullptr, nullptr), "reading the folded spectrum");
@@ -246,11 +264,13 @@ namespace Bayesian {
 				const size_t perchunk = std::max<size_t>(1, std::min<size_t>(std::min<size_t>(ChunkBytes, maxalloc) / rowbytes, this->M));
 				const auto& states = this->Set.GetStates();
 				std::vector<cl_int> first(this->M), last(this->M);
-				std::vector<float> s(this->M);
+				std::vector<float> s(this->M), mu(this->M), iv(this->M);
 				for (size_t j = 0; j < this->M; ++j) {
 					first[j] = static_cast<cl_int>(states[j].first);
 					last[j] = static_cast<cl_int>(states[j].last);
 					s[j] = static_cast<float>(states[j].sum);
+					mu[j] = static_cast<float>(states[j].priormean);
+					iv[j] = states[j].priorsigma > 0.0 ? static_cast<float>(1.0 / (states[j].priorsigma * states[j].priorsigma)) : 0.0f;
 				}
 				for (size_t j0 = 0; j0 < this->M; j0 += perchunk) {
 					Chunk c;
@@ -274,6 +294,8 @@ namespace Bayesian {
 				this->BQ = Buffer(this->Context, CL_MEM_READ_WRITE, this->N * sizeof(float), nullptr, "the ratio");
 				this->BW = Buffer(this->Context, CL_MEM_READ_WRITE, this->M * sizeof(float), nullptr, "the weights");
 				this->BS = Buffer(this->Context, CL_MEM_READ_ONLY | CL_MEM_COPY_HOST_PTR, s.size() * sizeof(float), s.data(), "the sums");
+				this->BMu = Buffer(this->Context, CL_MEM_READ_ONLY | CL_MEM_COPY_HOST_PTR, mu.size() * sizeof(float), mu.data(), "the prior means");
+				this->BIv = Buffer(this->Context, CL_MEM_READ_ONLY | CL_MEM_COPY_HOST_PTR, iv.size() * sizeof(float), iv.data(), "the prior widths");
 				this->BFirst = Buffer(this->Context, CL_MEM_READ_ONLY | CL_MEM_COPY_HOST_PTR, first.size() * sizeof(cl_int), first.data(), "the spans");
 				this->BLast = Buffer(this->Context, CL_MEM_READ_ONLY | CL_MEM_COPY_HOST_PTR, last.size() * sizeof(cl_int), last.data(), "the spans");
 				this->BPartial = Buffer(this->Context, CL_MEM_READ_WRITE, this->Groups * sizeof(float), nullptr, "the chi2 sums");
@@ -299,6 +321,8 @@ namespace Bayesian {
 				Ok(clSetKernelArg(this->KBack, 4, sizeof(cl_mem), this->BS.Ptr()), "back s");
 				Ok(clSetKernelArg(this->KBack, 7, sizeof(cl_mem), this->BW.Ptr()), "back w");
 				Ok(clSetKernelArg(this->KBack, 8, this->Local * sizeof(float), nullptr), "back scratch");
+				Ok(clSetKernelArg(this->KBack, 9, sizeof(cl_mem), this->BMu.Ptr()), "back mu");
+				Ok(clSetKernelArg(this->KBack, 10, sizeof(cl_mem), this->BIv.Ptr()), "back iv");
 				spdlog::info("OpenCL {} : {} response functions x {} bins, {} MB in {} chunks, work-groups of {}", this->Label, this->M, this->N, rbytes >> 20, this->Chunks.size(), this->Local);
 			}
 
@@ -337,6 +361,8 @@ namespace Bayesian {
 				this->BQ = Buffer();
 				this->BW = Buffer();
 				this->BS = Buffer();
+				this->BMu = Buffer();
+				this->BIv = Buffer();
 				this->BFirst = Buffer();
 				this->BLast = Buffer();
 				this->BPartial = Buffer();
@@ -369,7 +395,7 @@ namespace Bayesian {
 			size_t N, M, Local, Groups;
 			std::string Label;
 			std::vector<Chunk> Chunks;
-			Buffer BB, BD, BF, BQ, BW, BS, BFirst, BLast, BPartial;
+			Buffer BB, BD, BF, BQ, BW, BS, BMu, BIv, BFirst, BLast, BPartial;
 	};
 #endif
 
