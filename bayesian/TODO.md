@@ -28,8 +28,8 @@ its line in the README, a commented line in configs/Bayesian (the tests read tho
   cascade), List `Hists` per spectrum, `NormalizeOn`, `Simulated`, the incident counts and the feeding per level.
 - Backgrounds : a list of components per spectrum, fixed (a factor) or free (fitted as states after the response
   functions, `Group` to share, a gaussian `Prior` in the update), resampled in the replicas.
-- Batched replicas on the GPU : `Errors.Batch` (32), about 10 x at 4000 x 36922 (2.9 ms per replica-iteration
-  against 29).
+- Batched replicas on the GPU : `Errors.Batch` (64), with the tiled back-projection `back_tiled` : 17 x at
+  4000 x 36922 (1.4 ms per replica-iteration against 24).
 - Packed triangles : `Triangle: lower` per TH2 spectrum (22 ms per iteration on the M1 at 4000 x 36922 against 38 ms
   dense).
 
@@ -49,9 +49,9 @@ already halves the 2D parts).
 1. **Sparse storage** for responses that are mostly 0 elsewhere (CSR per state : values and bin indices).
 2. **Host memory** : `State::r` is double over the whole measured vector ; float, or only the span, would halve it or
    more (2.4 GB at 4000 x 65536).
-3. **The batched back-projection** (`back_batch`) limits the batches past K 16 : its K sums per work-item and
-   their reduction in local memory (a smaller work-group as K grows). Candidates : float4 loads of q, a
-   work-group per state and a block of replicas, fewer barriers. `GENBAYES_PROFILE=1` times the stages.
+3. **The batched fold** (`fold_batch`) is now half of a batch's time (42 of 90 ms per iteration at K 64, 4000 x
+   36922) : a tiled product like `back_tiled` (blocks of bins x states, R and w tiles in local memory, several bins
+   per work-item). `GENBAYES_PROFILE=1` times the stages, `GENBAYES_TILE` tunes `back_tiled`.
 
 ## 3. Smaller things
 

@@ -167,6 +167,8 @@ namespace Bayesian {
 
 			/// the batch kernels for K replicas (built with -DKB=K) and their buffers ; again with another K rebuilds them
 			void InitBatch(int k) {
+				// a multiple of 4 (back_tiled : 4 replicas per work-item) ; the slots past the replicas stay inactive
+				k = (k + 3) / 4 * 4;
 				if (this->KBatch == k) {
 					return;
 				}
@@ -254,12 +256,26 @@ namespace Bayesian {
 						break;
 					}
 					const cl_int j0 = static_cast<cl_int>(c.j0);
+					if (this->Tiled) {
+						const size_t nj = std::min(c.nj, this->MResp - c.j0);
+						const cl_int njc = static_cast<cl_int>(nj);
+						Ok(clSetKernelArg(this->XKTiled, 0, sizeof(cl_mem), c.buffer.Ptr()), "back_tiled R");
+						Ok(clSetKernelArg(this->XKTiled, 4, sizeof(cl_int), &j0), "back_tiled j0");
+						Ok(clSetKernelArg(this->XKTiled, 5, sizeof(cl_int), &njc), "back_tiled nj");
+						const size_t global[2] = {(nj + this->BSb - 1) / this->BSb * this->LocalTiled, this->NSplit}, local[2] = {this->LocalTiled, 1};
+						Ok(clEnqueueNDRangeKernel(this->Queue, this->XKTiled, 2, nullptr, global, local, 0, nullptr, nullptr), "back_tiled");
+						continue;
+					}
 					Ok(clSetKernelArg(this->XKBack, 0, sizeof(cl_mem), c.buffer.Ptr()), "back_batch R");
 					Ok(clSetKernelArg(this->XKBack, 5, sizeof(cl_int), &j0), "back_batch j0");
 					Ok(clSetKernelArg(this->XKBack, 6, sizeof(cl_int), &n), "back_batch n");
 					const size_t nj = std::min(c.nj, this->MResp - c.j0);
 					const size_t global = nj * this->LocalBack, local = this->LocalBack;
 					Ok(clEnqueueNDRangeKernel(this->Queue, this->XKBack, 1, nullptr, &global, &local, 0, nullptr, nullptr), "back_batch");
+				}
+				if (this->Tiled and this->MResp > 0) {
+					const size_t local = this->LocalB, global = (this->MResp * this->KBatch + local - 1) / local * local;
+					Ok(clEnqueueNDRangeKernel(this->Queue, this->XKUpdate, 1, nullptr, &global, &local, 0, nullptr, nullptr), "back_update");
 				}
 				if (this->NQ > 0) {
 					const size_t global = this->NQ * this->KBatch * this->LocalB, local = this->LocalB;
@@ -355,7 +371,44 @@ namespace Bayesian {
 				const char* source = RLKernelSource;
 				this->XProgram = clCreateProgramWithSource(this->Context, 1, &source, nullptr, &e);
 				Ok(e, "loading the batch kernels");
-				const std::string options = "-DKB=" + std::to_string(k);
+				// back_tiled's blocks : BS states x BT bins, local memory (BT x K + BS x BT floats) and work-groups (BS x K / 4)
+				// within the device's ; GENBAYES_BACK=simple keeps back_batch (to compare)
+				const cl_ulong localmem0 = DeviceValue<cl_ulong>(this->Device, CL_DEVICE_LOCAL_MEM_SIZE);
+				const size_t maxwg = DeviceValue<size_t>(this->Device, CL_DEVICE_MAX_WORK_GROUP_SIZE);
+				// BS 64 states per block, work-groups of WG (128, fewer for a small K), SPI states per work-item ; BT bins per
+				// tile as local memory allows
+				const size_t kk4 = static_cast<size_t>(k) / 4;
+				// GENBAYES_TILE=bs,bt,splits,wg overrides the choice (to tune ; 0 keeps a value)
+				size_t tune[4] = {0, 0, 0, 0};
+				if (const char* t = std::getenv("GENBAYES_TILE")) {
+					std::string s = t;
+					for (int x = 0; x < 4 and not s.empty(); ++x) {
+						const size_t c = s.find(',');
+						tune[x] = static_cast<size_t>(std::atoi(s.substr(0, c).c_str()));
+						s = c == std::string::npos ? "" : s.substr(c + 1);
+					}
+				}
+				// BS states per block (64), WG = quads x r work-items (r a power of 2 dividing BS, WG at most 256 : a whole
+				// number of replica quads per row of states), SPI = BS / r states per work-item
+				size_t bs = tune[0] > 0 ? tune[0] : 64;
+				const size_t wgmax = std::min<size_t>(maxwg, tune[3] > 0 ? tune[3] : 256);
+				size_t r = 1;
+				while (r * 2 <= bs and kk4 * r * 2 <= wgmax) {
+					r *= 2;
+				}
+				const size_t wg = kk4 * r;
+				const size_t spi = bs / r;
+				size_t bt = tune[1] > 0 ? tune[1] : 32;
+				while (bt > 8 and (bt * static_cast<size_t>(k) + bs * bt + 2 * bs + 8) * sizeof(float) > localmem0 * 3 / 4) {
+					bt /= 2;
+				}
+				const char* back = std::getenv("GENBAYES_BACK");
+				this->Tiled = not (back != nullptr and std::string(back) == "simple") and wg <= maxwg and spi <= 16 and bs % r == 0 and (bt * static_cast<size_t>(k) + bs * bt + 2 * bs + 8) * sizeof(float) <= localmem0 * 3 / 4;
+				this->BSb = bs;
+				this->BTb = bt;
+				this->LocalTiled = wg;
+				this->TuneSplit = tune[2];
+				const std::string options = "-DKB=" + std::to_string(k) + (this->Tiled ? " -DBS=" + std::to_string(bs) + " -DBT=" + std::to_string(bt) + " -DWG=" + std::to_string(wg) + " -DSPI=" + std::to_string(spi) : std::string());
 				if (clBuildProgram(this->XProgram, 1, &this->Device, options.c_str(), nullptr, nullptr) != CL_SUCCESS) {
 					size_t size = 0;
 					clGetProgramBuildInfo(this->XProgram, this->Device, CL_PROGRAM_BUILD_LOG, 0, nullptr, &size);
@@ -374,6 +427,18 @@ namespace Bayesian {
 				this->XKRatio = kernel("ratio_chi2_batch");
 				this->XKBack = kernel("back_batch");
 				this->XKBackScales = kernel("back_scales_batch");
+				if (this->Tiled) {
+					this->XKTiled = kernel("back_tiled");
+					this->XKUpdate = kernel("back_update");
+					size_t kw = 0;
+					clGetKernelWorkGroupInfo(this->XKTiled, this->Device, CL_KERNEL_WORK_GROUP_SIZE, sizeof(size_t), &kw, nullptr);
+					if (kw < this->LocalTiled) {
+						spdlog::warn("OpenCL : back_tiled allows work-groups of {}, it needs {} : back_batch is used", kw, this->LocalTiled);
+						clReleaseKernel(this->XKTiled);
+						this->XKTiled = nullptr;
+						this->Tiled = false;
+					}
+				}
 				size_t most = DeviceValue<size_t>(this->Device, CL_DEVICE_MAX_WORK_GROUP_SIZE);
 				for (cl_kernel kk : {this->XKFoldInit, this->XKFold, this->XKFoldScales, this->XKRatio, this->XKBack, this->XKBackScales}) {
 					size_t kw = 0;
@@ -467,7 +532,30 @@ namespace Bayesian {
 				arg(this->XKBackScales, 8, sizeof(cl_mem), this->BIv.Ptr(), "back_scales iv");
 				arg(this->XKBackScales, 9, sizeof(cl_mem), this->XActive.Ptr(), "back_scales active");
 				arg(this->XKBackScales, 10, this->LocalB * sizeof(float), nullptr, "back_scales scratch");
-				spdlog::info("OpenCL : {} replicas at once, work-groups of {} ({} for the back-projection), {} MB for them", k, this->LocalB, this->LocalBack, bytes >> 20);
+				if (this->Tiled) {
+					// enough work-groups to fill the GPU : the bins of each block split among NSplit of them
+					const size_t blocks = std::max<size_t>(1, (this->MResp + this->BSb - 1) / this->BSb);
+					this->NSplit = this->TuneSplit > 0 ? this->TuneSplit : std::max<size_t>(1, std::min<size_t>(32, (1024 + blocks - 1) / blocks));
+					this->XPart = Buffer(this->Context, CL_MEM_READ_WRITE, std::max<size_t>(1, this->NSplit * this->MResp * kb) * sizeof(float), nullptr, "the back-projection's partial sums");
+					const cl_int nsplit = static_cast<cl_int>(this->NSplit);
+					arg(this->XKTiled, 1, sizeof(cl_mem), this->XQ.Ptr(), "back_tiled q");
+					arg(this->XKTiled, 2, sizeof(cl_mem), this->BFirst.Ptr(), "back_tiled first");
+					arg(this->XKTiled, 3, sizeof(cl_mem), this->BLast.Ptr(), "back_tiled last");
+					arg(this->XKTiled, 6, sizeof(cl_int), &n, "back_tiled n");
+					arg(this->XKTiled, 7, sizeof(cl_int), &mresp, "back_tiled mresp");
+					arg(this->XKTiled, 8, sizeof(cl_mem), this->XPart.Ptr(), "back_tiled partial");
+					arg(this->XKTiled, 9, this->BTb * kb * sizeof(float), nullptr, "back_tiled ql");
+					arg(this->XKTiled, 10, this->BSb * this->BTb * sizeof(float), nullptr, "back_tiled rl");
+					arg(this->XKUpdate, 0, sizeof(cl_mem), this->XPart.Ptr(), "back_update partial");
+					arg(this->XKUpdate, 1, sizeof(cl_int), &nsplit, "back_update nsplit");
+					arg(this->XKUpdate, 2, sizeof(cl_int), &mresp, "back_update mresp");
+					arg(this->XKUpdate, 3, sizeof(cl_mem), this->BS.Ptr(), "back_update s");
+					arg(this->XKUpdate, 4, sizeof(cl_mem), this->XW.Ptr(), "back_update w");
+					arg(this->XKUpdate, 5, sizeof(cl_mem), this->BMu.Ptr(), "back_update mu");
+					arg(this->XKUpdate, 6, sizeof(cl_mem), this->BIv.Ptr(), "back_update iv");
+					arg(this->XKUpdate, 7, sizeof(cl_mem), this->XActive.Ptr(), "back_update active");
+				}
+				spdlog::info("OpenCL : {} replicas at once, work-groups of {}, the back-projection {}, {} MB for them", k, this->LocalB, this->Tiled ? fmt::format("tiled ({} states x {} bins, work-groups of {}, the bins in {} splits)", this->BSb, this->BTb, this->LocalTiled, this->NSplit) : fmt::format("per state (work-groups of {})", this->LocalBack), bytes >> 20);
 			}
 
 			void FoldBatch() {
@@ -506,7 +594,7 @@ namespace Bayesian {
 
 			void ReleaseBatch() {
 				if (this->Profile and this->KBatch > 0) {
-					spdlog::warn("profile K {} : back {:.3f} s, fold {:.3f} s, ratio {:.3f} s", this->KBatch, this->StageTime[0], this->StageTime[1], this->StageTime[2]);
+					spdlog::warn("profile K {} ({}) : back {:.3f} s, fold {:.3f} s, ratio {:.3f} s", this->KBatch, this->Tiled ? "tiled" : "per state", this->StageTime[0], this->StageTime[1], this->StageTime[2]);
 				}
 				this->StageTime[0] = this->StageTime[1] = this->StageTime[2] = 0.0;
 				this->XD = Buffer();
@@ -518,7 +606,8 @@ namespace Bayesian {
 				this->XSS = Buffer();
 				this->XPartial = Buffer();
 				this->XActive = Buffer();
-				for (cl_kernel* kk : {&this->XKFoldInit, &this->XKFold, &this->XKFoldScales, &this->XKRatio, &this->XKBack, &this->XKBackScales}) {
+				this->XPart = Buffer();
+				for (cl_kernel* kk : {&this->XKFoldInit, &this->XKFold, &this->XKFoldScales, &this->XKRatio, &this->XKBack, &this->XKBackScales, &this->XKTiled, &this->XKUpdate}) {
 					if (*kk != nullptr) {
 						clReleaseKernel(*kk);
 						*kk = nullptr;
@@ -713,6 +802,11 @@ namespace Bayesian {
 			int KBatch;
 			cl_program XProgram;
 			cl_kernel XKFoldInit, XKFold, XKFoldScales, XKRatio, XKBack, XKBackScales;
+			/// back_tiled : its kernel, block (BSb states x BTb bins) and work-group
+			cl_kernel XKTiled = nullptr, XKUpdate = nullptr;
+			bool Tiled = false;
+			size_t BSb = 16, BTb = 64, LocalTiled = 128, NSplit = 1, TuneSplit = 0;
+			Buffer XPart;
 			std::string Label;
 			std::vector<Chunk> Chunks;
 			Buffer BB, BD, BF, BQ, BW, BS, BMu, BIv, BFirst, BLast, BPartial;

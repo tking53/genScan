@@ -29,7 +29,7 @@ namespace Bayesian {
 		maxiterations(1000),
 		tolerance(1.0e-6),
 		replicas(0),
-		batch(32),
+		batch(64),
 		seed(12345),
 		historyevery(0),
 		writeresponses(false) {

@@ -1260,8 +1260,27 @@ namespace {
 			std::cout << "free scales with a prior, resampled, Batch 16 (24 replicas) : each replica within " << worst << ", the scales' errors within " << es << " and " << ed << " (" << a.errors[NY] << ", " << a.errors[NY + 1] << ")" << std::endl;
 			Check(worst < 1e-4 and es < 1e-3 and ed < 1e-3, "free scales, a prior, resampled backgrounds in a batch : as one by one");
 		}
+		// odd batch sizes (rounded up to a multiple of 4 : 10 -> 12, 20), and the tiled back-projection against the
+		// per-state one (GENBAYES_BACK=simple) : the same replicas
+		{
+			const std::string it = "Iterations: {Max: 300, Tolerance: 0}\n";
+			const auto one = Bayesian::RunUnfold(Bayesian::ParseConfig(Matrix(f, f.dir + "/bo1.root", common + it + "Errors: {Replicas: 23, Seed: 31, Batch: 1}\n"), "bo1"));
+			for (const int bsz : {10, 20, 64}) {
+				const auto a = Bayesian::RunUnfold(Bayesian::ParseConfig(Matrix(f, f.dir + "/bo.root", common + it + "Errors: {Replicas: 23, Seed: 31, Batch: " + std::to_string(bsz) + "}\n"), "bo"));
+				const double worst = WorstReplica(a, one, 1000.0);
+				std::cout << "Batch " << bsz << " (23 replicas) : each replica within " << worst << " of one by one" << std::endl;
+				Check(a.replicaweights.size() == 23 and worst < 1e-4, "Batch " + std::to_string(bsz) + " : each replica as one by one within 1e-4");
+			}
+			setenv("GENBAYES_BACK", "simple", 1);
+			const auto simple = Bayesian::RunUnfold(Bayesian::ParseConfig(Matrix(f, f.dir + "/bos.root", common + it + "Errors: {Replicas: 23, Seed: 31, Batch: 20}\n"), "bos"));
+			unsetenv("GENBAYES_BACK");
+			const auto tiled = Bayesian::RunUnfold(Bayesian::ParseConfig(Matrix(f, f.dir + "/bot.root", common + it + "Errors: {Replicas: 23, Seed: 31, Batch: 20}\n"), "bot"));
+			const double worst = WorstReplica(tiled, simple, 1000.0);
+			std::cout << "back_tiled against back_batch (Batch 20, 300 iterations) : each replica within " << worst << std::endl;
+			Check(worst < 1e-4 and worst > 0.0, "back_tiled and back_batch : the same replicas within 1e-4");
+		}
 		Check(Throws([&] { Bayesian::ParseConfig("Data: {File: a, Hist: b}\nResponse: {Mode: Matrix2D, File: a, Hist: b}\nErrors: {Replicas: 5, Batch: 0}\n", "x"); }, "Errors.Batch must be"), "Errors.Batch 0 : an error");
-		Check(Bayesian::ParseConfig("Data: {File: a, Hist: b}\nResponse: {Mode: Matrix2D, File: a, Hist: b}\n", "x").batch == 32, "Errors.Batch is 32 by default");
+		Check(Bayesian::ParseConfig("Data: {File: a, Hist: b}\nResponse: {Mode: Matrix2D, File: a, Hist: b}\n", "x").batch == 64, "Errors.Batch is 64 by default");
 	}
 }
 

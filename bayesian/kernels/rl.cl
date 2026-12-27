@@ -269,4 +269,93 @@ __kernel void back_scales_batch(__global const float* srows, __global const floa
 		w[at] = update_weight(w[at], scratch[0], ssum[qs * KB + k], mu[g], iv[g]);
 	}
 }
+#ifdef BS
+// the update of the response functions as a tiled product, a[j, k] = sum_i R_ij q[i, k] : a work-group of WG items per
+// block of BS states ; the block's tiles of BT bins of q (BT x KB) and of R (BS x BT) are loaded into local memory once,
+// so q is read from global memory once per block of BS states ; each work-item owns SPI states x 4 replicas (KB a
+// multiple of 4, BS x KB / 4 = WG x SPI) and updates them itself (no reduction)
+// (the bins are split among get_num_groups(1) work-groups per block ; each writes its sums to partial[split, g, k],
+// back_update adds them and updates the weights)
+__kernel void back_tiled(__global const float* R, __global const float* q, __global const int* first, __global const int* last, const int j0, const int nj, const int n, const int mresp, __global float* partial, __local float* ql, __local float* rl) {
+	__local int fl[BS], ll[BS], span[2];
+	const int l = get_local_id(0), size = get_local_size(0);
+	const int b0 = get_group_id(0) * BS;
+	const int ns = min(BS, min(nj, mresp - j0) - b0);
+	if (ns <= 0) {
+		return;
+	}
+	const int quads = KB / 4, rows = WG / quads;
+	const int kq = (l % quads) * 4, s0 = l / quads;
+	for (int x = l; x < BS; x += size) {
+		fl[x] = x < ns ? first[j0 + b0 + x] : 0;
+		ll[x] = x < ns ? last[j0 + b0 + x] : 0;
+	}
+	barrier(CLK_LOCAL_MEM_FENCE);
+	if (l == 0) {
+		int lo = n, hi = 0;
+		for (int x = 0; x < ns; ++x) {
+			if (ll[x] > fl[x]) {
+				lo = min(lo, fl[x]);
+				hi = max(hi, ll[x]);
+			}
+		}
+		span[0] = lo;
+		span[1] = hi;
+	}
+	barrier(CLK_LOCAL_MEM_FENCE);
+	const int nsplit = get_num_groups(1), split = get_group_id(1);
+	const int per = ((span[1] - span[0] + nsplit - 1) / nsplit + BT - 1) / BT * BT;
+	const int lo = span[0] + split * per, hi = min(span[1], lo + per);
+	float4 acc[SPI];
+	for (int x = 0; x < SPI; ++x) {
+		acc[x] = (float4)(0.0f);
+	}
+	for (int t0 = lo; t0 < hi; t0 += BT) {
+		for (int x = l; x < BT * KB; x += size) {
+			const int i = t0 + x / KB;
+			ql[x] = i < hi ? q[(ulong)t0 * KB + x] : 0.0f;
+		}
+		for (int x = l; x < BS * BT; x += size) {
+			const int ss = x / BT, i = t0 + x % BT;
+			float v = 0.0f;
+			if (ss < ns && i >= fl[ss] && i < ll[ss]) {
+				v = R[(ulong)(b0 + ss) * (ulong)n + (ulong)i];
+			}
+			rl[x] = v;
+		}
+		barrier(CLK_LOCAL_MEM_FENCE);
+		for (int tt = 0; tt < BT; ++tt) {
+			const float4 qv = vload4(0, ql + tt * KB + kq);
+			for (int x = 0; x < SPI; ++x) {
+				acc[x] += rl[(s0 + x * rows) * BT + tt] * qv;
+			}
+		}
+		barrier(CLK_LOCAL_MEM_FENCE);
+	}
+	for (int x = 0; x < SPI; ++x) {
+		const int sl = s0 + x * rows;
+		if (sl < ns) {
+			const int g = j0 + b0 + sl;
+			vstore4(acc[x], 0, partial + ((ulong)split * mresp + g) * KB + kq);
+		}
+	}
+}
+
+// the sums of the splits, and the update of the response functions : one work-item per (state, replica)
+__kernel void back_update(__global const float* partial, const int nsplit, const int mresp, __global const float* s, __global float* w, __global const float* mu, __global const float* iv, __global const int* active) {
+	const int t = get_global_id(0);
+	if (t >= mresp * KB) {
+		return;
+	}
+	const int g = t / KB, k = t % KB;
+	if (active[k] == 0) {
+		return;
+	}
+	float a = 0.0f;
+	for (int sp = 0; sp < nsplit; ++sp) {
+		a += partial[((ulong)sp * mresp + g) * KB + k];
+	}
+	w[t] = update_weight(w[t], a, s[g], mu[g], iv[g]);
+}
+#endif
 #endif
