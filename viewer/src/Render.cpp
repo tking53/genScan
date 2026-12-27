@@ -17,6 +17,7 @@
 #include "TROOT.h"
 #include "TError.h"
 #include "TPDF.h"
+#include "TPostScript.h"
 #include "TStyle.h"
 #include "TStyle.h"
 
@@ -349,6 +350,11 @@ namespace Viewer {
 		bool IsPdf(const std::string& file) {
 			return file.size() > 4 and ToUpper(file.substr(file.size() - 4)) == ".PDF";
 		}
+
+		/// .ps, any case (not .eps : ROOT's EPS is upright and cut to the drawing)
+		bool IsPs(const std::string& file) {
+			return file.size() > 3 and ToUpper(file.substr(file.size() - 3)) == ".PS" and not (file.size() > 4 and ToUpper(file.substr(file.size() - 4)) == ".EPS");
+		}
 	}
 
 	void Render::SavePdf(TCanvas& canvas, const std::string& file) {
@@ -358,15 +364,23 @@ namespace Viewer {
 		float paperx = 0.0F, papery = 0.0F;
 		gStyle->GetPaperSize(paperx, papery);
 		const double aspect = static_cast<double>(canvas.GetWh()) / std::max<UInt_t>(1, canvas.GetWw());
-		const double width = std::min(28.0, 40.0 / aspect);
+		// PostScript has no page size of its own : the drawing at most 19 x 27 cm fits a letter or an A4 page
+		const double width = IsPs(file) ? std::min(19.0, 27.0 / aspect) : std::min(28.0, 40.0 / aspect);
 		gStyle->SetPaperSize(static_cast<float>(width), static_cast<float>(width * aspect));
 		{
 			TVirtualPad* before = gPad;
 			canvas.cd();
 			// A3 (format 3), portrait
-			TPDF pdf(file.c_str(), 3111);
-			canvas.Paint();
-			pdf.Close();
+			if (IsPs(file)) {
+				// PostScript upright (portrait, 111), not on its side as ROOT puts a landscape canvas
+				TPostScript ps(file.c_str(), 111);
+				canvas.Paint();
+				ps.Close();
+			} else {
+				TPDF pdf(file.c_str(), 3111);
+				canvas.Paint();
+				pdf.Close();
+			}
 			if (before != nullptr) {
 				before->cd();
 			}
@@ -378,7 +392,7 @@ namespace Viewer {
 		TCanvas* c = this->GetCanvas();
 		c->Modified();
 		c->Update();
-		if (IsPdf(file)) {
+		if (IsPdf(file) or IsPs(file)) {
 			this->SavePdf(*c, file);
 		} else {
 			c->SaveAs(file.c_str());
@@ -410,7 +424,7 @@ namespace Viewer {
 			}
 			print.Modified();
 			print.Update();
-			if (IsPdf(file)) {
+			if (IsPdf(file) or IsPs(file)) {
 				this->SavePdf(print, file);
 			} else {
 				print.SaveAs(file.c_str());
