@@ -77,4 +77,6 @@ Single threaded. Each iteration costs about 2 x (bins x states) for the parts of
 
 ## To come
 
+The steps for each extension are in `bayesian/TODO.md`.
+
 The core works on one measured vector made of segments, one per data spectrum, and each state has its response in every segment. Later versions will unfold several spectra together with shared weights (a state given as a TH1 and two TH2, ...), and a background with a free scale.
