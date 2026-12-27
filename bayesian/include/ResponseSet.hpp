@@ -1,12 +1,53 @@
 #ifndef __RESPONSE_SET_HPP__
 #define __RESPONSE_SET_HPP__
 
+#include <algorithm>
 #include <string>
 #include <utility>
 #include <vector>
 
 namespace Bayesian {
 	struct Config;
+
+	/// a response over the measured vector, kept by pieces of P bins : only the pieces with a value not 0 are stored
+	/// (dense inside, zeros and all), so nothing is lost ; At and Each give the values
+	class Row {
+		public:
+			Row();
+			Row(const std::vector<double>& dense, size_t piece);
+			size_t Size() const { return this->N; }
+			size_t Piece() const { return this->P; }
+			/// the pieces, stored or not, and those stored
+			size_t Pieces() const { return this->Table.size(); }
+			size_t Stored() const { return this->NStored; }
+			/// where piece p starts in Values(), -1 when it is not stored
+			long Offset(size_t p) const { return this->Table[p]; }
+			const double* Values() const { return this->Vals.data(); }
+			double At(size_t i) const {
+				const long o = this->Table[i / this->P];
+				return o < 0 ? 0.0 : this->Vals[static_cast<size_t>(o) + i % this->P];
+			}
+			std::vector<double> Dense() const;
+			/// f(i, value) for every bin of the stored pieces, in order (zeros inside a piece too)
+			template <typename F>
+			void Each(F&& f) const {
+				for (size_t p = 0; p < this->Table.size(); ++p) {
+					const long o = this->Table[p];
+					if (o < 0) {
+						continue;
+					}
+					const size_t i0 = p * this->P, len = std::min(this->P, this->N - i0);
+					for (size_t b = 0; b < len; ++b) {
+						f(i0 + b, this->Vals[static_cast<size_t>(o) + b]);
+					}
+				}
+			}
+
+		private:
+			size_t N, P, NStored;
+			std::vector<long> Table;
+			std::vector<double> Vals;
+	};
 
 	/// one response function (a state, a cascade) : its response in every measured bin, one weight is fitted for it
 	struct State {
@@ -25,8 +66,8 @@ namespace Bayesian {
 		double norm = 1.0;
 		/// the events simulated for it (Simulated, 1 without)
 		double simulated = 1.0;
-		/// the response over the measured vector (the cut cells of every segment)
-		std::vector<double> r;
+		/// the response over the measured vector (the cut cells of every segment), by pieces
+		Row r;
 		/// the bins where r is not 0 : [first, last)
 		size_t first = 0, last = 0;
 		/// the sum of r, and in each segment
@@ -69,6 +110,9 @@ namespace Bayesian {
 		size_t Size() const { return this->cells.size(); }
 	};
 
+	/// the pieces of P bins : 64 by default (Compute.Piece)
+	constexpr size_t DefaultPiece = 64;
+
 	/// a 1D segment of these edges, every bin used
 	Segment MakeSegment1D(const std::string& name, const std::vector<double>& edges);
 
@@ -76,13 +120,17 @@ namespace Bayesian {
 	/// so several spectra (TH1, TH2 flattened) are unfolded with shared weights
 	class ResponseSet {
 		public:
-			ResponseSet();
+			explicit ResponseSet(size_t piece = DefaultPiece);
 
 			/// a segment of data (and background, empty for none) ; returns its offset
 			size_t AddSegment(const Segment& s, const std::vector<double>& data, const std::vector<double>& background);
-			/// a state, r over the whole measured vector ; its span and sums are found here (the scales after the response
-			/// functions)
-			void AddState(State s);
+			/// a state, r its response over the whole measured vector (kept by pieces) ; its span and sums are found here
+			/// (the scales after the response functions)
+			void AddState(State s, const std::vector<double>& r);
+			size_t Piece() const { return this->PieceSize; }
+			/// the pieces of the states stored, and in all (m x pieces per row)
+			size_t StoredPieces() const;
+			size_t AllPieces() const { return this->States.size() * ((this->Data.size() + this->PieceSize - 1) / this->PieceSize); }
 			/// the response functions : states 0 .. Responses() - 1 ; the free background scales follow them
 			size_t Responses() const { return this->NumResponses; }
 			/// the background components ; their histograms (resampled for a replica) give the fixed background and the
@@ -107,7 +155,7 @@ namespace Bayesian {
 			std::vector<double> Data;
 			std::vector<double> Background;
 			bool HaveBackground;
-			size_t NumResponses;
+			size_t NumResponses, PieceSize;
 			std::vector<Segment> Segments;
 			std::vector<State> States;
 	};

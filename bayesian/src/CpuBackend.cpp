@@ -6,7 +6,18 @@ namespace Bayesian {
 	ComputeOptions::ComputeOptions() :
 		device("auto"),
 		platform(-1),
-		index(0) {
+		index(0),
+		storage("auto"),
+		piece(64) {
+	}
+
+	double EmptyPieces(const ResponseSet& set) {
+		const size_t all = set.AllPieces();
+		return all > 0 ? 1.0 - static_cast<double>(set.StoredPieces()) / static_cast<double>(all) : 0.0;
+	}
+
+	bool UseSparse(const ComputeOptions& o, const ResponseSet& set) {
+		return o.storage == "sparse" or (o.storage == "auto" and EmptyPieces(set) >= SparseAbove);
 	}
 
 	CpuBackend::CpuBackend(const ResponseSet& set) :
@@ -25,7 +36,7 @@ namespace Bayesian {
 	}
 
 	void CpuBackend::SetResponse(size_t j, const std::vector<double>& r, double sum) {
-		this->Owned[j] = r;
+		this->Owned[j] = Row(r, this->Set.Piece());
 		this->R[j] = &this->Owned[j];
 		this->S[j] = sum;
 	}
@@ -38,12 +49,8 @@ namespace Bayesian {
 		this->F = this->B;
 		const auto& states = this->Set.GetStates();
 		for (size_t j = 0; j < states.size(); ++j) {
-			const State& s = states[j];
 			const double wj = this->W[j];
-			const std::vector<double>& r = *this->R[j];
-			for (size_t i = s.first; i < s.last; ++i) {
-				this->F[i] += wj * r[i];
-			}
+			this->R[j]->Each([&](size_t i, double v) { this->F[i] += wj * v; });
 		}
 	}
 
@@ -70,15 +77,11 @@ namespace Bayesian {
 		}
 		const auto& states = this->Set.GetStates();
 		for (size_t j = 0; j < states.size(); ++j) {
-			const State& s = states[j];
 			if (not (this->S[j] > 0.0)) {
 				continue;
 			}
-			const std::vector<double>& r = *this->R[j];
 			double a = 0.0;
-			for (size_t i = s.first; i < s.last; ++i) {
-				a += r[i] * this->Q[i];
-			}
+			this->R[j]->Each([&](size_t i, double v) { a += v * this->Q[i]; });
 			this->W[j] = UpdateWeight(this->W[j], a, this->S[j], this->Mu[j], this->Iv[j]);
 		}
 		this->Fold();

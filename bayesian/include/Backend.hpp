@@ -9,6 +9,7 @@
 
 namespace Bayesian {
 	class ResponseSet;
+	class Row;
 
 	/// where the iterations run (the config's Compute)
 	struct ComputeOptions {
@@ -20,7 +21,18 @@ namespace Bayesian {
 		int platform;
 		/// the GPU of that platform (or of all of them), from 0
 		int index;
+		/// the layout of the response functions on the GPU : "auto" (sparse when at least SparseAbove of the pieces
+		/// are empty), "dense" or "sparse" ; the pieces of piece bins (the host always keeps them)
+		std::string storage;
+		int piece;
 	};
+
+	/// auto takes the sparse layout from this fraction of empty pieces on
+	constexpr double SparseAbove = 0.25;
+
+	/// the fraction of the pieces of the set's responses that are empty, and whether the GPU lays them out sparse
+	double EmptyPieces(const ResponseSet& set);
+	bool UseSparse(const ComputeOptions& o, const ResponseSet& set);
 
 	/// the work of one Richardson-Lucy iteration on a ResponseSet : the host loop (RichardsonLucy) drives it and keeps
 	/// the stop rules, the history and the log ; a backend only holds the data, the weights and the folded spectrum
@@ -100,8 +112,8 @@ namespace Bayesian {
 			const ResponseSet& Set;
 			std::vector<double> D, W, F, Q, B;
 			/// each state's response (the set's, or one SetResponse gave), its sum, its prior
-			std::vector<const std::vector<double>*> R;
-			std::map<size_t, std::vector<double>> Owned;
+			std::vector<const Row*> R;
+			std::map<size_t, Row> Owned;
 			std::vector<double> S, Mu, Iv;
 	};
 

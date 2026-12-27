@@ -30,6 +30,9 @@ its line in the README, a commented line in configs/Bayesian (the tests read tho
   functions, `Group` to share, a gaussian `Prior` in the update), resampled in the replicas.
 - Batched replicas on the GPU : `Errors.Batch` (64), with the tiled back-projection `back_tiled` : 17 x at
   4000 x 36922 (1.4 ms per replica-iteration against 24).
+- Responses by pieces (`Row` in ResponseSet.hpp) on the host, and on the GPU with `Compute.Storage` (auto, dense,
+  sparse) and `Compute.Piece` : the kernels read R through `RV(jl, i)` (kernels/rl.cl, -DPIECE) ; 1.5 x for one fit and
+  1.2 x for the batch, 2.5 x less memory, at 62 % of the pieces empty.
 - Packed triangles : `Triangle: lower` per TH2 spectrum (22 ms per iteration on the M1 at 4000 x 36922 against 38 ms
   dense).
 
@@ -46,9 +49,9 @@ the same responses.
 An iteration on the GPU is limited by reading the matrix twice (about 53 GB/s on the M1 at 4000 x 65536 ; Triangle: lower
 already halves the 2D parts).
 
-1. **Sparse storage** for responses that are mostly 0 elsewhere (CSR per state : values and bin indices).
-2. **Host memory** : `State::r` is double over the whole measured vector ; float, or only the span, would halve it or
-   more (2.4 GB at 4000 x 65536).
+1. **Host memory** : the stored pieces are double ; float would halve them again (the CPU backend's sums stay double).
+2. **Sparser pieces** : a 2D response is 0 above the level along both axes, so in the flattened TH2 each row of x has
+   its own span ; pieces cut at the start of each row (`Segment::cells`) would store fewer zeros than fixed pieces.
 3. **The batched fold** (`fold_batch`) is half of a batch's time (42 of 90 ms per iteration at K 64, 4000 x
    36922 ; about 11, 13, 23, 42 ms at K 8, 16, 32, 64). Tried on the M1 (2026-12-27), none faster :
    - a tiled product (`fold_tiled` : blocks of 64 bins, tiles of 32 states of R and w in local memory, 4 bins x 4

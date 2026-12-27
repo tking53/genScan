@@ -2,6 +2,9 @@
 // not in ctest) : GenBayesBench [states 4000] [cpu iterations 20] [gpu iterations 1000] [packed]
 // packed : the two 2D spectra as their lower triangles (Triangle: lower), 14365 cells each instead of 28672
 // GenBayesBench states 0 iterations packed batch K1,K2,... : the replicas, K at once, against one by one on the GPU
+// GENBAYES_SUPPORT=1 : each level's response stops at its energy plus 4 sigma (1D, and both axes of the 2D parts),
+// as real responses do ; otherwise every bin has counts (the worst case for the sparse layout)
+// Storage and Piece from GENBAYES_STORAGE (auto, dense, sparse) and GENBAYES_PIECE
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
@@ -33,7 +36,9 @@ int main(int argc, char* argv[]) {
 	const int n1 = n1default(), side = 169;
 	const int n2 = packed ? side * (side + 1) / 2 : 28672;
 	const int n = n1 + 2 * n2;
-	Bayesian::ResponseSet set;
+	const bool support = std::getenv("GENBAYES_SUPPORT") != nullptr;
+	const size_t piece = std::getenv("GENBAYES_PIECE") != nullptr ? static_cast<size_t>(std::atoi(std::getenv("GENBAYES_PIECE"))) : Bayesian::DefaultPiece;
+	Bayesian::ResponseSet set(piece);
 	std::vector<double> edges;
 	for (int i = 0; i <= n; ++i) {
 		edges.push_back(i);
@@ -45,27 +50,50 @@ int main(int argc, char* argv[]) {
 		truth[j] = 1.0e5;
 	}
 	std::vector<Bayesian::State> states(m);
+	std::vector<std::vector<double>> rows;
 	std::vector<double> mu(n, 1.0);
 	for (int j = 0; j < m; ++j) {
 		auto& s = states[j];
 		s.index = j + 1;
 		s.tag = j;
-		s.r.assign(n, 0.0);
+		std::vector<double> r(n, 0.0);
 		const double e = (j + 0.5) / m;
+		// the detector's resolution : sigma 0.003 of the range at the top, growing as the root of the energy
+		const double sigma = 0.003 * std::sqrt(std::max(e, 0.01));
+		const double top = e + 4.0 * sigma;
 		for (int i = 0; i < n1; ++i) {
 			const double x = (i + 0.5) / n1;
-			s.r[i] = (x < e ? 0.3 : 0.0) / n1 + 0.6 * std::exp(-0.5 * std::pow((x - e) / 0.003, 2)) / (0.003 * n1 * 2.5066);
+			if (support and x > top) {
+				continue;
+			}
+			r[i] = (x < e ? 0.3 : 0.0) / n1 + 0.6 * std::exp(-0.5 * std::pow((x - e) / sigma, 2)) / (sigma * n1 * 2.5066);
 		}
-		// the 2D parts : cells (a, b) with b <= a, the response spread over all of them (dense : the worst case)
+		// the 2D parts : cells (a, b) ; packed b <= a in rows of a, else side x side ; with support only a, b below top
 		for (int part = 0; part < 2; ++part) {
 			const int off = n1 + part * n2;
 			for (int c = 0; c < n2; ++c) {
-				s.r[off + c] = 1.0e-6 * (1.0 + std::sin(0.001 * c * (j + 1) + part));
+				if (support) {
+					int a = 0, b = 0;
+					if (packed) {
+						while ((a + 1) * (a + 2) / 2 <= c) {
+							++a;
+						}
+						b = c - a * (a + 1) / 2;
+					} else {
+						a = c / side;
+						b = c % side;
+					}
+					if ((a + 0.5) / side > top or (b + 0.5) / side > top) {
+						continue;
+					}
+				}
+				r[off + c] = 1.0e-6 * (1.0 + std::sin(0.001 * c * (j + 1) + part));
 			}
 		}
 		for (int i = 0; i < n; ++i) {
-			mu[i] += truth[j] * s.r[i];
+			mu[i] += truth[j] * r[i];
 		}
+		rows.push_back(std::move(r));
 	}
 	std::vector<double> data(n);
 	for (int i = 0; i < n; ++i) {
@@ -73,9 +101,11 @@ int main(int argc, char* argv[]) {
 		data[i] = static_cast<double>(p(rng));
 	}
 	set.AddSegment(seg, data, {});
-	for (auto& s : states) {
-		set.AddState(std::move(s));
+	for (int j = 0; j < m; ++j) {
+		set.AddState(std::move(states[j]), rows[j]);
+		std::vector<double>().swap(rows[j]);
 	}
+	std::cout << "pieces of " << set.Piece() << " bins : " << 100.0 * (1.0 - static_cast<double>(set.StoredPieces()) / static_cast<double>(set.AllPieces())) << " % empty" << std::endl;
 	std::cout << m << " states x " << n << " bins (" << static_cast<double>(m) * n * 4 / 1048576.0 << " MB as float)" << std::endl;
 	auto run = [&](Bayesian::RLBackend& b, int iterations, const char* what) {
 		Bayesian::RLOptions o;
@@ -93,6 +123,10 @@ int main(int argc, char* argv[]) {
 	auto t0 = std::chrono::steady_clock::now();
 	Bayesian::ComputeOptions co;
 	co.device = "gpu";
+	co.piece = static_cast<int>(piece);
+	if (const char* st = std::getenv("GENBAYES_STORAGE")) {
+		co.storage = st;
+	}
 	auto gpu = Bayesian::MakeBackend(set, co);
 	std::cout << "GPU setup (upload) " << std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() << " s" << std::endl;
 	const auto rg = run(*gpu, cpuit, "GPU");

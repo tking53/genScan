@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <cmath>
 #include <stdexcept>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -124,8 +125,9 @@ namespace Bayesian {
 
 	class OpenCLBackend : public RLBackend, public RLBatch {
 		public:
-			OpenCLBackend(const ResponseSet& set, const Gpu& g) :
+			OpenCLBackend(const ResponseSet& set, const Gpu& g, const ComputeOptions& o) :
 				Set(set),
+				Options(o),
 				Device(g.did),
 				Context(nullptr),
 				Queue(nullptr),
@@ -262,6 +264,7 @@ namespace Bayesian {
 						Ok(clSetKernelArg(this->XKTiled, 0, sizeof(cl_mem), c.buffer.Ptr()), "back_tiled R");
 						Ok(clSetKernelArg(this->XKTiled, 4, sizeof(cl_int), &j0), "back_tiled j0");
 						Ok(clSetKernelArg(this->XKTiled, 5, sizeof(cl_int), &njc), "back_tiled nj");
+						this->TableArg(this->XKTiled, 11, c);
 						const size_t global[2] = {(nj + this->BSb - 1) / this->BSb * this->LocalTiled, this->NSplit}, local[2] = {this->LocalTiled, 1};
 						Ok(clEnqueueNDRangeKernel(this->Queue, this->XKTiled, 2, nullptr, global, local, 0, nullptr, nullptr), "back_tiled");
 						continue;
@@ -269,6 +272,7 @@ namespace Bayesian {
 					Ok(clSetKernelArg(this->XKBack, 0, sizeof(cl_mem), c.buffer.Ptr()), "back_batch R");
 					Ok(clSetKernelArg(this->XKBack, 5, sizeof(cl_int), &j0), "back_batch j0");
 					Ok(clSetKernelArg(this->XKBack, 6, sizeof(cl_int), &n), "back_batch n");
+					this->TableArg(this->XKBack, 13, c);
 					const size_t nj = std::min(c.nj, this->MResp - c.j0);
 					const size_t global = nj * this->LocalBack, local = this->LocalBack;
 					Ok(clEnqueueNDRangeKernel(this->Queue, this->XKBack, 1, nullptr, &global, &local, 0, nullptr, nullptr), "back_batch");
@@ -301,7 +305,7 @@ namespace Bayesian {
 				}
 			}
 
-			std::string Name() const override { return "the GPU, OpenCL " + this->Label + " (float)"; }
+			std::string Name() const override { return "the GPU, OpenCL " + this->Label + (this->Sparse ? " (float, the responses by pieces of " + std::to_string(this->Piece) + ")" : " (float)"); }
 			bool SinglePrecision() const override { return true; }
 
 			void SetData(const std::vector<double>& data) override {
@@ -323,6 +327,7 @@ namespace Bayesian {
 					Ok(clSetKernelArg(this->KBack, 0, sizeof(cl_mem), c.buffer.Ptr()), "back_chunk R");
 					Ok(clSetKernelArg(this->KBack, 5, sizeof(cl_int), &j0), "back_chunk j0");
 					Ok(clSetKernelArg(this->KBack, 6, sizeof(cl_int), &n), "back_chunk n");
+					this->TableArg(this->KBack, 11, c);
 					const size_t global = c.nj * this->Local, local = this->Local;
 					Ok(clEnqueueNDRangeKernel(this->Queue, this->KBack, 1, nullptr, &global, &local, 0, nullptr, nullptr), "back_chunk");
 				}
@@ -344,6 +349,43 @@ namespace Bayesian {
 			void SetResponse(size_t j, const std::vector<double>& r, double sum) override {
 				const State& st = this->Set.GetStates()[j];
 				for (const auto& c : this->Chunks) {
+					if (this->Sparse and j >= c.j0 and j < c.j0 + c.nj) {
+						// the state's stored pieces are one after another : the new values must lie in them
+						const size_t np = (this->N + this->Piece - 1) / this->Piece, jl = j - c.j0;
+						long start = -1;
+						size_t count = 0;
+						for (size_t p = 0; p < np; ++p) {
+							const cl_int o = c.tab[jl * np + p];
+							const size_t i0 = p * this->Piece, len = std::min(this->Piece, this->N - i0);
+							if (o < 0) {
+								for (size_t b = 0; b < len; ++b) {
+									if (r[i0 + b] != 0.0) {
+										throw std::runtime_error("OpenCL : the new response of state " + st.name + " has counts at bin " + std::to_string(i0 + b) + ", where the stored one has none (sparse layout) : Compute: {Storage: dense}");
+									}
+								}
+								continue;
+							}
+							if (start < 0) {
+								start = o;
+							}
+							count += this->Piece;
+						}
+						if (start >= 0) {
+							std::vector<float> vals(count, 0.0f);
+							for (size_t p = 0; p < np; ++p) {
+								const cl_int o = c.tab[jl * np + p];
+								if (o < 0) {
+									continue;
+								}
+								const size_t i0 = p * this->Piece, len = std::min(this->Piece, this->N - i0);
+								for (size_t b = 0; b < len; ++b) {
+									vals[static_cast<size_t>(o - start) + b] = static_cast<float>(r[i0 + b]);
+								}
+							}
+							Ok(clEnqueueWriteBuffer(this->Queue, c.buffer.Get(), CL_TRUE, static_cast<size_t>(start) * sizeof(float), vals.size() * sizeof(float), vals.data(), 0, nullptr, nullptr), "uploading a response");
+						}
+						continue;
+					}
 					if (j >= c.j0 and j < c.j0 + c.nj and st.last > st.first) {
 						std::vector<float> row(r.begin() + static_cast<long>(st.first), r.begin() + static_cast<long>(st.last));
 						const size_t at = ((j - c.j0) * this->N + st.first) * sizeof(float);
@@ -364,7 +406,22 @@ namespace Bayesian {
 			struct Chunk {
 				size_t j0 = 0, nj = 0;
 				Buffer buffer;
+				/// sparse : where each state's pieces start in buffer (-1 : not stored), on the GPU and here
+				Buffer table;
+				std::vector<cl_int> tab;
 			};
+
+			/// sets a chunk's table as argument at of a kernel (sparse only)
+			void TableArg(cl_kernel k, cl_uint at, const Chunk& c) {
+				if (this->Sparse) {
+					Ok(clSetKernelArg(k, at, sizeof(cl_mem), c.table.Ptr()), "the table of the pieces");
+				}
+			}
+
+			/// the options the kernels are built with (the layout of R)
+			std::string LayoutOptions() const {
+				return this->Sparse ? " -DPIECE=" + std::to_string(this->Piece) : std::string();
+			}
 
 			void SetupBatch(int k) {
 				cl_int e = CL_SUCCESS;
@@ -408,7 +465,7 @@ namespace Bayesian {
 				this->BTb = bt;
 				this->LocalTiled = wg;
 				this->TuneSplit = tune[2];
-				const std::string options = "-DKB=" + std::to_string(k) + (this->Tiled ? " -DBS=" + std::to_string(bs) + " -DBT=" + std::to_string(bt) + " -DWG=" + std::to_string(wg) + " -DSPI=" + std::to_string(spi) : std::string());
+				const std::string options = "-DKB=" + std::to_string(k) + this->LayoutOptions() + (this->Tiled ? " -DBS=" + std::to_string(bs) + " -DBT=" + std::to_string(bt) + " -DWG=" + std::to_string(wg) + " -DSPI=" + std::to_string(spi) : std::string());
 				if (clBuildProgram(this->XProgram, 1, &this->Device, options.c_str(), nullptr, nullptr) != CL_SUCCESS) {
 					size_t size = 0;
 					clGetProgramBuildInfo(this->XProgram, this->Device, CL_PROGRAM_BUILD_LOG, 0, nullptr, &size);
@@ -571,6 +628,7 @@ namespace Bayesian {
 					Ok(clSetKernelArg(this->XKFold, 0, sizeof(cl_mem), c.buffer.Ptr()), "fold_batch R");
 					Ok(clSetKernelArg(this->XKFold, 4, sizeof(cl_int), &j0), "fold_batch j0");
 					Ok(clSetKernelArg(this->XKFold, 5, sizeof(cl_int), &nj), "fold_batch nj");
+					this->TableArg(this->XKFold, 11, c);
 					Ok(clEnqueueNDRangeKernel(this->Queue, this->XKFold, 1, nullptr, &gn, &local, 0, nullptr, nullptr), "fold_batch");
 				}
 				if (this->NQ > 0) {
@@ -629,7 +687,9 @@ namespace Bayesian {
 				const char* source = RLKernelSource;
 				this->Program = clCreateProgramWithSource(this->Context, 1, &source, nullptr, &e);
 				Ok(e, "loading the kernels");
-				if (clBuildProgram(this->Program, 1, &this->Device, "", nullptr, nullptr) != CL_SUCCESS) {
+				this->ChooseLayout();
+				const std::string layout = this->LayoutOptions();
+				if (clBuildProgram(this->Program, 1, &this->Device, layout.c_str(), nullptr, nullptr) != CL_SUCCESS) {
 					size_t size = 0;
 					clGetProgramBuildInfo(this->Program, this->Device, CL_PROGRAM_BUILD_LOG, 0, nullptr, &size);
 					std::string log(size, '\0');
@@ -656,14 +716,14 @@ namespace Bayesian {
 					this->Local *= 2;
 				}
 				this->Groups = std::max<size_t>(1, std::min<size_t>(256, (this->N + this->Local - 1) / this->Local));
-				// the memory the matrix needs, against the device's
-				const size_t rbytes = this->N * this->M * sizeof(float);
+				// the memory the matrix needs (as laid out), against the device's
+				const size_t rbytes = this->Sparse ? this->SparseBytes : this->DenseBytes;
 				const cl_ulong have = DeviceValue<cl_ulong>(this->Device, CL_DEVICE_GLOBAL_MEM_SIZE);
 				const cl_ulong maxalloc = DeviceValue<cl_ulong>(this->Device, CL_DEVICE_MAX_MEM_ALLOC_SIZE);
 				if (rbytes + 8 * (this->N + this->M) * sizeof(float) > have) {
 					throw std::runtime_error("the response matrix needs " + std::to_string(rbytes >> 20) + " MB as float, " + this->Label + " has " + std::to_string(have >> 20) + " MB : Compute: {Device: cpu}");
 				}
-				const size_t rowbytes = this->N * sizeof(float);
+				const size_t rowbytes = this->Sparse ? this->Set.GetStates().empty() ? 0 : this->MaxRowBytes : this->N * sizeof(float);
 				if (rowbytes > maxalloc) {
 					throw std::runtime_error("one response function (" + std::to_string(rowbytes >> 20) + " MB) is larger than a buffer of " + this->Label + " may be (" + std::to_string(maxalloc >> 20) + " MB)");
 				}
@@ -678,19 +738,20 @@ namespace Bayesian {
 					mu[j] = static_cast<float>(states[j].priormean);
 					iv[j] = states[j].priorsigma > 0.0 ? static_cast<float>(1.0 / (states[j].priorsigma * states[j].priorsigma)) : 0.0f;
 				}
-				for (size_t j0 = 0; j0 < this->M; j0 += perchunk) {
-					Chunk c;
-					c.j0 = j0;
-					c.nj = std::min(perchunk, this->M - j0);
-					std::vector<float> host(c.nj * this->N, 0.0f);
-					for (size_t j = 0; j < c.nj; ++j) {
-						const State& st = states[j0 + j];
-						for (size_t i = st.first; i < st.last; ++i) {
-							host[j * this->N + i] = static_cast<float>(st.r[i]);
+				if (this->Sparse) {
+					this->UploadSparse(std::min<size_t>(ChunkBytes, maxalloc));
+				} else {
+					for (size_t j0 = 0; j0 < this->M; j0 += perchunk) {
+						Chunk c;
+						c.j0 = j0;
+						c.nj = std::min(perchunk, this->M - j0);
+						std::vector<float> host(c.nj * this->N, 0.0f);
+						for (size_t j = 0; j < c.nj; ++j) {
+							states[j0 + j].r.Each([&](size_t i, double v) { host[j * this->N + i] = static_cast<float>(v); });
 						}
+						c.buffer = Buffer(this->Context, CL_MEM_READ_ONLY | CL_MEM_COPY_HOST_PTR, host.size() * sizeof(float), host.data(), "uploading the response functions");
+						this->Chunks.push_back(std::move(c));
 					}
-					c.buffer = Buffer(this->Context, CL_MEM_READ_ONLY | CL_MEM_COPY_HOST_PTR, host.size() * sizeof(float), host.data(), "uploading the response functions");
-					this->Chunks.push_back(std::move(c));
 				}
 				std::vector<float> b(this->Set.GetBackground().begin(), this->Set.GetBackground().end());
 				std::vector<float> d(this->Set.GetData().begin(), this->Set.GetData().end());
@@ -730,6 +791,7 @@ namespace Bayesian {
 				Ok(clSetKernelArg(this->KBack, 9, sizeof(cl_mem), this->BMu.Ptr()), "back mu");
 				Ok(clSetKernelArg(this->KBack, 10, sizeof(cl_mem), this->BIv.Ptr()), "back iv");
 				spdlog::info("OpenCL {} : {} response functions x {} bins, {} MB in {} chunks, work-groups of {}", this->Label, this->M, this->N, rbytes >> 20, this->Chunks.size(), this->Local);
+				spdlog::info("OpenCL : the responses {} : {:.1f} % of the pieces of {} bins empty, {} MB dense, {} MB by pieces", this->Sparse ? "by pieces (sparse)" : "dense", 100.0 * this->EmptyFraction, this->Piece, this->DenseBytes >> 20, this->SparseBytes >> 20);
 			}
 
 			void Fold() {
@@ -741,6 +803,7 @@ namespace Bayesian {
 					Ok(clSetKernelArg(this->KFoldChunk, 0, sizeof(cl_mem), c.buffer.Ptr()), "fold_chunk R");
 					Ok(clSetKernelArg(this->KFoldChunk, 4, sizeof(cl_int), &j0), "fold_chunk j0");
 					Ok(clSetKernelArg(this->KFoldChunk, 5, sizeof(cl_int), &nj), "fold_chunk nj");
+					this->TableArg(this->KFoldChunk, 8, c);
 					Ok(clEnqueueNDRangeKernel(this->Queue, this->KFoldChunk, 1, nullptr, &global, &local, 0, nullptr, nullptr), "fold_chunk");
 				}
 				(void)n;
@@ -804,6 +867,67 @@ namespace Bayesian {
 			cl_kernel XKFoldInit, XKFold, XKFoldScales, XKRatio, XKBack, XKBackScales;
 			/// back_tiled : its kernel, block (BSb states x BTb bins) and work-group
 			cl_kernel XKTiled = nullptr, XKUpdate = nullptr;
+			/// the layout of R : "auto", "dense" or "sparse" asked, Sparse chosen ; the piece size and the figures behind it
+			ComputeOptions Options;
+			bool Sparse = false;
+			size_t Piece = DefaultPiece, DenseBytes = 0, SparseBytes = 0, MaxRowBytes = 0;
+			double EmptyFraction = 0.0;
+
+			void ChooseLayout() {
+				this->Piece = this->Set.Piece();
+				const size_t np = (this->N + this->Piece - 1) / this->Piece;
+				const size_t stored = this->Set.StoredPieces(), all = this->Set.AllPieces();
+				this->EmptyFraction = EmptyPieces(this->Set);
+				this->DenseBytes = this->N * this->M * sizeof(float);
+				this->SparseBytes = (stored * this->Piece + all) * sizeof(cl_int);
+				this->MaxRowBytes = 0;
+				for (const auto& st : this->Set.GetStates()) {
+					this->MaxRowBytes = std::max(this->MaxRowBytes, (st.r.Stored() * this->Piece + np) * sizeof(float));
+				}
+				this->Sparse = UseSparse(this->Options, this->Set);
+			}
+
+			/// the stored pieces of the states, chunk by chunk (at most bytes each with its table), each piece padded to Piece
+			void UploadSparse(size_t bytes) {
+				const auto& states = this->Set.GetStates();
+				const size_t np = (this->N + this->Piece - 1) / this->Piece;
+				size_t j = 0;
+				while (j < this->M) {
+					Chunk c;
+					c.j0 = j;
+					std::vector<float> vals;
+					while (j < this->M) {
+						const State& st = states[j];
+						const size_t add = (st.r.Stored() * this->Piece + np) * sizeof(float);
+						if (c.nj > 0 and vals.size() * sizeof(float) + (c.nj * np) * sizeof(cl_int) + add > bytes) {
+							break;
+						}
+						c.tab.resize((c.nj + 1) * np, -1);
+						for (size_t p = 0; p < np; ++p) {
+							const long o = st.r.Offset(p);
+							if (o < 0) {
+								continue;
+							}
+							c.tab[c.nj * np + p] = static_cast<cl_int>(vals.size());
+							const size_t len = std::min(this->Piece, this->N - p * this->Piece);
+							for (size_t b = 0; b < this->Piece; ++b) {
+								vals.push_back(b < len ? static_cast<float>(st.r.Values()[static_cast<size_t>(o) + b]) : 0.0f);
+							}
+						}
+						++c.nj;
+						++j;
+					}
+					if (vals.empty()) {
+						vals.push_back(0.0f);
+					}
+					if (vals.size() > static_cast<size_t>(std::numeric_limits<cl_int>::max())) {
+						throw std::runtime_error("OpenCL : a chunk of the sparse responses is too large");
+					}
+					c.buffer = Buffer(this->Context, CL_MEM_READ_ONLY | CL_MEM_COPY_HOST_PTR, vals.size() * sizeof(float), vals.data(), "uploading the response functions");
+					c.table = Buffer(this->Context, CL_MEM_READ_ONLY | CL_MEM_COPY_HOST_PTR, c.tab.size() * sizeof(cl_int), c.tab.data(), "uploading the table of the pieces");
+					this->Chunks.push_back(std::move(c));
+				}
+			}
 			bool Tiled = false;
 			size_t BSb = 16, BTb = 64, LocalTiled = 128, NSplit = 1, TuneSplit = 0;
 			Buffer XPart;
@@ -863,7 +987,7 @@ namespace Bayesian {
 		}
 		if (o.index >= 0 and static_cast<size_t>(o.index) < pick.size()) {
 			try {
-				return std::make_unique<OpenCLBackend>(set, pick[static_cast<size_t>(o.index)]);
+				return std::make_unique<OpenCLBackend>(set, pick[static_cast<size_t>(o.index)], o);
 			} catch (const std::exception& e) {
 				if (o.device == "gpu") {
 					throw;

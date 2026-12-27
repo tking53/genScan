@@ -290,9 +290,7 @@ namespace Bayesian {
 		// the background as fitted : the fixed part and each free scale times its components
 		std::vector<double> bgfit = set.GetBackground();
 		for (size_t j = m; j < mall; ++j) {
-			for (size_t i = states[j].first; i < states[j].last; ++i) {
-				bgfit[i] += r.weights[j] * states[j].r[i];
-			}
+			states[j].r.Each([&](size_t i, double v) { bgfit[i] += r.weights[j] * v; });
 		}
 		auto err = [](const std::vector<double>& e, size_t j) { return e.empty() ? 0.0 : e[j]; };
 		auto dir = [&](const char* name) {
@@ -357,7 +355,7 @@ namespace Bayesian {
 				for (size_t j = 0; j < m; ++j) {
 					const int b = yedges.empty() ? static_cast<int>(j) + 1 : bin[j];
 					for (size_t q = 0; q < s.Size(); ++q) {
-						resp->SetBinContent(s.cells[q].first + 1, b, states[j].r[s.offset + q]);
+						resp->SetBinContent(s.cells[q].first + 1, b, states[j].r.At(s.offset + q));
 					}
 				}
 				resp->Write();
@@ -373,9 +371,7 @@ namespace Bayesian {
 				TDirectory* sd = rd->GetDirectory(sub.c_str()) != nullptr ? rd->GetDirectory(sub.c_str()) : rd->mkdir(sub.c_str());
 				sd->cd();
 				std::vector<double> v(set.Size(), 0.0);
-				for (size_t i = states[j].first; i < states[j].last; ++i) {
-					v[i] = states[j].r[i] * r.weights[j];
-				}
+				states[j].r.Each([&](size_t i, double x) { v[i] = x * r.weights[j]; });
 				for (const auto& s : segs) {
 					SegmentHist(s, s.name, states[j].name + " times its weight " + fmt::format("{:.6g}", r.weights[j]) + " in " + s.name, v)->Write();
 				}

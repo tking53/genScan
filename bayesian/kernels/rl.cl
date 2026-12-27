@@ -1,6 +1,24 @@
 // GenBayesUnfold : the Richardson-Lucy iteration in OpenCL 1.2 (float)
 // R is stored state by state : a chunk holds states j0 .. j0 + nj - 1, row j (bins 0 .. n - 1) at R[j * n]
 // first / last : the bins where a state is not 0 ; s : the sum of each state's response
+// built with -DPIECE=P : R sparse by pieces of P bins, a chunk's stored pieces one after another in R and tab[jl *
+// pieces + i / P] where the piece of bin i of the chunk's state jl starts (-1 : not stored, all 0) ; RV reads a value
+// either way, RSTORED says whether the piece of a bin is stored
+
+#ifdef PIECE
+#define RTAB , __global const int* tab
+#define RPIECES(n) (((n) + PIECE - 1) / PIECE)
+#define RSTORED(jl, i) (tab[(ulong)(jl) * (ulong)RPIECES(n) + (ulong)((i) / PIECE)] >= 0)
+float rpiece(__global const float* R, __global const int* tab, const int jl, const int i, const int n) {
+	const int o = tab[(ulong)jl * (ulong)RPIECES(n) + (ulong)(i / PIECE)];
+	return o < 0 ? 0.0f : R[(ulong)o + (ulong)(i % PIECE)];
+}
+#define RV(jl, i) rpiece(R, tab, (jl), (i), n)
+#else
+#define RTAB
+#define RSTORED(jl, i) 1
+#define RV(jl, i) R[(ulong)(jl) * (ulong)n + (ulong)(i)]
+#endif
 
 // f = background
 __kernel void fold_init(__global float* f, __global const float* b, const int n) {
@@ -11,7 +29,7 @@ __kernel void fold_init(__global float* f, __global const float* b, const int n)
 }
 
 // f += R w for the states of one chunk : one work-item per bin, the states in order (the reads of a group are in order)
-__kernel void fold_chunk(__global const float* R, __global const float* w, __global const int* first, __global const int* last, const int j0, const int nj, const int n, __global float* f) {
+__kernel void fold_chunk(__global const float* R, __global const float* w, __global const int* first, __global const int* last, const int j0, const int nj, const int n, __global float* f RTAB) {
 	const int i = get_global_id(0);
 	if (i >= n) {
 		return;
@@ -20,7 +38,7 @@ __kernel void fold_chunk(__global const float* R, __global const float* w, __glo
 	for (int j = 0; j < nj; ++j) {
 		const int g = j0 + j;
 		if (i >= first[g] && i < last[g]) {
-			acc += R[(ulong)j * (ulong)n + (ulong)i] * w[g];
+			acc += RV(j, i) * w[g];
 		}
 	}
 	f[i] = acc;
@@ -60,14 +78,13 @@ __kernel void ratio_chi2(__global const float* d, __global const float* f, __glo
 
 // w_j *= sum_i R_ij q_i / s_j for the states of one chunk : one work-group per state ; with a gaussian prior (iv_j =
 // 1 / sigma^2 > 0, mean mu_j) the maximum of the EM step's posterior instead (UpdateWeight in Backend.hpp)
-__kernel void back_chunk(__global const float* R, __global const float* q, __global const int* first, __global const int* last, __global const float* s, const int j0, const int n, __global float* w, __local float* scratch, __global const float* mu, __global const float* iv) {
+__kernel void back_chunk(__global const float* R, __global const float* q, __global const int* first, __global const int* last, __global const float* s, const int j0, const int n, __global float* w, __local float* scratch, __global const float* mu, __global const float* iv RTAB) {
 	const int j = get_group_id(0);
 	const int g = j0 + j;
 	const int l = get_local_id(0);
-	__global const float* row = R + (ulong)j * (ulong)n;
 	float sum = 0.0f;
 	for (int i = first[g] + l; i < last[g]; i += get_local_size(0)) {
-		sum += row[i] * q[i];
+		sum += RV(j, i) * q[i];
 	}
 	scratch[l] = sum;
 	barrier(CLK_LOCAL_MEM_FENCE);
@@ -112,7 +129,7 @@ __kernel void fold_init_batch(__global float* f, __global const float* b, const 
 // f[i, k] += sum_j R_ij w[j, k] over the response functions of a chunk : one work-item per bin, R read once for KB
 // fits ; the weights and spans of TS states at a time loaded once per work-group into local memory
 #define TS 64
-__kernel void fold_batch(__global const float* R, __global const float* w, __global const int* first, __global const int* last, const int j0, const int nj, const int n, const int mresp, __global float* f, __local float* wl, __local int* fl) {
+__kernel void fold_batch(__global const float* R, __global const float* w, __global const int* first, __global const int* last, const int j0, const int nj, const int n, const int mresp, __global float* f, __local float* wl, __local int* fl RTAB) {
 	const int i = get_global_id(0), l = get_local_id(0), size = get_local_size(0);
 	float acc[KB];
 	for (int k = 0; k < KB; ++k) {
@@ -132,7 +149,7 @@ __kernel void fold_batch(__global const float* R, __global const float* w, __glo
 		if (i < n) {
 			for (int jj = 0; jj < ts; ++jj) {
 				if (i >= fl[2 * jj] && i < fl[2 * jj + 1]) {
-					const float r = R[(ulong)(t0 + jj) * (ulong)n + (ulong)i];
+					const float r = RV(t0 + jj, i);
 					if (r != 0.0f) {
 						for (int k = 0; k < KB; ++k) {
 							acc[k] += r * wl[jj * KB + k];
@@ -207,19 +224,19 @@ __kernel void ratio_chi2_batch(__global const float* d, __global const float* f,
 
 // the update of the response functions of a chunk : one work-group per state, R read once for KB fits ; a replica
 // with active 0 has stopped and keeps its weights
-__kernel void back_batch(__global const float* R, __global const float* q, __global const int* first, __global const int* last, __global const float* s, const int j0, const int n, const int mresp, __global float* w, __local float* scratch, __global const float* mu, __global const float* iv, __global const int* active) {
+__kernel void back_batch(__global const float* R, __global const float* q, __global const int* first, __global const int* last, __global const float* s, const int j0, const int n, const int mresp, __global float* w, __local float* scratch, __global const float* mu, __global const float* iv, __global const int* active RTAB) {
 	const int g = j0 + get_group_id(0);
 	if (g >= mresp) {
 		return;
 	}
 	const int l = get_local_id(0);
-	__global const float* row = R + (ulong)get_group_id(0) * (ulong)n;
+	const int jl = get_group_id(0);
 	float sums[KB];
 	for (int k = 0; k < KB; ++k) {
 		sums[k] = 0.0f;
 	}
 	for (int i = first[g] + l; i < last[g]; i += get_local_size(0)) {
-		const float r = row[i];
+		const float r = RV(jl, i);
 		if (r != 0.0f) {
 			__global const float* qi = q + (ulong)i * KB;
 			for (int k = 0; k < KB; ++k) {
@@ -276,8 +293,8 @@ __kernel void back_scales_batch(__global const float* srows, __global const floa
 // multiple of 4, BS x KB / 4 = WG x SPI) and updates them itself (no reduction)
 // (the bins are split among get_num_groups(1) work-groups per block ; each writes its sums to partial[split, g, k],
 // back_update adds them and updates the weights)
-__kernel void back_tiled(__global const float* R, __global const float* q, __global const int* first, __global const int* last, const int j0, const int nj, const int n, const int mresp, __global float* partial, __local float* ql, __local float* rl) {
-	__local int fl[BS], ll[BS], span[2];
+__kernel void back_tiled(__global const float* R, __global const float* q, __global const int* first, __global const int* last, const int j0, const int nj, const int n, const int mresp, __global float* partial, __local float* ql, __local float* rl RTAB) {
+	__local int fl[BS], ll[BS], span[2], any;
 	const int l = get_local_id(0), size = get_local_size(0);
 	const int b0 = get_group_id(0) * BS;
 	const int ns = min(BS, min(nj, mresp - j0) - b0);
@@ -311,6 +328,24 @@ __kernel void back_tiled(__global const float* R, __global const float* q, __glo
 		acc[x] = (float4)(0.0f);
 	}
 	for (int t0 = lo; t0 < hi; t0 += BT) {
+#ifdef PIECE
+		// a tile none of whose states has a stored piece in these bins adds nothing : skipped by the whole work-group
+		if (l == 0) {
+			any = 0;
+		}
+		barrier(CLK_LOCAL_MEM_FENCE);
+		const int p0 = t0 / PIECE, p1 = (min(hi, t0 + BT) - 1) / PIECE;
+		for (int x = l; x < ns * (p1 - p0 + 1); x += size) {
+			const int ss = x / (p1 - p0 + 1), p = p0 + x % (p1 - p0 + 1);
+			if (fl[ss] < ll[ss] && RSTORED(b0 + ss, p * PIECE)) {
+				any = 1;
+			}
+		}
+		barrier(CLK_LOCAL_MEM_FENCE);
+		if (any == 0) {
+			continue;
+		}
+#endif
 		for (int x = l; x < BT * KB; x += size) {
 			const int i = t0 + x / KB;
 			ql[x] = i < hi ? q[(ulong)t0 * KB + x] : 0.0f;
@@ -319,7 +354,7 @@ __kernel void back_tiled(__global const float* R, __global const float* q, __glo
 			const int ss = x / BT, i = t0 + x % BT;
 			float v = 0.0f;
 			if (ss < ns && i >= fl[ss] && i < ll[ss]) {
-				v = R[(ulong)(b0 + ss) * (ulong)n + (ulong)i];
+				v = RV(b0 + ss, i);
 			}
 			rl[x] = v;
 		}

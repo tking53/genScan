@@ -52,9 +52,11 @@ namespace Bayesian {
 				c.total += s.sum;
 				++c.fitted;
 			}
-			for (size_t i = s.first; i < s.last; ++i) {
-				c.covered[i] = c.covered[i] or s.r[i] > 0.0;
-			}
+			s.r.Each([&](size_t i, double v) {
+				if (v > 0.0) {
+					c.covered[i] = true;
+				}
+			});
 		}
 		for (size_t i = 0; i < n; ++i) {
 			c.sumb += set.GetBackground()[i];

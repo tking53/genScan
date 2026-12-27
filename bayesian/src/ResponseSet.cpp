@@ -32,9 +32,51 @@ namespace Bayesian {
 		return s;
 	}
 
-	ResponseSet::ResponseSet() :
+	Row::Row() :
+		N(0),
+		P(DefaultPiece),
+		NStored(0) {
+	}
+
+	Row::Row(const std::vector<double>& dense, size_t piece) :
+		N(dense.size()),
+		P(std::max<size_t>(1, piece)),
+		NStored(0) {
+		const size_t np = (this->N + this->P - 1) / this->P;
+		this->Table.assign(np, -1);
+		for (size_t p = 0; p < np; ++p) {
+			const size_t i0 = p * this->P, len = std::min(this->P, this->N - i0);
+			bool any = false;
+			for (size_t b = 0; b < len and not any; ++b) {
+				any = dense[i0 + b] != 0.0;
+			}
+			if (any) {
+				this->Table[p] = static_cast<long>(this->Vals.size());
+				this->Vals.insert(this->Vals.end(), dense.begin() + static_cast<long>(i0), dense.begin() + static_cast<long>(i0 + len));
+				++this->NStored;
+			}
+		}
+		this->Vals.shrink_to_fit();
+	}
+
+	std::vector<double> Row::Dense() const {
+		std::vector<double> d(this->N, 0.0);
+		this->Each([&](size_t i, double v) { d[i] = v; });
+		return d;
+	}
+
+	ResponseSet::ResponseSet(size_t piece) :
 		HaveBackground(false),
-		NumResponses(0) {
+		NumResponses(0),
+		PieceSize(std::max<size_t>(1, piece)) {
+	}
+
+	size_t ResponseSet::StoredPieces() const {
+		size_t s = 0;
+		for (const auto& st : this->States) {
+			s += st.r.Stored();
+		}
+		return s;
 	}
 
 	void ResponseSet::Backgrounds(const std::vector<std::vector<double>>& raws, std::vector<double>& fixed, std::vector<std::vector<double>>& rows) const {
@@ -77,22 +119,23 @@ namespace Bayesian {
 		return seg.offset;
 	}
 
-	void ResponseSet::AddState(State s) {
-		if (s.r.size() != this->Data.size()) {
-			throw std::runtime_error("state " + s.name + " has " + std::to_string(s.r.size()) + " values, the measured spectra " + std::to_string(this->Data.size()));
+	void ResponseSet::AddState(State s, const std::vector<double>& r) {
+		if (r.size() != this->Data.size()) {
+			throw std::runtime_error("state " + s.name + " has " + std::to_string(r.size()) + " values, the measured spectra " + std::to_string(this->Data.size()));
 		}
-		s.first = s.r.size();
+		s.r = Row(r, this->PieceSize);
+		s.first = r.size();
 		s.last = 0;
 		s.sum = 0.0;
 		s.sums.assign(this->Segments.size(), 0.0);
 		for (size_t k = 0; k < this->Segments.size(); ++k) {
 			const Segment& seg = this->Segments[k];
 			for (size_t ii = seg.offset; ii < seg.offset + seg.Size(); ++ii) {
-				if (s.r[ii] != 0.0) {
+				if (r[ii] != 0.0) {
 					s.first = std::min(s.first, ii);
 					s.last = ii + 1;
-					s.sum += s.r[ii];
-					s.sums[k] += s.r[ii];
+					s.sum += r[ii];
+					s.sums[k] += r[ii];
 				}
 			}
 		}
@@ -384,7 +427,7 @@ namespace Bayesian {
 	}
 
 	ResponseSet LoadResponses(const Config& c) {
-		ResponseSet set;
+		ResponseSet set(static_cast<size_t>(c.compute.piece));
 		std::vector<std::unique_ptr<TH1>> datas;
 		size_t normk = 0;
 		for (size_t k = 0; k < c.spectra.size(); ++k) {
@@ -460,8 +503,7 @@ namespace Bayesian {
 			for (double& x : r) {
 				x *= s.norm;
 			}
-			s.r = std::move(r);
-			set.AddState(std::move(s));
+			set.AddState(std::move(s), r);
 		};
 		if (c.mode == ResponseMode::Matrix2D) {
 			if (segs.size() != 1 or segs[0].dim != 1) {
@@ -588,12 +630,12 @@ namespace Bayesian {
 				s.scale = true;
 				s.index = ++index;
 				s.name = g;
-				s.r.assign(set.Size(), 0.0);
+				std::vector<double> row(set.Size(), 0.0);
 				for (size_t k : members[g]) {
 					const BackgroundComponent& comp = set.components[k];
 					const size_t off = segs[comp.segment].offset;
 					for (size_t i = 0; i < comp.raw.size(); ++i) {
-						s.r[off + i] += comp.raw[i];
+						row[off + i] += comp.raw[i];
 					}
 					set.components[k].state = static_cast<int>(set.GetStates().size());
 					if (not s.cascade.empty()) {
@@ -612,13 +654,13 @@ namespace Bayesian {
 					}
 				}
 				double sum = 0.0;
-				for (double v : s.r) {
+				for (double v : row) {
 					sum += v;
 				}
 				if (not (sum > 0.0)) {
 					throw std::runtime_error("the free background " + g + " (" + s.cascade + ") has no counts in its ranges : its scale cannot be fitted");
 				}
-				set.AddState(std::move(s));
+				set.AddState(std::move(s), row);
 			}
 			if (not groups.empty()) {
 				spdlog::info("{} free background scales : {}", groups.size(), fmt::format("{}", fmt::join(groups, ", ")));

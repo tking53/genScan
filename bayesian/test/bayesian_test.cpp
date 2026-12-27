@@ -1284,6 +1284,168 @@ namespace {
 	}
 }
 
+namespace {
+	/// the largest relative difference of the main fit's weights above floor
+	double WorstWeights(const Bayesian::UnfoldResult& a, const Bayesian::UnfoldResult& b, double floor) {
+		double worst = 0.0;
+		const auto& aw = a.fit.weights;
+		const auto& bw = b.fit.weights;
+		for (size_t j = 0; j < aw.size() and j < bw.size(); ++j) {
+			if (std::fabs(bw[j]) > floor) {
+				worst = std::max(worst, std::fabs(aw[j] - bw[j]) / std::fabs(bw[j]));
+			}
+		}
+		return aw.size() == bw.size() and not aw.empty() ? worst : 1.0e9;
+	}
+
+	/// the responses kept by pieces (Row), and the GPU's sparse layout against its dense one
+	void TestSparse(const Files& f, const std::string& base) {
+		// Row : the values back, the pieces stored, a size the piece does not divide
+		{
+			std::vector<double> d(203, 0.0);
+			d[0] = 1.0;
+			d[70] = 2.0;
+			d[71] = 0.0;
+			d[202] = 3.0;
+			const Bayesian::Row r(d, 64);
+			bool same = r.Dense() == d;
+			for (size_t i = 0; i < d.size(); ++i) {
+				same = same and r.At(i) == d[i];
+			}
+			size_t each = 0;
+			double sum = 0.0;
+			r.Each([&](size_t i, double v) {
+				++each;
+				sum += v * static_cast<double>(i + 1);
+			});
+			Check(same and r.Pieces() == 4 and r.Stored() == 3 and r.Offset(2) == -1 and each == 64 + 64 + 11 and sum == 1.0 + 2.0 * 71 + 3.0 * 203, "Row : the values back, 3 of 4 pieces stored (the last of 11 bins), Each over the stored bins");
+			const Bayesian::Row z(std::vector<double>(100, 0.0), 64), full(std::vector<double>(100, 1.0), 32);
+			Check(z.Stored() == 0 and z.At(99) == 0.0 and full.Stored() == 4 and full.Pieces() == 4 and full.Dense() == std::vector<double>(100, 1.0), "Row : no piece of a row of zeros, every piece of a full one");
+		}
+		Check(Bayesian::ParseConfig("Data: {File: a, Hist: b}\nResponse: {Mode: Matrix2D, File: a, Hist: b}\n", "x").compute.storage == "auto" and Bayesian::ParseConfig("Data: {File: a, Hist: b}\nResponse: {Mode: Matrix2D, File: a, Hist: b}\n", "x").compute.piece == 64, "Compute.Storage auto and Compute.Piece 64 by default");
+		Check(Throws([&] { Bayesian::ParseConfig("Data: {File: a, Hist: b}\nResponse: {Mode: Matrix2D, File: a, Hist: b}\nCompute: {Storage: csr}\n", "x"); }, "Compute.Storage csr is not known"), "Compute.Storage csr : an error");
+		Check(Throws([&] { Bayesian::ParseConfig("Data: {File: a, Hist: b}\nResponse: {Mode: Matrix2D, File: a, Hist: b}\nCompute: {Piece: 6}\n", "x"); }, "Compute.Piece must be"), "Compute.Piece 6 : an error");
+		// auto : sparse from a quarter of the pieces empty
+		{
+			Bayesian::ResponseSet set(4);
+			std::vector<double> edges;
+			for (int i = 0; i <= 16; ++i) {
+				edges.push_back(i);
+			}
+			set.AddSegment(Bayesian::MakeSegment1D("s", edges), std::vector<double>(16, 1.0), {});
+			std::vector<double> r(16, 1.0);
+			Bayesian::State a;
+			a.index = 1;
+			set.AddState(a, r);
+			Bayesian::ComputeOptions o;
+			const bool dense = not Bayesian::UseSparse(o, set);
+			std::fill(r.begin() + 8, r.end(), 0.0);
+			Bayesian::State b;
+			b.index = 2;
+			set.AddState(b, r);
+			o.storage = "auto";
+			const bool sparse = Bayesian::UseSparse(o, set) and std::fabs(Bayesian::EmptyPieces(set) - 0.25) < 1e-12;
+			o.storage = "dense";
+			const bool forced = not Bayesian::UseSparse(o, set);
+			Check(dense and sparse and forced, "Compute.Storage auto : dense with no piece empty, sparse with a quarter empty ; dense when asked");
+		}
+		if (Bayesian::GpuDevices().empty()) {
+			std::cout << "no OpenCL GPU : the sparse GPU tests are skipped" << std::endl;
+			return;
+		}
+		// the layout really used, and a new response with counts where the stored one has none
+		{
+			Bayesian::ResponseSet set(4);
+			std::vector<double> edges;
+			for (int i = 0; i <= 16; ++i) {
+				edges.push_back(i);
+			}
+			set.AddSegment(Bayesian::MakeSegment1D("s", edges), std::vector<double>(16, 10.0), {});
+			std::vector<double> r(16, 0.0);
+			for (int i = 0; i < 8; ++i) {
+				r[i] = 0.125;
+			}
+			Bayesian::State a;
+			a.index = 1;
+			set.AddState(a, r);
+			Bayesian::State b;
+			b.index = 2;
+			std::vector<double> r2(16, 0.0);
+			r2[13] = 1.0;
+			set.AddState(b, r2);
+			Bayesian::ComputeOptions o;
+			o.device = "gpu";
+			o.piece = 4;
+			o.storage = "sparse";
+			auto gs = Bayesian::MakeBackend(set, o);
+			o.storage = "dense";
+			auto gd = Bayesian::MakeBackend(set, o);
+			Bayesian::RLOptions ro;
+			ro.maxiterations = 50;
+			ro.tolerance = 0.0;
+			ro.historyevery = -1;
+			const auto ws = Bayesian::RichardsonLucy(*gs, set, set.GetData(), ro).weights;
+			const auto wd = Bayesian::RichardsonLucy(*gd, set, set.GetData(), ro).weights;
+			Check(gs->Name().find("by pieces of 4") != std::string::npos and gd->Name().find("by pieces") == std::string::npos and ws == wd, "Storage sparse and dense : the layout asked for, the same weights");
+			std::vector<double> inside = r;
+			inside[3] = 0.5;
+			std::vector<double> outside = r;
+			outside[12] = 0.5;
+			const bool ok = not Throws([&] { gs->SetResponse(0, inside, 1.375); }, "");
+			Check(ok and Throws([&] { gs->SetResponse(0, outside, 1.5); }, "has counts at bin 12, where the stored one has none"), "a new response within the stored pieces is taken ; with counts in an empty piece, an error");
+		}
+		const std::string common = "Range: [50, 4000]\nNormalize: true\nHistory: {Every: 1000}\nIterations: {Max: 300, Tolerance: 0}\n";
+		auto compute = [](const std::string& storage, int piece) {
+			return "Compute: {Device: gpu, Storage: " + storage + ", Piece: " + std::to_string(piece) + "}\n";
+		};
+		// one spectrum : the main fit, the replicas one by one and batched, two piece sizes (12 does not divide the bins)
+		for (const int piece : {64, 12}) {
+			for (const int batch : {1, 12}) {
+				const std::string e = "Errors: {Replicas: 12, Seed: 5, Batch: " + std::to_string(batch) + "}\n";
+				const auto d = Bayesian::RunUnfold(Bayesian::ParseConfig(Matrix(f, f.dir + "/spd.root", common + compute("dense", piece) + e), "spd"));
+				const auto s = Bayesian::RunUnfold(Bayesian::ParseConfig(Matrix(f, f.dir + "/sps.root", common + compute("sparse", piece) + e), "sps"));
+				const double w = WorstWeights(s, d, 1.0), rw = WorstReplica(s, d, 1.0);
+				std::cout << "sparse against dense, Piece " << piece << ", Batch " << batch << " : the fit within " << w << ", each replica within " << rw << std::endl;
+				Check(w < 1e-4 and rw < 1e-4 and s.replicaweights.size() == 12, "sparse against dense (Piece " + std::to_string(piece) + ", Batch " + std::to_string(batch) + ") : the same fit and replicas within 1e-4");
+			}
+		}
+		// three spectra, the triangle, the cascades : batched
+		{
+			const CFiles cf = MakeCascades(base + "/sparse");
+			auto cfg = [&](const std::string& out, const std::string& storage, int batch) {
+				return CascadeConfig(cf, out, "Iterations: {Max: 300, Tolerance: 0}\n" + compute(storage, 64) + Simulated + "Errors: {Replicas: 12, Seed: 8, Batch: " + std::to_string(batch) + "}\n");
+			};
+			for (const int batch : {1, 12}) {
+				const auto d = Bayesian::RunUnfold(Bayesian::ParseConfig(cfg(base + "/sparse/cd.root", "dense", batch), "cd"));
+				const auto s = Bayesian::RunUnfold(Bayesian::ParseConfig(cfg(base + "/sparse/cs.root", "sparse", batch), "cs"));
+				const double w = WorstWeights(s, d, 1e-3), rw = WorstReplica(s, d, 1e-3);
+				std::cout << "three spectra, sparse against dense, Batch " << batch << " : the fit within " << w << ", each replica within " << rw << std::endl;
+				Check(w < 1e-4 and rw < 1e-4, "three spectra and the triangle, sparse against dense (Batch " + std::to_string(batch) + ")");
+			}
+		}
+		// free scales with a prior and resampled backgrounds (new rows uploaded into the stored pieces) : one by one and
+		// batched
+		{
+			const BFiles bf = MakeBackgrounds(f.dir, f);
+			const std::string bgs = "  - {File: " + bf.roomlow + ", Hist: room, Scale: free, Prior: {Mean: 85, Sigma: 3}}\n  - {File: " + bf.daughter + ", Hist: daughter, Scale: free}\n";
+			auto cfg = [&](const std::string& out, const std::string& storage, int batch) {
+				std::string s = BgConfig(f, bf, out, bgs, "Errors: {Replicas: 10, Seed: 9, Batch: " + std::to_string(batch) + "}\n");
+				s.replace(s.find("Compute: {Device: cpu}"), 22, compute(storage, 64).substr(0, compute(storage, 64).size() - 1));
+				const std::string longit = "Iterations: {Max: 40000, Tolerance: 1.0e-11}";
+				s.replace(s.find(longit), longit.size(), "Iterations: {Max: 600, Tolerance: 0}");
+				return s;
+			};
+			for (const int batch : {1, 8}) {
+				const auto d = Bayesian::RunUnfold(Bayesian::ParseConfig(cfg(f.dir + "/sbd.root", "dense", batch), "sbd"));
+				const auto s = Bayesian::RunUnfold(Bayesian::ParseConfig(cfg(f.dir + "/sbs.root", "sparse", batch), "sbs"));
+				const double w = WorstWeights(s, d, 1e-3), rw = WorstReplica(s, d, 1e-3);
+				std::cout << "free scales, resampled backgrounds, sparse against dense, Batch " << batch << " : the fit within " << w << ", each replica within " << rw << std::endl;
+				Check(w < 1e-4 and rw < 1e-4, "free scales, a prior, resampled backgrounds, sparse against dense (Batch " + std::to_string(batch) + ")");
+			}
+		}
+	}
+}
+
 int main() {
 	spdlog::set_level(spdlog::level::warn);
 	TH1::AddDirectory(false);
@@ -1303,6 +1465,7 @@ int main() {
 	TestCascades(dir);
 	TestBackgroundScales(f);
 	TestBatch(f, dir);
+	TestSparse(f, dir);
 	if (std::getenv("GENBAYES_TEST_KEEP")) {
 		std::cout << "the test files are kept in " << dir << std::endl;
 	} else {
