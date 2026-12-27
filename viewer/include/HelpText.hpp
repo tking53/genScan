@@ -155,6 +155,9 @@ PJAL                every banana of the BAN file on its plot and angle, to P and
 DS ID [ILO,IHI] / DSX ID   display for fitting (cursor keys of H CURS)
 PK X,W,ASLO,ASHI    add peaks           PZOT  clear the library      PRP [XLO,XHI]  list it
 BACK X1,Y1 ...      fixed background    BZOT  clear it   PRB  list it    FB / VB  fixed / variable bgd
+SB [ITER N] [SMOOTH M] [DEC] [SCALE] [ADD N]   the fit background is the SNIP background of the whole plot (as SNIP,
+                    2 FWHM, SMOOTH 3/4 ITER) : fixed, SCALE its size free, ADD N polynomial terms (0-3) on top ;
+                    DR warns when the data beside the peaks are off it (an edge within ITER) ; FB or VB go back
 SKIP I1,I2 ...      up to 4 regions left out     NBC N  background terms    WOOD ON/OFF  step under peaks
 FW FWA,FWB,FWC      FWHM = FWA + FWB sqrt(x) + FWC x      WLIM FWLO,FWHI   width limits (factors)
 ASYM ASLO,ASHI      standard asymmetries          ALIM FALO,FAHI  their limits     ECAL ECO,ECA,ECB

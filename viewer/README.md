@@ -223,6 +223,30 @@ SNIP DRAW                    ; the plot with its background again
 
 ITER, the largest clipping window, should be about 2 FWHM: smaller and the background climbs into the peaks (a warning says so). SNIP alone keeps the low side of the noise. On a test spectrum with 50 to 2000 counts per bin it came out 6 to 30 % low; averaging over about 3/4 of ITER first (the default) brought it within a few % and the peak areas within 1 %. Very wide averaging flattens narrow peaks (SMOOTH 41 with ITER 28 lost 1 % of a peak). With few counts it is still low: a flat 2 counts per bin came out 24 % low with SMOOTH 21 and 8 % with 81, and a warning is given when counts per bin times SMOOTH is under 200. The edges of the plot are less reliable, the windows shrink there.
 
+### Fitting on a SNIP background (SB)
+
+`SB` makes GFIT, FIT and LFIT fit their peaks on the SNIP background of the whole plot (the edges of the plot are less reliable, so the whole plot is used, not only the fit region), with the defaults of `SNIP`: ITER 2 FWHM from `FW`, SMOOTH 3/4 of ITER.
+
+```
+SB                    ; fixed : the SNIP background is subtracted, only the peaks are fitted
+SB SCALE              ; its size s is free (one more linear parameter), DR gives s +- ds
+SB ADD 1              ; and 1 to 3 polynomial terms on top
+SB ITER 20 SMOOTH 15  ; set the SNIP windows
+VB                    ; back to the polynomial (NBC), FB to the background points
+```
+
+MFIT takes SB too, each plot with its own SNIP background; DRIFT and CALX build their own fit setups and keep their polynomial.
+
+Where it helps and where it does not, on test spectra with a 20000 count peak (FWHM 18.8) on a falling continuum:
+
+| | region 950-1050 | 850-1180 | 700-1300 |
+|---|---|---|---|
+| GFIT (2 terms) | 19810 | 19697 | 19085 |
+| FIT NBC 3 | 19868 | 19955 | 19945 |
+| SB | 19999 | 19999 | 19999 |
+
+On a smooth continuum the SB area does not depend on the region. With a Compton-edge-like step 100 channels above the peak, SNIP clips the shoulder of the step as if it were a peak and the background comes out 27 % low under the peak (SB gave 25000, SB SCALE 20300 to 22400 depending on the region, the polynomial 19764 to 22320). So DR checks the data against the fitted background on each side of the peaks (points more than 1.5 FWHM from every peak) and warns when either side is off by more than 3 sigma and 3 %; MFIT gives such a plot the status `bkg off`. A free size (SCALE) does not hide it: the data are then over on one side and under on the other. With SB fixed, the area errors are those of the counts alone.
+
 ## Not included
 - Zeroing.
 - damm's other .his file editing (HOU, HGEN, HSET, HRAN, HZOT, FADD ...): use GenHMerge or ROOT macros.

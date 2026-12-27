@@ -2179,6 +2179,81 @@ namespace {
 		Check(s.ErrorCount() == errors + 5, "SNIP : a 2D plot, ITER 0, a plot not there, ITER too wide and a bad option are errors");
 	}
 
+	void TestSb(const std::string& dir) {
+		const std::string path = dir + "/sb.root";
+		TRandom3 rng(4242);
+		{
+			TFile f(path.c_str(), "RECREATE");
+			// Sedge : a peak on a falling continuum with a Compton-edge step just above it ; Ssmooth : without the step
+			for (int k = 0; k < 2; ++k) {
+				TH1D h(k == 0 ? "Sedge" : "Ssmooth", "", 4096, 0, 4096);
+				for (int b = 1; b <= 4096; ++b) {
+					const double x = h.GetBinCenter(b);
+					const double bg = k == 0 ? 3000.0 * std::exp(-x / 300.0) + 100.0 * std::erfc((x - 1100.0) / 30.0) + 40.0 : 3000.0 * std::exp(-x / 300.0) + 40.0 + 0.02 * x;
+					h.SetBinContent(b, rng.Poisson(bg + 2e4 / (8.0 * std::sqrt(2.0 * M_PI)) * std::exp(-0.5 * std::pow((x - 1000.0) / 8.0, 2))));
+				}
+				h.Write();
+			}
+		}
+		std::vector<std::string> out;
+		Viewer::Session s([&out](const std::string& l) { out.push_back(l); }, true);
+		auto area = [&]() { return s.GetFit().last.valid and not s.GetFit().last.peaks.empty() ? s.GetFit().last.peaks[0].area : -1.0; };
+		Run(s, {"IN " + path, "FW 18.84,0,0", "PZOT", "PK 1000"}, out);
+		// the polynomial against SB on the smooth continuum, three regions
+		double plo = 1e9, phi = -1e9, slo = 1e9, shi = -1e9;
+		bool warned = false;
+		for (const std::string region : {"950 1050", "850 1180", "700 1300"}) {
+			Run(s, {"VB", "GFIT Ssmooth " + region}, out);
+			plo = std::min(plo, area());
+			phi = std::max(phi, area());
+			const size_t n0 = out.size();
+			Run(s, {"SB", "FIT Ssmooth " + region, "DR"}, out);
+			slo = std::min(slo, area());
+			shi = std::max(shi, area());
+			for (size_t i = n0; i < out.size(); ++i) {
+				warned = warned or out[i].find("warning : ") != std::string::npos;
+			}
+		}
+		std::cout << "SB on a smooth continuum : the area " << slo << " to " << shi << " with SB, " << plo << " to " << phi << " with the GFIT polynomial (true 20000)" << std::endl;
+		Check(std::fabs(slo / 2e4 - 1.0) < 0.02 and std::fabs(shi / 2e4 - 1.0) < 0.02 and shi - slo < phi - plo and not warned and Contains(out, "BGD$ SNIP (ITER 38, SMOOTH 29) fixed"), "SB : on a smooth continuum the area is right whatever the region, no warning");
+		Run(s, {"SB SCALE", "FIT Ssmooth 850 1180", "DR"}, out);
+		Check(s.GetFit().last.snipfree and std::fabs(s.GetFit().last.snipscale - 1.0) < 0.05 and s.GetFit().last.dsnipscale > 0.0 and Contains(out, " x 1.0"), "SB SCALE : the size of the SNIP background free, near 1 on a smooth continuum");
+		// the edge : SNIP clips the shoulder of the step, the check beside the peak says so
+		const size_t n1 = out.size();
+		Run(s, {"SB", "FIT Sedge 950 1050", "DR"}, out);
+		bool below = false, above = false;
+		for (size_t i = n1; i < out.size(); ++i) {
+			below = below or out[i].find("warning : below the peaks the data are") != std::string::npos;
+			above = above or out[i].find("warning : above the peaks the data are") != std::string::npos;
+		}
+		Check(above and area() > 1.1 * 2e4, "SB near an edge : the SNIP background is too low and a warning says so, below or above the peaks");
+		Run(s, {"SB SCALE", "FIT Sedge 850 1180"}, out);
+		double rel = 0.0, sig = 0.0;
+		Check(s.GetFit().last.BesideOff(0, rel, sig) or s.GetFit().last.BesideOff(1, rel, sig), "SB SCALE near an edge : the free size does not hide it, one side is off");
+		Run(s, {"SB ADD 1", "FIT Sedge 950 1050", "DR"}, out);
+		Check(s.GetFit().last.bkg.size() == 1 and Contains(out, "fixed : the area errors are those of the counts, the background has none + (t ="), "SB ADD 1 : a polynomial term on top");
+		Run(s, {"SB ITER 20 SMOOTH 15 DEC", "FIT Ssmooth 950 1050", "DR"}, out);
+		Check(s.GetFit().last.snipiter == 20 and s.GetFit().last.snipsmooth == 15 and s.GetFit().snipdec, "SB ITER, SMOOTH and DEC");
+		Run(s, {"VB"}, out);
+		Check(not s.GetFit().snipbkg and not s.GetFit().fixedbkg, "VB goes back to the polynomial");
+		Run(s, {"SB", "FB"}, out);
+		Check(not s.GetFit().snipbkg and s.GetFit().fixedbkg, "FB goes back to the background points");
+		// MFIT takes SB, the SNIP of each plot
+		Run(s, {"SB", "MFIT Ssmooth Sedge 950,1050 FIT"}, out);
+		Check(s.GetMfit().size() == 2 and s.GetMfit()[0].status == "ok" and s.GetMfit()[1].status == "bkg off" and Contains(out, "bkg off : SB"), "MFIT with SB : each plot its own SNIP, the edge is bkg off");
+		// SAVE keeps SB
+		Run(s, {"SB SCALE ADD 1 ITER 30", "SAVE " + dir + "/sb.cmd"}, out);
+		std::vector<std::string> out2;
+		Viewer::Session b([&out2](const std::string& l) { out2.push_back(l); }, true);
+		Run(b, {"CMD " + dir + "/sb.cmd"}, out2);
+		Check(b.GetFit().snipbkg and b.GetFit().snipscale and b.GetFit().snipadd == 1 and b.GetFit().snipiter == 30, "SAVE keeps SB and its options");
+		Run(s, {"FSTAT"}, out);
+		Check(Contains(out, "SB SCALE ADD 1"), "FSTAT shows SB");
+		const int errors = s.ErrorCount();
+		Run(s, {"SB ITER 0", "SB ADD 5", "SB WIDE", "SB SMOOTH x", "SB ITER 3000", "FIT Ssmooth 950 1050"}, out);
+		Check(s.ErrorCount() == errors + 5, "SB : ITER 0, ADD 5, a bad option, a bad SMOOTH and a fit with ITER too wide are errors");
+	}
+
 	void TestMfit(const std::string& dir) {
 		const std::string path = dir + "/mfit.root";
 		{
@@ -2431,6 +2506,7 @@ int main() {
 	TestMfit(dir);
 	TestDecay(dir);
 	TestSnip(dir);
+	TestSb(dir);
 	TestSave(dir);
 	// GENVIEWER_TEST_KEEP keeps the files, to look at the PNGs
 	if (std::getenv("GENVIEWER_TEST_KEEP") == nullptr) {

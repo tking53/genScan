@@ -366,6 +366,9 @@ namespace Viewer {
 		f << "DPX " << Num(fit.xstep) << "," << Num(fit.dxmax) << "\n";
 		f << "VX " << VaryName(fit.vx) << "\nVW " << VaryName(fit.vw) << "\nVALO " << VaryName(fit.valo) << "\nVAHI " << VaryName(fit.vahi) << "\n";
 		f << (fit.fixedbkg ? "FB" : "VB") << "\n";
+		if (fit.snipbkg) {
+			f << "SB" << (fit.snipiter > 0 ? " ITER " + std::to_string(fit.snipiter) : std::string()) << (fit.snipsmooth > 0 ? " SMOOTH " + std::to_string(fit.snipsmooth) : std::string()) << (fit.snipdec ? " DEC" : "") << (fit.snipscale ? " SCALE" : "") << (fit.snipadd > 0 ? " ADD " + std::to_string(fit.snipadd) : std::string()) << "\n";
+		}
 		f << (fit.markers ? "MON" : "MOF") << "\n";
 		f << (fit.dispmode == 0 ? "DFI" : fit.dispmode == 1 ? "DPK" : "DPPB") << "\n";
 		f << "PKBASE " << (fit.peaklow ? "LOW" : "ZERO") << "\n";

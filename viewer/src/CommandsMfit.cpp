@@ -182,7 +182,9 @@ namespace Viewer {
 				nopeak = nopeak or not (p.area > 0.0 and p.area > 3.0 * p.darea);
 				row.peaks.push_back(p);
 			}
-			row.status = nopeak ? "no peak" : pinned ? "pinned" : (row.ndf > 0 and row.chi2 / row.ndf > 5.0) ? "poor fit" : "ok";
+			double rel0 = 0.0, sig0 = 0.0, rel1 = 0.0, sig1 = 0.0;
+			const bool bkgoff = r.BesideOff(0, rel0, sig0) or r.BesideOff(1, rel1, sig1);
+			row.status = nopeak ? "no peak" : pinned ? "pinned" : bkgoff ? "bkg off" : (row.ndf > 0 and row.chi2 / row.ndf > 5.0) ? "poor fit" : "ok";
 			this->Mfit.push_back(row);
 		}
 		f.peaks = library;
@@ -197,6 +199,9 @@ namespace Viewer {
 		}
 		if (counts.count("pinned")) {
 			out << "\npinned : a position DXMAX (" << FormatValue(f.dxmax, 4) << ") from its start or a width at WLIM ; DPX STEP,DXMAX widens it, TRACK follows gain differences";
+		}
+		if (counts.count("bkg off")) {
+			out << "\nbkg off : SB's SNIP background is off the data beside the peaks (an edge within ITER) ; SHOW N and DR give the side, a smaller SB ITER, SB ADD N or VB";
 		}
 		out << "\nMFIT shows the table, MFIT DRAW X the positions, MFIT SHOW N one plot";
 		this->Out(out.str());

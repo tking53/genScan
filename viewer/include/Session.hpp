@@ -31,8 +31,6 @@
 class TPad;
 
 namespace Viewer {
-	/// the SNIP background (PeakLocator's SNIPBackground), the spectrum averaged over smooth bins first when smooth > 1
-	std::vector<double> SnipBackground(const std::vector<double>& y, int iter, bool decreasing, int smooth);
 
 	class Render;
 

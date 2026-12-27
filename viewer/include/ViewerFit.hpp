@@ -70,6 +70,16 @@ namespace Viewer {
 		double scale = 1.0;
 		bool fixedbkg = false;
 		std::vector<std::pair<double, double>> bkgpoints;
+		/// SB : the SNIP background at the points of the fit, times snipscale (free with SB SCALE), plus bkg as ADD terms
+		bool snip = false;
+		std::vector<std::pair<double, double>> snippoints;
+		double snipscale = 1.0, dsnipscale = 0.0;
+		bool snipfree = false;
+		int snipiter = 0, snipsmooth = 0;
+		/// SB : data less the fitted background beside the peaks (1.5 FWHM away), below [0] and above [1] them :
+		/// its mean per bin, error, the mean background, points
+		double besidemean[2] = {0.0, 0.0}, besideerr[2] = {0.0, 0.0}, besidebkg[2] = {0.0, 0.0};
+		int besiden[2] = {0, 0};
 		double wood = 0.0;
 		double chi2 = 0.0;
 		double qfn = 0.0;
@@ -78,6 +88,8 @@ namespace Viewer {
 		bool converged = true;
 
 		double Background(double x) const;
+		/// SB : the data beside the peaks on side s (0 below, 1 above) off the background by more than 3 sigma and 3 %
+		bool BesideOff(int s, double& rel, double& sigma) const;
 		double Peak(size_t k, double x) const;
 		double Wood(double x) const;
 		double Total(double x) const;
@@ -101,6 +113,10 @@ namespace Viewer {
 		double del, delfac;
 		int ndel;
 		bool fixedbkg;
+		/// SB : the background is the SNIP background of the whole plot ; 0 for ITER and SMOOTH : 2 FWHM, 3/4 ITER
+		bool snipbkg;
+		int snipiter, snipsmooth, snipadd;
+		bool snipdec, snipscale;
 		Vary vx, vw, valo, vahi;
 		bool markers;
 		/// DFI 0, DPK 1, DPPB 2
@@ -129,6 +145,11 @@ namespace Viewer {
 	double PeakShape(double x, double x0, double fwhm, double aslo, double ashi);
 	/// the integral of the shape over x
 	double ShapeIntegral(double fwhm, double aslo, double ashi);
+
+	/// the SNIP background (PeakLocator's SNIPBackground), the spectrum averaged over smooth bins first when smooth > 1
+	std::vector<double> SnipBackground(const std::vector<double>& y, int iter, bool decreasing, int smooth);
+	/// the default SMOOTH for an ITER : 3/4 of it, odd
+	int SnipSmooth(int iter);
 
 	/// fits his between lo and hi (axis values), message tells why it failed
 	FitResult DoFit(const TH1& his, double lo, double hi, const FitSetup& setup, FitMethod method, std::string& message);

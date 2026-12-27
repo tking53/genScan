@@ -9,6 +9,7 @@
 #include "Math/Functor.h"
 #include "Minuit2/Minuit2Minimizer.h"
 
+#include "PeakLocator.hpp"
 #include "ViewerCommand.hpp"
 #include "ViewerFit.hpp"
 
@@ -146,6 +147,12 @@ namespace Viewer {
 		delfac(0.25),
 		ndel(3),
 		fixedbkg(false),
+		snipbkg(false),
+		snipiter(0),
+		snipsmooth(0),
+		snipadd(0),
+		snipdec(false),
+		snipscale(false),
 		vx(Vary::CIND),
 		vw(Vary::CLOC),
 		valo(Vary::FIX),
@@ -191,13 +198,24 @@ namespace Viewer {
 			return Interpolate(this->bkgpoints, x);
 		}
 		const double t = (x - this->center) / this->scale;
-		double sum = 0.0;
+		double sum = this->snip ? this->snipscale * Interpolate(this->snippoints, x) : 0.0;
 		double p = 1.0;
 		for (double c : this->bkg) {
 			sum += c * p;
 			p *= t;
 		}
 		return sum;
+	}
+
+	bool FitResult::BesideOff(int s, double& rel, double& sigma) const {
+		rel = 0.0;
+		sigma = 0.0;
+		if (not this->snip or s < 0 or s > 1 or this->besiden[s] < 5 or this->besideerr[s] <= 0.0) {
+			return false;
+		}
+		rel = this->besidebkg[s] > 0.0 ? this->besidemean[s] / this->besidebkg[s] : 0.0;
+		sigma = this->besidemean[s] / this->besideerr[s];
+		return std::fabs(sigma) > 3.0 and std::fabs(rel) > 0.03;
 	}
 
 	double FitResult::Peak(size_t k, double x) const {
@@ -222,6 +240,30 @@ namespace Viewer {
 			sum += this->Peak(k, x);
 		}
 		return sum;
+	}
+
+	//------------------------------------------------------------------ SNIP
+
+	std::vector<double> SnipBackground(const std::vector<double>& y, int iter, bool decreasing, int smooth) {
+		std::vector<double> in(y);
+		if (smooth > 1) {
+			// a moving average over smooth bins (shorter at the edges) before the clipping
+			const int h = smooth / 2;
+			const int n = static_cast<int>(y.size());
+			std::vector<double> cs(y.size() + 1, 0.0);
+			for (int ii = 0; ii < n; ++ii) {
+				cs[ii + 1] = cs[ii] + y[ii];
+			}
+			for (int ii = 0; ii < n; ++ii) {
+				const int a = std::max(0, ii - h), b = std::min(n - 1, ii + h);
+				in[ii] = (cs[b + 1] - cs[a]) / static_cast<double>(b - a + 1);
+			}
+		}
+		return PeakFinding::SNIPBackground(in, iter, decreasing);
+	}
+
+	int SnipSmooth(int iter) {
+		return std::max(1, static_cast<int>(std::lround(0.75 * iter)) | 1);
 	}
 
 	//------------------------------------------------------------------ the fit
@@ -299,11 +341,38 @@ namespace Viewer {
 			message = "GFIT fits at most 5 peaks, there are " + std::to_string(peaks.size()) + " in the range";
 			return result;
 		}
-		const bool fixedbkg = setup.fixedbkg and not setup.bkgpoints.empty();
-		if (setup.fixedbkg and setup.bkgpoints.empty()) {
+		const bool snip = setup.snipbkg;
+		const bool fixedbkg = not snip and setup.fixedbkg and not setup.bkgpoints.empty();
+		if (not snip and setup.fixedbkg and setup.bkgpoints.empty()) {
 			message = "FB needs background points (BACK or the B cursor key), using a variable background";
 		}
-		const int nbc = fixedbkg ? 0 : (method == FitMethod::GFIT ? 2 : std::max(0, setup.nbc));
+		const int nbc = snip ? std::clamp(setup.snipadd, 0, 3) : fixedbkg ? 0 : (method == FitMethod::GFIT ? 2 : std::max(0, setup.nbc));
+		// SB : the SNIP background of the whole plot (its edges are less reliable), at the points of the fit
+		std::vector<double> snipat;
+		if (snip) {
+			const int n = ax->GetNbins();
+			int iter = setup.snipiter;
+			if (iter <= 0) {
+				iter = std::max(1, static_cast<int>(std::lround(2.0 * setup.StdWidth(0.5 * (lo + hi)) / result.binwidth)));
+			}
+			const int smooth = setup.snipsmooth > 0 ? setup.snipsmooth : SnipSmooth(iter);
+			if (3 * iter > n) {
+				message = "SB : ITER " + std::to_string(iter) + " is too wide for " + std::to_string(n) + " bins (a third of them at most)";
+				return result;
+			}
+			std::vector<double> y(static_cast<size_t>(n));
+			for (int bb = 1; bb <= n; ++bb) {
+				y[static_cast<size_t>(bb - 1)] = his.GetBinContent(bb);
+			}
+			const auto bkg = SnipBackground(y, iter, setup.snipdec, smooth);
+			for (const auto& p : pts) {
+				const int bb = std::clamp(ax->FindFixBin(p.x), 1, n);
+				snipat.push_back(bkg[static_cast<size_t>(bb - 1)]);
+				result.snippoints.push_back({p.x, bkg[static_cast<size_t>(bb - 1)]});
+			}
+			result.snipiter = iter;
+			result.snipsmooth = smooth;
+		}
 		std::vector<std::pair<double, double>> bkgpoints = setup.bkgpoints;
 		std::sort(bkgpoints.begin(), bkgpoints.end());
 
@@ -362,6 +431,7 @@ namespace Viewer {
 		}
 		const int bkgcol = ncol;
 		ncol += nbc;
+		const int snipcol = (snip and setup.snipscale) ? ncol++ : -1;
 		const int woodcol = setup.wood and not peaks.empty() ? ncol++ : -1;
 
 		const int nlinear = ncol;
@@ -451,7 +521,7 @@ namespace Viewer {
 			const size_t np = pts.size();
 			std::vector<double> target(np);
 			for (size_t ii = 0; ii < np; ++ii) {
-				target[ii] = pts[ii].y - (fixedbkg ? Interpolate(bkgpoints, pts[ii].x) : 0.0);
+				target[ii] = pts[ii].y - (fixedbkg ? Interpolate(bkgpoints, pts[ii].x) : 0.0) - ((snip and snipcol < 0) ? snipat[ii] : 0.0);
 			}
 			auto fill = [&](Eigen::MatrixXd& a, int ncols, const std::vector<double>& woodheights) {
 				a = Eigen::MatrixXd::Zero(static_cast<long>(np), ncols);
@@ -467,6 +537,9 @@ namespace Viewer {
 					for (int j = 0; j < nbc; ++j) {
 						a(static_cast<long>(ii), bkgcol + j) = p;
 						p *= t;
+					}
+					if (snipcol >= 0) {
+						a(static_cast<long>(ii), snipcol) = snipat[ii];
 					}
 					if (woodcol >= 0 and ncols > woodcol) {
 						double sum = 0.0;
@@ -578,6 +651,12 @@ namespace Viewer {
 			result.bkg.push_back(lin.coef[static_cast<size_t>(bkgcol + j)]);
 		}
 		result.wood = (woodcol >= 0) ? lin.coef[static_cast<size_t>(woodcol)] : 0.0;
+		result.snip = snip;
+		result.snipfree = snipcol >= 0;
+		if (snipcol >= 0) {
+			result.snipscale = lin.coef[static_cast<size_t>(snipcol)];
+			result.dsnipscale = std::sqrt(std::max(lin.err2[static_cast<size_t>(snipcol)], 0.0) * result.qfn);
+		}
 		const double errscale = std::sqrt(result.qfn);
 		for (size_t k = 0; k < fitted.size(); ++k) {
 			FitResultPeak rp;
@@ -604,6 +683,36 @@ namespace Viewer {
 				}
 			}
 			result.peaks.push_back(rp);
+		}
+		if (snip) {
+			// the background against the data where there are no peaks, below and above them : an edge within ITER
+			// pulls SNIP under the data, a free size then leaves it over on one side and under on the other
+			double first = hi, last = lo;
+			for (const auto& q : result.peaks) {
+				first = std::min(first, q.x - 1.5 * q.w);
+				last = std::max(last, q.x + 1.5 * q.w);
+			}
+			double sum[2] = {0.0, 0.0}, var[2] = {0.0, 0.0}, bsum[2] = {0.0, 0.0};
+			int n[2] = {0, 0};
+			for (const auto& p : pts) {
+				const int side = p.x < first ? 0 : p.x > last ? 1 : -1;
+				if (side < 0) {
+					continue;
+				}
+				const double b = result.Background(p.x) + result.Wood(p.x);
+				sum[side] += p.y - b;
+				var[side] += std::max(p.y, 1.0);
+				bsum[side] += b;
+				++n[side];
+			}
+			for (int s = 0; s < 2; ++s) {
+				result.besiden[s] = n[s];
+				if (n[s] > 0) {
+					result.besidemean[s] = sum[s] / n[s];
+					result.besideerr[s] = std::sqrt(var[s]) / n[s];
+					result.besidebkg[s] = bsum[s] / n[s];
+				}
+			}
 		}
 		result.valid = true;
 		return result;

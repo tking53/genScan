@@ -112,8 +112,51 @@ namespace Viewer {
 			this->Out("DEL sets the first step of the widths and asymmetries, Minuit2 picks the later steps itself");
 		} else if (v == "VB") {
 			f.fixedbkg = false;
+			f.snipbkg = false;
 		} else if (v == "FB") {
 			f.fixedbkg = true;
+			f.snipbkg = false;
+		} else if (v == "SB") {
+			// the SNIP background : ITER N, SMOOTH M, DEC, SCALE, ADD N
+			int iter = 0, smooth = 0, add = 0;
+			bool dec = false, free = false;
+			auto whole = [&](size_t ii, const std::string& usage, int lowest) {
+				if (not has(ii)) {
+					throw std::runtime_error(usage);
+				}
+				const double x = number(ii);
+				if (x < lowest or x != std::floor(x)) {
+					throw std::runtime_error(usage);
+				}
+				return static_cast<int>(x);
+			};
+			for (size_t ii = 0; ii < cmd.args.size(); ++ii) {
+				const std::string o = cmd.Upper(ii);
+				if (o == "ITER") {
+					iter = whole(++ii, "ITER N : the largest SNIP window in bins, 1 or more", 1);
+				} else if (o == "SMOOTH") {
+					smooth = whole(++ii, "SMOOTH M : the bins averaged before clipping, 1 (none) or more", 1);
+				} else if (o == "ADD") {
+					add = whole(++ii, "ADD N : 0 to 3 polynomial terms on top of the SNIP background", 0);
+					if (add > 3) {
+						throw std::runtime_error("ADD N : 0 to 3 polynomial terms on top of the SNIP background");
+					}
+				} else if (o == "DEC") {
+					dec = true;
+				} else if (o == "SCALE") {
+					free = true;
+				} else {
+					throw std::runtime_error("SB [ITER N] [SMOOTH M] [DEC] [SCALE] [ADD N] : " + cmd.args[ii] + " is not an option");
+				}
+			}
+			f.snipbkg = true;
+			f.fixedbkg = false;
+			f.snipiter = iter;
+			f.snipsmooth = smooth;
+			f.snipadd = add;
+			f.snipdec = dec;
+			f.snipscale = free;
+			this->Out("SB : the fits take the SNIP background of the whole plot (ITER " + (iter > 0 ? std::to_string(iter) : std::string("2 FWHM")) + ", SMOOTH " + (smooth > 0 ? std::to_string(smooth) : std::string("3/4 ITER")) + (dec ? ", DEC" : "") + ")" + (free ? ", its size free" : ", fixed") + (add > 0 ? ", " + std::to_string(add) + " polynomial terms on top" : "") + " ; FB or VB go back");
 		} else if (v == "VX" or v == "VW" or v == "VALO" or v == "VAHI") {
 			Vary kind;
 			if (not ParseVary(cmd.Upper(0), kind)) {
@@ -183,7 +226,7 @@ namespace Viewer {
 		} else if (v == "FSTAT") {
 			std::ostringstream out;
 			out << "FW " << FormatValue(f.fwa) << "," << FormatValue(f.fwb) << "," << FormatValue(f.fwc) << "  WLIM " << FormatValue(f.fwlo) << "," << FormatValue(f.fwhi) << "  ASYM " << FormatValue(f.aslo) << "," << FormatValue(f.ashi) << "  ALIM " << FormatValue(f.falo) << "," << FormatValue(f.fahi) << "\n";
-			out << "NBC " << f.nbc << "  WOOD " << (f.wood ? "ON" : "OFF") << "  " << (f.fixedbkg ? "FB" : "VB") << "  DPX " << FormatValue(f.xstep) << "," << FormatValue(f.dxmax) << "  DEL " << FormatValue(f.del) << "\n";
+			out << "NBC " << f.nbc << "  WOOD " << (f.wood ? "ON" : "OFF") << "  " << (f.snipbkg ? "SB" + std::string(f.snipscale ? " SCALE" : "") + (f.snipadd > 0 ? " ADD " + std::to_string(f.snipadd) : "") : f.fixedbkg ? "FB" : "VB") << "  DPX " << FormatValue(f.xstep) << "," << FormatValue(f.dxmax) << "  DEL " << FormatValue(f.del) << "\n";
 			out << "VX " << VaryName(f.vx) << "  VW " << VaryName(f.vw) << "  VALO " << VaryName(f.valo) << "  VAHI " << VaryName(f.vahi) << "  RELI " << (f.relion ? "ON" : "OFF") << "\n";
 			out << (f.dispmode == 0 ? "DFI" : f.dispmode == 1 ? "DPK" : "DPPB") << "  PKBASE " << (f.peaklow ? "LOW" : "ZERO") << "\n";
 			out << f.peaks.size() << " peaks, " << f.bkgpoints.size() << " background points, " << f.skip.size() << " skip regions";
@@ -211,10 +254,24 @@ namespace Viewer {
 				out << (v == "PR" ? "FIT$" : "    ") << std::setw(4) << k + 1 << std::setw(10) << FormatValue(p.x, 7) << std::setw(9) << FormatValue(p.dx, 3) << std::setw(10) << FormatValue(energy(p.x), 7) << std::setw(10) << FormatValue(p.w, 5) << std::setw(9) << FormatValue(p.aslo, 4) << std::setw(9) << FormatValue(p.ashi, 4) << std::setw(14) << FormatValue(p.area, 8) << std::setw(8) << FormatValue(pce, 3) << "\n";
 			}
 			out << "QFN " << FormatValue(r.qfn, 5) << "  (chi2 " << FormatValue(r.chi2, 6) << " for " << r.npoints - r.nfree << " degrees of freedom)";
-			if (not r.fixedbkg) {
-				out << "\nBGD$ (t = (x - " << FormatValue(r.center) << ") / " << FormatValue(r.scale) << ")";
+			if (r.snip) {
+				out << "\nBGD$ SNIP (ITER " << r.snipiter << ", SMOOTH " << r.snipsmooth << ")";
+				if (r.snipfree) {
+					out << " x " << FormatValue(r.snipscale, 5) << " +- " << FormatValue(r.dsnipscale, 3);
+				} else {
+					out << " fixed : the area errors are those of the counts, the background has none";
+				}
+			}
+			if (not r.fixedbkg and not r.bkg.empty()) {
+				out << (r.snip ? " +" : "\nBGD$") << " (t = (x - " << FormatValue(r.center) << ") / " << FormatValue(r.scale) << ")";
 				for (size_t j = 0; j < r.bkg.size(); ++j) {
 					out << " " << FormatValue(r.bkg[j], 6) << (j > 0 ? " t^" + std::to_string(j) : "");
+				}
+			}
+			for (int s = 0; s < 2; ++s) {
+				double rel = 0.0, sig = 0.0;
+				if (r.BesideOff(s, rel, sig)) {
+					out << "\nwarning : " << (s == 0 ? "below" : "above") << " the peaks the data are " << FormatValue(100.0 * std::fabs(rel), 3) << " % " << (rel > 0 ? "over" : "under") << " the SNIP background (" << FormatValue(std::fabs(sig), 3) << " sigma, " << r.besiden[s] << " points) : an edge or a shape within ITER " << r.snipiter << " bins of the peaks ; a smaller SB ITER, SB ADD N, or VB";
 				}
 			}
 			if (v == "PR") {

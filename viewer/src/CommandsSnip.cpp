@@ -7,24 +7,6 @@
 #include "Session.hpp"
 
 namespace Viewer {
-	std::vector<double> SnipBackground(const std::vector<double>& y, int iter, bool decreasing, int smooth) {
-		std::vector<double> in(y);
-		if (smooth > 1) {
-			// a moving average over smooth bins (shorter at the edges) before the clipping
-			const int h = smooth / 2;
-			const int n = static_cast<int>(y.size());
-			std::vector<double> cs(y.size() + 1, 0.0);
-			for (int ii = 0; ii < n; ++ii) {
-				cs[ii + 1] = cs[ii] + y[ii];
-			}
-			for (int ii = 0; ii < n; ++ii) {
-				const int a = std::max(0, ii - h), b = std::min(n - 1, ii + h);
-				in[ii] = (cs[b + 1] - cs[a]) / static_cast<double>(b - a + 1);
-			}
-		}
-		return PeakFinding::SNIPBackground(in, iter, decreasing);
-	}
-
 	void Session::SnipCommand(const CommandLine& cmd) {
 		if (not cmd.args.empty() and cmd.Upper(0) == "DRAW") {
 			if (not this->SnipPlot) {
@@ -97,7 +79,7 @@ namespace Viewer {
 		// about 3/4 of ITER first brings it to a few %, SMOOTH 1 is SNIP as FIND uses it
 		const bool smoothdefault = smooth == 0;
 		if (smoothdefault) {
-			smooth = std::max(1, static_cast<int>(std::lround(0.75 * iter)) | 1);
+			smooth = SnipSmooth(iter);
 		}
 		if (3 * iter > n) {
 			throw std::runtime_error("ITER " + std::to_string(iter) + " is too wide for " + std::to_string(n) + " bins (a third of them at most)");
