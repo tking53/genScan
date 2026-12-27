@@ -1,10 +1,12 @@
 // GenBayesBench : the time of an iteration on the CPU and the GPU at a size given on the command line (not installed,
-// not in ctest) : GenBayesBench [states 4000] [cpu iterations 20] [gpu iterations 1000]
+// not in ctest) : GenBayesBench [states 4000] [cpu iterations 20] [gpu iterations 1000] [packed]
+// packed : the two 2D spectra as their lower triangles (Triangle: lower), 14365 cells each instead of 28672
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
 #include <random>
+#include <string>
 #include <vector>
 
 #include <spdlog/spdlog.h>
@@ -13,20 +15,29 @@
 #include "ResponseSet.hpp"
 #include "RichardsonLucy.hpp"
 
+namespace {
+	int n1default() {
+		return 8192;
+	}
+}
+
 int main(int argc, char* argv[]) {
 	const int m = argc > 1 ? std::atoi(argv[1]) : 4000;
 	const int cpuit = argc > 2 ? std::atoi(argv[2]) : 20;
 	const int gpuit = argc > 3 ? std::atoi(argv[3]) : 1000;
 	spdlog::set_level(spdlog::level::warn);
-	// one 1D spectrum of 8192 bins and two 2D of 28672 cells (a triangle of 239 x 239 : the upper half 0), flattened
-	const int n1 = 8192, side = 239, n2 = side * (side + 1) / 2 * 2;
-	const int n = n1 + 2 * 28672;
+	const bool packed = argc > 4 and std::string(argv[4]) == "packed";
+	// one 1D spectrum of 8192 bins and two 2D of 28672 cells (about 169 x 169), flattened ; packed : only y <= x of
+	// each, 169 x 170 / 2 cells
+	const int n1 = n1default(), side = 169;
+	const int n2 = packed ? side * (side + 1) / 2 : 28672;
+	const int n = n1 + 2 * n2;
 	Bayesian::ResponseSet set;
-	Bayesian::Segment seg;
-	seg.name = "bench";
+	std::vector<double> edges;
 	for (int i = 0; i <= n; ++i) {
-		seg.edges.push_back(i);
+		edges.push_back(i);
 	}
+	Bayesian::Segment seg = Bayesian::MakeSegment1D("bench", edges);
 	std::mt19937_64 rng(1);
 	std::vector<double> truth(m, 0.0);
 	for (int j = 0; j < m; j += 97) {
@@ -46,8 +57,8 @@ int main(int argc, char* argv[]) {
 		}
 		// the 2D parts : cells (a, b) with b <= a, the response spread over all of them (dense : the worst case)
 		for (int part = 0; part < 2; ++part) {
-			const int off = n1 + part * 28672;
-			for (int c = 0; c < 28672; ++c) {
+			const int off = n1 + part * n2;
+			for (int c = 0; c < n2; ++c) {
 				s.r[off + c] = 1.0e-6 * (1.0 + std::sin(0.001 * c * (j + 1) + part));
 			}
 		}
@@ -65,7 +76,6 @@ int main(int argc, char* argv[]) {
 		set.AddState(std::move(s));
 	}
 	std::cout << m << " states x " << n << " bins (" << static_cast<double>(m) * n * 4 / 1048576.0 << " MB as float)" << std::endl;
-	(void)n2;
 	auto run = [&](Bayesian::RLBackend& b, int iterations, const char* what) {
 		Bayesian::RLOptions o;
 		o.maxiterations = iterations;

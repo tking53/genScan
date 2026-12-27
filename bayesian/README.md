@@ -1,6 +1,6 @@
 # GenBayesUnfold
 
-Richardson-Lucy (Bayesian) unfolding of a measured spectrum with a set of response functions, from a yaml config.
+Richardson-Lucy (Bayesian) unfolding of measured spectra (TH1 and TH2, together) with a set of response functions, from a yaml config : the weights of the response functions and, for cascades, the β-feeding of each level.
 
     GenBayesUnfold -c config.yaml [-o prefix]
 
@@ -12,11 +12,13 @@ Each response function (a *state*) j has a response R_ij in every measured bin i
 
     w_j  <-  w_j / (sum_i R_ij)  *  sum_i R_ij d_i / f_i
 
-from a flat start scaled so that the folded sum is the data's. The weights stay positive and, without a background, the folded sum stays the data's. It stops after Iterations.Max, or when chi2 changes by less than Iterations.Tolerance (relative) from one iteration to the next, or when chi2/ndf reaches Iterations.Chi2Target ; the log says which. chi2 is Pearson's, (d - f)^2 / f over the bins with f > 0, and ndf the bins fitted less the number of states. Richardson-Lucy fits the noise more and more as it goes on : watch chi2_iter and weights_history, and stop at chi2/ndf about 1 (Chi2Target) when the weights start to oscillate.
+from a flat start scaled so that the folded sum is the data's. The weights stay positive and, without a background, the folded sum stays the data's. It stops after Iterations.Max, or when chi2 changes by less than Iterations.Tolerance (relative) from one iteration to the next, or when chi2/ndf reaches Iterations.Chi2Target ; the log says which. chi2 is Pearson's, (d - f)^2 / f over the bins with f > 0, and ndf the bins fitted less the number of states. Richardson-Lucy fits the noise more and more as it goes on : watch chi2_iter and weights_history, and stop at chi2/ndf about 1 (Chi2Target) when the weights start to oscillate. With TH2 spectra, whose many cells have few counts, Pearson's chi2/ndf falls below 1 after a few iterations : stop there on Tolerance or Max (the log warns when the target stops it within 50 iterations).
 
 ## The config
 
-Commented examples : `configs/Bayesian/matrix2d.yaml` (a 2D matrix) and `configs/Bayesian/list.yaml` (a list of TH1) ; the tests read both.
+Commented examples : `configs/Bayesian/matrix2d.yaml` (a 2D matrix), `configs/Bayesian/list.yaml` (a list of TH1) and `configs/Bayesian/cascades.yaml` (three spectra, one file per cascade, the β-feeding) ; the tests read all three.
+
+One spectrum and a matrix :
 
 ```yaml
 Data: {File: run.root, Hist: total}          # a TH1 (the counts : not background subtracted)
@@ -31,6 +33,7 @@ Iterations: {Max: 5000, Tolerance: 1.0e-6, Chi2Target: 1.0}   # Max 1000 and Tol
 Background: {File: bkg.root, Hist: room}     # optional : fixed, added to the folded spectrum
 Errors: {Replicas: 50, Seed: 12345}          # optional : errors from Poisson copies of the data (0 : none)
 History: {Every: 10}                         # optional : keep the weights every N iterations
+WriteResponses: true                         # optional (false) : responses/, each response times its weight
 Compute: {Device: auto, Platform: 0, Index: 0}   # optional : auto (a GPU when there is one), cpu or gpu
 Output: unfold                               # the prefix : unfold.root and unfold.log
 ```
@@ -46,34 +49,82 @@ Response:
     - {Hist: lvl_2000, Tag: 2000, File: other.root}
 ```
 
-- **Tags** : for Matrix2D each state is tagged by its y bin : the index (the ROOT bin number), its centre (the tag) and its edges.
-- **Binning** : every response must have the binning of the data (all edges compared) ; otherwise GenBayesUnfold refuses, naming both binnings and the first edge that differs. It does not rebin.
-- **Range** cuts the measured bins of the data, the background and every response. **ResponseRange** selects the states by their tag (the y bin centre). An empty state, or one with no counts in Range, is left out and listed in the log.
-- **Normalize** scales each response to a sum of 1 over its **whole** x range, before Range. A weight is then the counts that state puts in the data over its whole response (incident times its efficiency) ; the part outside Range is still part of it. Without Normalize the weights are in the units of the response : with a response per emitted (simulated) event, they are the incident counts. The factor is in the tree (norm).
-- **Errors** : Richardson-Lucy gives no errors by itself. With Replicas N the data are Poisson sampled N times, each copy unfolded as the data were ; the errors are the spread of the weights and their covariance is kept (up to 2000 states).
+### Several spectra, one file per cascade
+
+Several measured spectra (TH1 and TH2) are unfolded together : each state has one response per spectrum and **one weight** shared by all of them.
+
+```yaml
+Data:
+  - {Name: total, File: run.root, Hist: MTAS_total, Range: [50, 8000]}
+  - {Name: imo, File: run.root, Hist: MTAS_3350, Range: [[50, 8000], [50, 8000]], Triangle: lower}
+  - {Name: c, File: run.root, Hist: MTAS_3351, Triangle: lower, Background: {File: room.root, Hist: MTAS_3351}}
+Response:
+  Mode: Files
+  Files: sims/Mo105_*.root                   # one file per cascade (* and ? in the file name only)
+  Hists: {c: MTAS_3351_sim}                  # optional : the histogram of a spectrum in the files (its Hist by default)
+Simulated: {Default: 1000000, Mo105_0L: 10000000}   # the events simulated for each cascade (see below)
+NormalizeOn: total                           # with Normalize : the spectrum whose sum is set to 1
+```
+
+- **Data** is one map (one spectrum, `Range` and `Background` may be beside it) or a list. Each spectrum has a `Name` (its Hist by default, used in the output and in Hists), its own `Range` (`[lo, hi]` on x, or `[[xlo, xhi], [ylo, yhi]]` for a TH2) and its own `Background`.
+- **Triangle: lower** (TH2 only) uses only the cells with y <= x (by bin centre), for the data, the backgrounds and every response. For a matrix like MTAS_3350, whose upper triangle is always 0, it nearly halves the work. Counts found above the diagonal are left out and the log says how many, and in which files.
+- **Mode: Files** reads every file of the glob, sorted by name ; each is one cascade named `NUCLEUS_E1L_E2L_..._0L` (`Mo105_3200L_76L_0L` : 3200 → 76 → 0, the levels whole keV). The first level is its **feeding level** (its tag) ; a file not named so is an error naming it. In each file the response for a spectrum is the histogram of the same name as in the data (or `Hists`) ; a file without it is an error.
+- **List** takes `Hists: {total: h1, imo: h2, c: h3}` per entry for several spectra (and `Name`).
+- **Matrix2D** is for one TH1 spectrum only.
+- **Simulated** gives the events simulated for each response, by its name, with a `Default` for the others ; `Object: nevents` reads it instead from a TParameter (or the entries of a TTree) of that name in each response file (a name given still wins). Without it all are taken as equal (the log says so).
+- Fitting spectra made from the **same events** (the total and a part of MTAS both count every event) counts those events more than once : the weights are sound, but chi2/ndf and the replica errors are optimistic (by about the square root of the number of spectra). The log says so.
+
+### The keys
+
+- **Tags** : for Matrix2D each state is tagged by its y bin : the index (the ROOT bin number), its centre (the tag) and its edges. For Files, its feeding level.
+- **Binning** : every response must have the binning of its data spectrum (all edges of every axis compared) ; otherwise GenBayesUnfold refuses, naming both binnings and the first edge that differs. It does not rebin.
+- **Range** cuts the measured bins of the data, the background and every response. **ResponseRange** selects the states by their tag (the feeding level for Files). An empty state, or one with no counts in the ranges, is left out and listed in the log.
+- **Normalize** scales each state by one factor so that its response in `NormalizeOn` (the first spectrum by default) sums to 1 over its **whole** range, before Range ; its other spectra are scaled by the same factor, so their relative sizes are kept. A weight is then the counts that state puts in that spectrum over its whole response (incident times its efficiency). Without Normalize the weights are in the units of the responses : for a response from N simulated events, incident / N. The factor is in the tree (norm).
+- **Errors** : Richardson-Lucy gives no errors by itself. With Replicas N the data are Poisson sampled N times, each copy unfolded as the data were ; the errors are the spread of each value over the copies, and the covariance of the weights is kept (up to 2000 states).
 - **History** : without Every the weights are kept at every iteration up to about 2 million values (states x iterations), thinned past it (the log says so) ; the first and the last iterations are always kept.
 - A key GenBayesUnfold does not know is a warning (a misspelt Normalise is not used) ; a missing or wrong one is an error naming it and the file. The files are read from the current directory when not absolute.
 
+## The β-feeding : incident counts
+
+The weights are reported raw, as fitted. From them each state gets its **incident count**
+
+    incident_j = weight_j x norm_j x simulated_j
+
+(norm the Normalize factor, 1 without ; simulated from Simulated, 1 without), the efficiency and the size of the simulation taken out : a ground state simulated with 10 M events and the others with 1 M comes out right only with Simulated. The **feeding** is incident_j / sum incident. Per **feeding level** the cascades are summed (`unfolded_levels`, `levels`). The fractions w_j / sum w of the raw weights are reported too ; they are the feeding only when every response is per emitted event and Normalize is off.
+
+All the errors come from the replicas : each replica's fractions, incident counts, feedings and level sums are computed from its own weights, so the correlations between the cascades of a level (they share counts, so they are anticorrelated) are in the error of the level.
+
 ## The output file
 
-The weights are reported raw, as fitted : with Normalize the counts each state puts in the data over its whole response, without it in the units of the response (the incident counts for a response per emitted event). weight x sum is what a state accounts for in Range. The fractions w_j / sum w are reported beside them ; they are feeding intensities only when the weights are incident counts (Normalize false, a response per emitted event). Their errors come from the replicas, each replica's fractions from its own weights, so the sum moving with each weight is in them.
+Per spectrum `<name>` (TH1, or TH2 for a TH2 spectrum ; the cells left out by Triangle are 0) :
 
 | name | what |
 |---|---|
-| data | the data in Range |
-| background | the fixed background in Range (with Background) |
-| response | the response functions as used (Range, ResponseRange, Normalize), x the measured axis, y the states |
-| responses/R_<index> | each response times its weight : its part of the data |
-| folded | their sum (with the background) : the fit of the data |
-| chi2_bins | signed chi2 per bin, sign(d - f) (d - f)^2 / f : positive where the data are above the fit (it underpredicts), negative where below |
-| chi2_iter | chi2 against iteration (TGraph, iteration 0 is the start) |
-| weights_history | the weight of each state against iteration, one TH1 (W_<index>) per state in a THStack : `weights_history->Draw("nostack l")` |
-| unfolded | the weights (raw, as fitted) against the y axis (Matrix2D) or the state number with the tags as labels (List), the errors with Replicas |
-| unfolded_fraction | the weights as fractions of their sum, w_j / sum w (sum 1), the errors with Replicas |
-| weights | TTree, one entry per state : index, tag, lo, hi (the y edges), norm, sum (in Range, after Normalize), weight, error, fraction, fraction_error |
+| data/&lt;name&gt; | the data in Range |
+| background/&lt;name&gt; | the fixed background in Range (with Background) |
+| folded/&lt;name&gt; | the response functions times their weights, with the background : the fit of the data |
+| chi2_bins/&lt;name&gt; | signed chi2 per bin, sign(d - f) (d - f)^2 / f : positive where the data are above the fit (it underpredicts), negative where below |
+| chi2_iter_spectra/&lt;name&gt; | the chi2 of that spectrum against iteration, at the history points (with several spectra) |
+| response/&lt;name&gt; | 1D spectra only : the response functions as used (Range, ResponseRange, Normalize), x the measured axis, y the states (up to 2e7 values, any size with WriteResponses) |
+| responses/R_&lt;index&gt;/&lt;name&gt; | with WriteResponses : each response times its weight, its part of the data |
+
+For the states and the fit :
+
+| name | what |
+|---|---|
+| chi2_iter | chi2 (all the spectra) against iteration (TGraph, iteration 0 is the start) |
+| weights_history | the weight of each state against iteration, one TH1 (W_&lt;index&gt;) per state in a THStack : `weights_history->Draw("nostack l")` |
+| unfolded | the weights (raw, as fitted) against the y axis (Matrix2D) or the state number with the names as labels (List, Files), the errors with Replicas |
+| unfolded_fraction | the weights as fractions of their sum, w_j / sum w |
+| unfolded_incident | the incident counts, weight x norm x simulated |
+| unfolded_feeding | the feeding of each state, incident / sum incident (sum 1) |
+| unfolded_levels | the incident counts per feeding level (its cascades summed), in 1 keV bins |
+| unfolded_levels_feeding | the β-feeding per level (sum 1), in 1 keV bins |
+| weights | TTree, one entry per state : index, name, cascade (its levels as text), tag and level (the same), lo, hi, norm, sum and sum_&lt;spectrum&gt; (in the ranges, after Normalize), weight, error, fraction, fraction_error, simulated, incident, incident_error, feeding, feeding_error |
+| levels | TTree, one entry per feeding level : level, cascades (how many), incident, incident_error, feeding, feeding_error |
 | covariance | the covariance of the weights, by state number (with Replicas, up to 2000 states) |
 | config | the yaml config as it was read (TNamed) |
-| result | the iterations, why it stopped, chi2 and ndf (TNamed) |
+| result | the iterations, why it stopped, chi2 and ndf, the chi2 of each spectrum (TNamed) |
 
 ## Where it runs (Compute)
 
@@ -86,17 +137,15 @@ The iterations run on a backend : the CPU (double, one thread, the reference) or
 
 ## Speed
 
-Each iteration reads the response functions twice (the fold and the back-projection). Measured on the development Mac (an M1, 16 GB), 4000 states x 65536 bins (8192 + 2 x 28672, dense : 1000 MB as float), with `GenBayesBench` :
+Each iteration reads the response functions twice (the fold and the back-projection). Measured on the development Mac (an M1, 16 GB), 4000 states, one spectrum of 8192 bins and two of 28672 cells, with `GenBayesBench` :
 
-| | per iteration | 1000 iterations |
-|---|---|---|
-| CPU (double, one thread) | 340 ms | about 6 min |
-| M1 GPU (OpenCL, float) | 38 ms | 38 s |
+| | cells per state | per iteration, CPU (double, one thread) | per iteration, M1 GPU (OpenCL, float) | 1000 iterations on the GPU |
+|---|---|---|---|---|
+| dense | 65536 (1000 MB as float) | 340 ms | 38 ms | 38 s |
+| Triangle: lower | 36922 (563 MB) | 193 ms | 22 ms | 22 s |
 
-The GPU reads about 53 GB/s there, near what the M1's memory gives : the next gains come from reading less (TODO.md). The host holds the response functions as double (2.4 GB at that size). `make GenBayesBench` builds the benchmark (not installed) : `GenBayesBench [states 4000] [CPU iterations 20] [GPU iterations 1000]`.
+The GPU reads about 53 GB/s there, near what the M1's memory gives : the next gains come from reading less (TODO.md). The host holds the response functions as double (2.4 GB dense at that size, 1.2 GB packed). `make GenBayesBench` builds the benchmark (not installed) : `GenBayesBench [states 4000] [CPU iterations 20] [GPU iterations 1000] [packed]`.
 
 ## To come
 
-The steps for each extension are in `bayesian/TODO.md`.
-
-The core works on one measured vector made of segments, one per data spectrum, and each state has its response in every segment. Later versions will unfold several spectra together with shared weights (a state given as a TH1 and two TH2, ...), and a background with a free scale.
+The steps for each extension are in `bayesian/TODO.md` : a background with a free scale, more response modes, and reading less on the GPU (batched replicas, sparse responses).

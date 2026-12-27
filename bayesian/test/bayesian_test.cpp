@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <map>
 #include <iostream>
 #include <memory>
 #include <random>
@@ -213,7 +214,7 @@ namespace {
 
 	void TestRecovery(const Files& f) {
 		const std::string out = f.dir + "/norm.root";
-		auto c = Bayesian::ParseConfig(Matrix(f, out, "Range: [50, 4000]\nNormalize: true\nIterations: {Max: 20000, Tolerance: 1.0e-10}\n"), "norm.yaml");
+		auto c = Bayesian::ParseConfig(Matrix(f, out, "Range: [50, 4000]\nNormalize: true\nWriteResponses: true\nIterations: {Max: 20000, Tolerance: 1.0e-10}\n"), "norm.yaml");
 		const auto u = Bayesian::RunUnfold(c);
 		const auto o = ReadTree(out);
 		const auto t = Detected();
@@ -237,12 +238,12 @@ namespace {
 		Check(o.fraction.size() == NY and Near(fs, 1.0, 1e-9) and fe0 == 0.0, "without replicas : the fractions sum to 1, no errors");
 		Check(others < 0.02 * total, "Normalize : the states with no counts have less than 2 % of the total (" + std::to_string(others / total) + ")");
 		TFile in(out.c_str(), "READ");
-		auto* data = in.Get<TH1D>("data");
-		auto* folded = in.Get<TH1D>("folded");
-		auto* resp = in.Get<TH2D>("response");
-		auto* chi = in.Get<TH1D>("chi2_bins");
+		auto* data = in.Get<TH1D>("data/data");
+		auto* folded = in.Get<TH1D>("folded/data");
+		auto* resp = in.Get<TH2D>("response/data");
+		auto* chi = in.Get<TH1D>("chi2_bins/data");
 		auto* g = in.Get<TGraph>("chi2_iter");
-		Check(data and folded and resp and chi and g and in.Get<THStack>("weights_history") and in.Get<TNamed>("config") and in.Get<TNamed>("result") and in.Get<TH1D>("unfolded") and in.Get<TH1D>("responses/R_8"), "the output has data, folded, response, chi2_bins, chi2_iter, weights_history, unfolded, responses/R_N, config, result");
+		Check(data and folded and resp and chi and g and in.Get<THStack>("weights_history") and in.Get<TNamed>("config") and in.Get<TNamed>("result") and in.Get<TH1D>("unfolded") and in.Get<TH1D>("responses/R_8/data"), "the output has data, folded, response, chi2_bins, chi2_iter, weights_history, unfolded, responses/R_N, config, result");
 		if (not (data and folded and resp and chi and g)) {
 			return;
 		}
@@ -267,7 +268,7 @@ namespace {
 			last = last and Near(h->GetBinContent(h->GetNbinsX()), o.weight[j], 1e-9 * std::max(1.0, o.weight[j]));
 		}
 		Check(last, "weights_history : one TH1 per state, ending at the final weights");
-		auto* r8 = in.Get<TH1D>("responses/R_8");
+		auto* r8 = in.Get<TH1D>("responses/R_8/data");
 		Check(r8 and Near(r8->Integral(), o.weight[7] * resp->Integral(1, 395, 8, 8), 1e-6 * r8->Integral()), "responses/R_8 : the response times its weight");
 	}
 
@@ -285,8 +286,8 @@ namespace {
 			}
 		}
 		TFile f1(a.c_str(), "READ"), f0(b.c_str(), "READ");
-		auto* h1 = f1.Get<TH1D>("folded");
-		auto* h0 = f0.Get<TH1D>("folded");
+		auto* h1 = f1.Get<TH1D>("folded/data");
+		auto* h0 = f0.Get<TH1D>("folded/data");
 		double diff = 0.0;
 		for (int i = 1; h1 and h0 and i <= h1->GetNbinsX(); ++i) {
 			diff = std::max(diff, std::fabs(h1->GetBinContent(i) - h0->GetBinContent(i)) / std::max(1.0, h0->GetBinContent(i)));
@@ -347,7 +348,7 @@ namespace {
 			total += t[j];
 		}
 		TFile in(a.c_str(), "READ");
-		Check(near and in.Get<TH1D>("background"), "a fixed background : the weights within 3 % of the truth, the background in the output");
+		Check(near and in.Get<TH1D>("background/data"), "a fixed background : the weights within 3 % of the truth, the background in the output");
 		Check(extra > 0.05 * total, "without the background its counts go into the weights (" + std::to_string(extra / total) + " of the total more)");
 	}
 
@@ -435,9 +436,11 @@ namespace {
 	void TestExamples() {
 		const std::string dir = BAYES_EXAMPLE_DIR;
 		const auto m = Bayesian::LoadConfig(dir + "/matrix2d.yaml");
-		Check(m.mode == Bayesian::ResponseMode::Matrix2D and m.matrix.hist == "response_matrix" and m.range and m.range->first == 50.0 and m.responserange and m.normalize and m.maxiterations == 5000 and not m.background and m.replicas == 0 and m.output == "unfold_matrix", "configs/Bayesian/matrix2d.yaml reads as it says");
+		Check(m.mode == Bayesian::ResponseMode::Matrix2D and m.matrix.hist == "response_matrix" and m.spectra.size() == 1 and m.spectra[0].xrange and m.spectra[0].xrange->first == 50.0 and m.responserange and m.normalize and m.maxiterations == 5000 and not m.spectra[0].background and m.replicas == 0 and m.output == "unfold_matrix", "configs/Bayesian/matrix2d.yaml reads as it says");
 		const auto l = Bayesian::LoadConfig(dir + "/list.yaml");
 		Check(l.mode == Bayesian::ResponseMode::List and l.list.size() == 4 and l.list[1].tag and *l.list[1].tag == 1279.0 and l.list[0].ref.file == "levels.root" and l.list[3].ref.file == "more_levels.root" and l.chi2target and l.replicas == 50 and l.compute.device == "auto" and l.output == "unfold_list", "configs/Bayesian/list.yaml reads as it says");
+		const auto k = Bayesian::LoadConfig(std::string(BAYES_EXAMPLE_DIR) + "/cascades.yaml");
+		Check(k.mode == Bayesian::ResponseMode::Files and k.spectra.size() == 3 and k.spectra[1].triangle and k.spectra[1].yrange and k.spectra[0].name == "total" and k.simulated.given and k.simulated.byname.at("Mo105_0L") == 1.0e7 and k.simulated.fallback == 1.0e6 and k.replicas == 20 and k.output == "unfold_cascades", "configs/Bayesian/cascades.yaml reads as it says");
 	}
 
 	/// the GPU against the CPU on the same problem : float against double
@@ -467,8 +470,8 @@ namespace {
 		std::cout << "GPU against CPU after 3000 iterations : the four weights within " << worst << " (relative), all of them " << absdiff / total << " of the total" << std::endl;
 		Check(same and worst < 1e-4 and absdiff < 1e-4 * total, "GPU (float) and CPU (double) : the weights within 1e-4");
 		TFile fc(a.c_str(), "READ"), fg(b.c_str(), "READ");
-		auto* hc = fc.Get<TH1D>("folded");
-		auto* hg = fg.Get<TH1D>("folded");
+		auto* hc = fc.Get<TH1D>("folded/data");
+		auto* hg = fg.Get<TH1D>("folded/data");
 		double fold = 0.0;
 		for (int i = 1; hc and hg and i <= hc->GetNbinsX(); ++i) {
 			if (hc->GetBinContent(i) > 10.0) {
@@ -524,6 +527,442 @@ namespace {
 		auto* h = stack ? static_cast<TH1*>(stack->GetHists()->At(0)) : nullptr;
 		Check(h and h->GetNbinsX() == 11 and Near(h->GetXaxis()->GetBinLowEdge(11), 1000.0, 1e-9), "History Every 100 over 1000 iterations : 11 points (0, 100, ... 1000)");
 	}
+
+	// ---- several spectra : cascades, one file each, a TH1 (total) and two TH2 (imo, c) with y <= x ----
+	constexpr int CX = 200, CB = 100;
+	constexpr double CMAX = 4000.0;
+
+	struct Cascade {
+		std::string name;
+		std::vector<int> levels;
+		double truth;
+		double simulated;
+	};
+
+	std::vector<Cascade> Cascades() {
+		return {
+			// in the order of their names, as the glob reads them
+			{"T_0L", {0}, 100000.0, 1.0e7},
+			{"T_1600L_0L", {1600, 0}, 150000.0, 1.0e6},
+			{"T_1600L_800L_0L", {1600, 800, 0}, 0.0, 1.0e6},
+			{"T_2400L_0L", {2400, 0}, 0.0, 1.0e6},
+			{"T_2400L_800L_0L", {2400, 800, 0}, 300000.0, 1.0e6},
+			{"T_3200L_0L", {3200, 0}, 200000.0, 1.0e6},
+			{"T_3200L_800L_0L", {3200, 800, 0}, 100000.0, 1.0e6},
+			{"T_800L_0L", {800, 0}, 200000.0, 1.0e6},
+		};
+	}
+
+	/// a binned gaussian over n bins of [0, max)
+	std::vector<double> Gauss(double c, int n, double max) {
+		std::vector<double> v(n, 0.0);
+		const double w = max / n, s = 15.0 + 0.01 * c;
+		for (int i = 0; i < n; ++i) {
+			const double x = (i + 0.5) * w;
+			v[i] = w * std::exp(-0.5 * std::pow((x - c) / s, 2)) / (s * std::sqrt(2.0 * M_PI));
+		}
+		return v;
+	}
+
+	/// the response of a cascade per emitted event : total (CX), imo and c (CB x CB, x fastest)
+	struct CShape {
+		std::vector<double> total, imo, c;
+	};
+
+	CShape CascadeShape(const Cascade& k) {
+		CShape s{std::vector<double>(CX, 0.0), std::vector<double>(CB * CB, 0.0), std::vector<double>(CB * CB, 0.0)};
+		const double w2 = CMAX / CB;
+		auto add2 = [&](std::vector<double>& h, const std::vector<double>& gx, const std::vector<double>& gy, double a) {
+			for (int iy = 0; iy < CB; ++iy) {
+				for (int ix = 0; ix < CB; ++ix) {
+					h[iy * CB + ix] += a * gx[ix] * gy[iy];
+				}
+			}
+		};
+		// keep y <= x exactly (the bin centres), as the simulation would
+		auto lower = [&]() {
+			for (auto* h : {&s.imo, &s.c}) {
+				for (int iy = 0; iy < CB; ++iy) {
+					for (int ix = 0; ix < iy; ++ix) {
+						(*h)[iy * CB + ix] = 0.0;
+					}
+				}
+			}
+		};
+		const double top = k.levels.front();
+		if (top == 0.0) {
+			// the ground state : only the beta, a low continuum on the diagonal
+			const double eff = 0.4;
+			for (int b = 0; b < 12; ++b) {
+				const double e = 60.0 + 50.0 * b, a = eff / 12.0;
+				const auto g1 = Gauss(e, CX, CMAX), g2 = Gauss(e, CB, CMAX);
+				for (int i = 0; i < CX; ++i) {
+					s.total[i] += a * g1[i];
+				}
+				add2(s.imo, g2, g2, a);
+				add2(s.c, g2, g2, 0.5 * a);
+			}
+			lower();
+			return s;
+		}
+		const double eff = 0.8;
+		const auto sum1 = Gauss(top, CX, CMAX), sum2 = Gauss(top, CB, CMAX);
+		for (int i = 0; i < CX; ++i) {
+			const double x = (i + 0.5) * CMAX / CX;
+			s.total[i] = eff * (0.7 * sum1[i] + (x < top ? 0.3 * (CMAX / CX) / top : 0.0));
+		}
+		std::vector<double> gammas;
+		for (size_t l = 0; l + 1 < k.levels.size(); ++l) {
+			gammas.push_back(k.levels[l] - k.levels[l + 1]);
+		}
+		const double n = gammas.size();
+		double biggest = 0.0;
+		for (double e : gammas) {
+			biggest = std::max(biggest, e);
+			const auto gy = Gauss(e, CB, CMAX);
+			add2(s.imo, sum2, gy, eff * 0.7 / n);
+			// a shelf in x from the gamma to the sum, at y the gamma (y <= x)
+			std::vector<double> shelf(CB, 0.0);
+			for (int ix = 0; ix < CB; ++ix) {
+				const double x = (ix + 0.5) * w2;
+				shelf[ix] = (x >= e and x <= top) ? w2 / std::max(w2, top - e + w2) : 0.0;
+			}
+			add2(s.imo, shelf, gy, eff * 0.3 / n);
+		}
+		// c : the biggest gamma at the sum, and a flat band below it
+		std::vector<double> band(CB, 0.0);
+		for (int iy = 0; iy < CB; ++iy) {
+			const double y = (iy + 0.5) * w2;
+			band[iy] = y < biggest ? w2 / biggest : 0.0;
+		}
+		add2(s.c, sum2, Gauss(biggest, CB, CMAX), eff * 0.5);
+		add2(s.c, sum2, band, eff * 0.5);
+		lower();
+		return s;
+	}
+
+	void WriteTriple(const std::string& path, const CShape& s, double scale, bool skipc = false, int ybins = CB, double above = 0.0) {
+		TFile out(path.c_str(), "RECREATE");
+		TH1D t("total", "", CX, 0, CMAX);
+		TH2D a("imo", "", CB, 0, CMAX, ybins, 0, CMAX), c("c", "", CB, 0, CMAX, CB, 0, CMAX);
+		for (int i = 0; i < CX; ++i) {
+			t.SetBinContent(i + 1, scale * s.total[i]);
+		}
+		for (int iy = 0; iy < CB; ++iy) {
+			for (int ix = 0; ix < CB; ++ix) {
+				if (iy < ybins) {
+					a.SetBinContent(ix + 1, iy + 1, scale * s.imo[iy * CB + ix]);
+				}
+				c.SetBinContent(ix + 1, iy + 1, scale * s.c[iy * CB + ix]);
+			}
+		}
+		if (above > 0.0) {
+			a.SetBinContent(10, 60, above);
+		}
+		t.Write();
+		a.Write();
+		if (not skipc) {
+			c.Write();
+		}
+	}
+
+	struct CFiles {
+		std::string dir, data, above, glob, list;
+	};
+
+	/// the cascade files (N simulated x the shape), the data (Poisson of the truth), the same with counts above the
+	/// diagonal, and a List file
+	CFiles MakeCascades(const std::string& base) {
+		CFiles f{base + "/casc", base + "/casc_data.root", base + "/casc_above.root", base + "/casc/T_*.root", base + "/casc_list.root"};
+		std::filesystem::create_directories(f.dir);
+		CShape sum{std::vector<double>(CX, 0.0), std::vector<double>(CB * CB, 0.0), std::vector<double>(CB * CB, 0.0)};
+		{
+			TFile lf(f.list.c_str(), "RECREATE");
+		}
+		for (const auto& k : Cascades()) {
+			const CShape s = CascadeShape(k);
+			WriteTriple(f.dir + "/" + k.name + ".root", s, k.simulated);
+			for (size_t i = 0; i < s.total.size(); ++i) {
+				sum.total[i] += k.truth * s.total[i];
+			}
+			for (size_t i = 0; i < s.imo.size(); ++i) {
+				sum.imo[i] += k.truth * s.imo[i];
+				sum.c[i] += k.truth * s.c[i];
+			}
+			// the same as a List : one file, named histograms
+			TFile lf(f.list.c_str(), "UPDATE");
+			TH1D t((k.name + "_total").c_str(), "", CX, 0, CMAX);
+			TH2D a((k.name + "_imo").c_str(), "", CB, 0, CMAX, CB, 0, CMAX), c((k.name + "_c").c_str(), "", CB, 0, CMAX, CB, 0, CMAX);
+			for (int i = 0; i < CX; ++i) {
+				t.SetBinContent(i + 1, k.simulated * s.total[i]);
+			}
+			for (int i = 0; i < CB * CB; ++i) {
+				a.SetBinContent(i % CB + 1, i / CB + 1, k.simulated * s.imo[i]);
+				c.SetBinContent(i % CB + 1, i / CB + 1, k.simulated * s.c[i]);
+			}
+			t.Write();
+			a.Write();
+			c.Write();
+		}
+		std::mt19937_64 rng(777);
+		auto poisson = [&](std::vector<double>& v) {
+			for (double& x : v) {
+				if (x > 0.0) {
+					std::poisson_distribution<long long> p(x);
+					x = static_cast<double>(p(rng));
+				}
+			}
+		};
+		poisson(sum.total);
+		poisson(sum.imo);
+		poisson(sum.c);
+		WriteTriple(f.data, sum, 1.0);
+		WriteTriple(f.above, sum, 1.0, false, CB, 500.0);
+		return f;
+	}
+
+	std::string CascadeConfig(const CFiles& f, const std::string& out, const std::string& extra, const std::string& data = "", const std::string& response = "") {
+		const std::string d = data.empty() ? f.data : data;
+		const std::string compute = extra.find("Compute:") == std::string::npos ? "Compute: {Device: cpu}\n" : "";
+		return "Data:\n"
+			"  - {Name: total, File: " + d + ", Hist: total, Range: [100, 4000]}\n"
+			"  - {Name: imo, File: " + d + ", Hist: imo, Range: [[0, 4000], [0, 4000]], Triangle: lower}\n"
+			"  - {Name: c, File: " + d + ", Hist: c, Triangle: lower}\n"
+			+ (response.empty() ? "Response: {Mode: Files, Files: " + f.glob + "}\n" : response)
+			+ "Output: " + out + "\n" + compute + extra;
+	}
+
+	struct LevelOut {
+		std::vector<double> level, feeding, error, incident;
+	};
+
+	LevelOut ReadLevels(const std::string& path) {
+		LevelOut o;
+		TFile f(path.c_str(), "READ");
+		auto* t = f.Get<TTree>("levels");
+		if (t == nullptr) {
+			return o;
+		}
+		double l = 0.0, fe = 0.0, er = 0.0, in = 0.0;
+		t->SetBranchAddress("level", &l);
+		t->SetBranchAddress("feeding", &fe);
+		t->SetBranchAddress("feeding_error", &er);
+		t->SetBranchAddress("incident", &in);
+		for (Long64_t k = 0; k < t->GetEntries(); ++k) {
+			t->GetEntry(k);
+			o.level.push_back(l);
+			o.feeding.push_back(fe);
+			o.error.push_back(er);
+			o.incident.push_back(in);
+		}
+		return o;
+	}
+
+	/// the true feeding per level (incident summed per feeding level, over the total)
+	std::map<int, double> TrueFeeding() {
+		std::map<int, double> m;
+		double sum = 0.0;
+		for (const auto& k : Cascades()) {
+			m[k.levels.front()] += k.truth;
+			sum += k.truth;
+		}
+		for (auto& [l, v] : m) {
+			v /= sum;
+		}
+		return m;
+	}
+
+	const std::string Simulated = "Simulated: {Default: 1000000, T_0L: 10000000}\n";
+
+	void TestCascades(const std::string& base) {
+		{
+			std::string nuc;
+			std::vector<int> lv;
+			Check(Bayesian::ParseCascade("Mo105_3200L_76L_0L", nuc, lv) and nuc == "Mo105" and lv == std::vector<int>({3200, 76, 0}), "Mo105_3200L_76L_0L : Mo105, the levels 3200 76 0");
+			Check(not Bayesian::ParseCascade("Mo105_3200.5L_0L", nuc, lv) and not Bayesian::ParseCascade("Mo105", nuc, lv) and not Bayesian::ParseCascade("Mo105_3200_0", nuc, lv), "names not of a cascade are refused");
+		}
+		const CFiles f = MakeCascades(base);
+		const auto cs = Cascades();
+		const size_t m = cs.size();
+		const std::string fit = "Iterations: {Max: 20000, Tolerance: 1.0e-9}\n";
+		// the joint fit with Simulated, and replicas
+		const std::string a = base + "/joint.root";
+		const auto u = Bayesian::RunUnfold(Bayesian::ParseConfig(CascadeConfig(f, a, fit + Simulated + "Errors: {Replicas: 20, Seed: 5}\n"), "joint"));
+		double tsum = 0.0;
+		for (const auto& k : cs) {
+			tsum += k.truth;
+		}
+		bool near = u.values.incident.size() == m;
+		for (size_t j = 0; u.values.incident.size() == m and j < m; ++j) {
+			std::cout << cs[j].name << " : incident " << u.values.incident[j] << " +- " << (u.errorsof.incident.empty() ? 0.0 : u.errorsof.incident[j]) << " (true " << cs[j].truth << ")" << std::endl;
+			near = near and std::fabs(u.values.incident[j] - cs[j].truth) < 0.03 * tsum / m + 4.0 * u.errorsof.incident[j];
+		}
+		Check(near, "cascades, jointly : the incident counts near the truth (each within 4 errors and 3 % of the mean)");
+		const auto lv = ReadLevels(a);
+		const auto tf = TrueFeeding();
+		bool lnear = lv.level.size() == tf.size();
+		double fsum = 0.0;
+		for (size_t k = 0; lnear and k < lv.level.size(); ++k) {
+			const double t = tf.at(static_cast<int>(lv.level[k]));
+			std::cout << "level " << lv.level[k] << " : feeding " << lv.feeding[k] << " +- " << lv.error[k] << " (true " << t << ")" << std::endl;
+			lnear = lnear and std::fabs(lv.feeding[k] - t) < 0.01 + 4.0 * lv.error[k];
+			fsum += lv.feeding[k];
+		}
+		Check(lnear and Near(fsum, 1.0, 1e-9), "the feeding per level (with Simulated : the g.s. 10x) near the truth, summing to 1");
+		// the 3200 level : its two cascades are anticorrelated, the error of the sum is below the errors added
+		{
+			size_t k3200 = 0;
+			for (size_t k = 0; k < lv.level.size(); ++k) {
+				if (lv.level[k] == 3200.0) {
+					k3200 = k;
+				}
+			}
+			const double added = u.errorsof.feeding[5] + u.errorsof.feeding[6];
+			std::cout << "level 3200 : error " << lv.error[k3200] << ", its two cascades' errors added " << added << std::endl;
+			Check(lv.error[k3200] > 0.0 and lv.error[k3200] < added, "the error of a level's feeding is from the replicas (below its cascades' errors added)");
+		}
+		Check(u.segmentchi2.size() == 3 and u.fit.ndf > 0 and u.fit.chi2.back() / u.fit.ndf < 1.3, "three spectra : chi2/ndf below 1.3 (" + std::to_string(u.fit.chi2.back() / u.fit.ndf) + ")");
+		{
+			TFile in(a.c_str(), "READ");
+			auto* d1 = in.Get<TH1D>("data/total");
+			auto* d2 = in.Get<TH2D>("data/imo");
+			auto* f2 = in.Get<TH2D>("folded/c");
+			auto* c2 = in.Get<TH2D>("chi2_bins/imo");
+			auto* gi = in.Get<TGraph>("chi2_iter_spectra/c");
+			Check(d1 and d2 and f2 and c2 and gi and in.Get<TH1D>("unfolded_levels") and in.Get<TH1D>("unfolded_levels_feeding") and in.Get<TH1D>("unfolded_feeding") and in.Get<TH1D>("unfolded_incident") and in.Get<TTree>("levels") and in.Get<TH2D>("response/total") and not in.Get<TH2D>("response/imo"), "the output : data/, folded/, chi2_bins/ per spectrum (TH1 or TH2), chi2_iter_spectra/, the levels, response/ only for the TH1");
+			Check(not in.GetDirectory("responses"), "responses/ only with WriteResponses");
+			Check(d1 and d1->GetNbinsX() == 195 and d2 and d2->GetNbinsX() == CB and d2->GetNbinsY() == CB and d2->GetBinContent(10, 60) == 0.0, "the ranges : total from 100 (195 bins), imo whole, its upper triangle 0");
+			auto* ul = in.Get<TH1D>("unfolded");
+			Check(ul and std::string(ul->GetXaxis()->GetBinLabel(1)) == "T_0L", "unfolded : by number, the cascade names as labels");
+		}
+		// without Simulated : the g.s. comes out 10x too low
+		{
+			const auto n = Bayesian::RunUnfold(Bayesian::ParseConfig(CascadeConfig(f, base + "/nosim.root", fit), "nosim"));
+			const double gs = n.values.feeding[0], gs10 = u.values.feeding[0];
+			const double ratio = (n.values.incident[0] / n.values.incident[5]) / (u.values.incident[0] / u.values.incident[5]);
+			std::cout << "without Simulated the g.s. feeding is " << gs << " against " << gs10 << " (its incident relative to T_3200L_0L x " << ratio << ")" << std::endl;
+			Check(Near(ratio, 0.1, 0.002) and gs < 0.2 * gs10, "without Simulated : the g.s. (10x simulated) comes out 10x too low");
+			bool sameweights = true;
+			for (size_t j = 0; j < m; ++j) {
+				sameweights = sameweights and Near(n.fit.weights[j], u.fit.weights[j], 1e-9 * std::max(1.0, u.fit.weights[j]));
+			}
+			Check(sameweights, "Simulated changes the incident counts and the feeding, not the weights");
+		}
+		// each spectrum alone : imo alone separates the cascades too ; total alone gives the levels
+		{
+			const std::string only = "Data: {Name: imo, File: " + f.data + ", Hist: imo, Triangle: lower}\nResponse: {Mode: Files, Files: " + f.glob + "}\nOutput: " + base + "/imo.root\nCompute: {Device: cpu}\n" + fit + Simulated;
+			const auto i = Bayesian::RunUnfold(Bayesian::ParseConfig(only, "imo"));
+			bool agree = true;
+			for (size_t j = 0; j < m; ++j) {
+				agree = agree and std::fabs(i.values.incident[j] - u.values.incident[j]) < 0.03 * tsum / m + 5.0 * u.errorsof.incident[j];
+			}
+			Check(agree, "imo alone agrees with the joint fit");
+			const std::string tot = "Data: {Name: total, File: " + f.data + ", Hist: total, Range: [100, 4000]}\nResponse: {Mode: Files, Files: " + f.glob + "}\nOutput: " + base + "/tot.root\nCompute: {Device: cpu}\n" + fit + Simulated;
+			const auto t = Bayesian::RunUnfold(Bayesian::ParseConfig(tot, "tot"));
+			bool lagree = true;
+			for (size_t k = 0; k < t.values.levelfeeding.size(); ++k) {
+				lagree = lagree and std::fabs(t.values.levelfeeding[k] - u.values.levelfeeding[k]) < 0.02;
+			}
+			Check(lagree, "total alone : the feeding per level as the joint fit's (within 0.02)");
+		}
+		// the triangle : the same weights as the dense cells (the upper triangle is 0) ; counts above it reported
+		{
+			std::string dense = CascadeConfig(f, base + "/dense.root", fit + Simulated);
+			for (const std::string& s : {std::string(", Triangle: lower")}) {
+				for (size_t p = dense.find(s); p != std::string::npos; p = dense.find(s)) {
+					dense.erase(p, s.size());
+				}
+			}
+			const auto d = Bayesian::RunUnfold(Bayesian::ParseConfig(dense, "dense"));
+			bool same = d.fit.weights.size() == m;
+			for (size_t j = 0; same and j < m; ++j) {
+				same = same and Near(d.fit.weights[j], u.fit.weights[j], 1e-6 * std::max(1.0, u.fit.weights[j]));
+			}
+			double dw = 0.0;
+			for (size_t j = 0; j < m and d.fit.weights.size() == m; ++j) {
+				dw = std::max(dw, std::fabs(d.fit.weights[j] - u.fit.weights[j]) / std::max(1.0, u.fit.weights[j]));
+			}
+			std::cout << "dense : " << d.fit.iterations << " iterations (" << d.fit.stop << "), the triangle " << u.fit.iterations << " ; chi2 " << d.fit.chi2.back() << " against " << u.fit.chi2.back() << ", the weights within " << dw << std::endl;
+			Check(same and d.fit.ndf == u.fit.ndf, "Triangle: lower gives the weights, chi2 and ndf of the dense cells (the cells above the diagonal are 0)");
+			const auto ab = Bayesian::RunUnfold(Bayesian::ParseConfig(CascadeConfig(f, base + "/above.root", fit + Simulated, f.above), "above"));
+			Check(ab.excludeddata.size() == 3 and Near(ab.excludeddata[1], 500.0, 1e-9) and ab.excludeddata[0] == 0.0, "counts above the diagonal are reported (500 in imo)");
+			bool same2 = true;
+			for (size_t j = 0; j < m; ++j) {
+				same2 = same2 and Near(ab.fit.weights[j], u.fit.weights[j], 1e-6 * std::max(1.0, u.fit.weights[j]));
+			}
+			Check(same2, "counts above the diagonal are left out of the fit");
+		}
+		// List with Hists per spectrum : the same as Files
+		{
+			std::string list = "Response:\n  Mode: List\n  File: " + f.list + "\n  Hists:\n";
+			for (const auto& k : cs) {
+				list += "    - {Name: " + k.name + ", Tag: " + std::to_string(k.levels.front()) + ", Hists: {total: " + k.name + "_total, imo: " + k.name + "_imo, c: " + k.name + "_c}}\n";
+			}
+			const auto l = Bayesian::RunUnfold(Bayesian::ParseConfig(CascadeConfig(f, base + "/clist.root", fit + Simulated, "", list), "clist"));
+			bool same = l.fit.weights.size() == m;
+			for (size_t j = 0; same and j < m; ++j) {
+				same = same and Near(l.fit.weights[j], u.fit.weights[j], 1e-9 * std::max(1.0, u.fit.weights[j])) and Near(l.values.incident[j], u.values.incident[j], 1e-6 * std::max(1.0, u.values.incident[j]));
+			}
+			Check(same, "Mode List with Hists per spectrum : the weights and incident counts of Mode Files");
+		}
+		// Normalize, NormalizeOn : the same incident counts whichever spectrum is normalised
+		{
+			const std::string nfit = "Iterations: {Max: 50000, Tolerance: 1.0e-12}\nNormalize: true\n" + Simulated;
+			const auto n1 = Bayesian::RunUnfold(Bayesian::ParseConfig(CascadeConfig(f, base + "/n1.root", nfit), "n1"));
+			const auto n2 = Bayesian::RunUnfold(Bayesian::ParseConfig(CascadeConfig(f, base + "/n2.root", nfit + "NormalizeOn: imo\n"), "n2"));
+			const auto n0 = Bayesian::RunUnfold(Bayesian::ParseConfig(CascadeConfig(f, base + "/n0.root", "Iterations: {Max: 50000, Tolerance: 1.0e-12}\n" + Simulated), "n0"));
+			double worst = 0.0;
+			for (size_t j = 0; j < m; ++j) {
+				if (cs[j].truth > 0.0) {
+					worst = std::max({worst, std::fabs(n1.values.incident[j] - n0.values.incident[j]) / n0.values.incident[j], std::fabs(n2.values.incident[j] - n0.values.incident[j]) / n0.values.incident[j]});
+				}
+			}
+			std::cout << "Normalize on total, on imo, none : the incident counts within " << worst << std::endl;
+			Check(worst < 5e-3, "Normalize (NormalizeOn total or imo) : the incident counts of no Normalize, within 0.5 %");
+			Check(Throws([&] { Bayesian::ParseConfig(CascadeConfig(f, base + "/x.root", "NormalizeOn: gamma\n"), "x"); }, "NormalizeOn gamma is not a spectrum"), "NormalizeOn an unknown spectrum : an error");
+		}
+		// mistakes : a missing histogram, a bad name, a 2D binning unlike the data's
+		{
+			const std::string bad = base + "/bad";
+			std::filesystem::create_directories(bad);
+			const CShape s = CascadeShape(cs[5]);
+			WriteTriple(bad + "/T_3200L_0L.root", s, 1e6, true);
+			Check(Throws([&] { Bayesian::RunUnfold(Bayesian::ParseConfig(CascadeConfig(f, base + "/b1.root", "", "", "Response: {Mode: Files, Files: " + bad + "/T_*.root}\n"), "b1")); }, "there is no c in " + bad + "/T_3200L_0L.root"), "a cascade file without a spectrum's histogram : an error naming both");
+			const std::string bad2 = base + "/bad2";
+			std::filesystem::create_directories(bad2);
+			WriteTriple(bad2 + "/T_3200L_0.root", s, 1e6);
+			Check(Throws([&] { Bayesian::RunUnfold(Bayesian::ParseConfig(CascadeConfig(f, base + "/b2.root", "", "", "Response: {Mode: Files, Files: " + bad2 + "/T_*.root}\n"), "b2")); }, "is not named as a cascade"), "a file not named as a cascade : an error");
+			const std::string bad3 = base + "/bad3";
+			std::filesystem::create_directories(bad3);
+			WriteTriple(bad3 + "/T_3200L_0L.root", s, 1e6, false, 50);
+			Check(Throws([&] { Bayesian::RunUnfold(Bayesian::ParseConfig(CascadeConfig(f, base + "/b3.root", "", "", "Response: {Mode: Files, Files: " + bad3 + "/T_*.root}\n"), "b3")); }, "(y)"), "a TH2 response of another y binning : an error");
+			Check(Throws([&] { Bayesian::RunUnfold(Bayesian::ParseConfig(CascadeConfig(f, base + "/b4.root", "", "", "Response: {Mode: Files, Files: " + base + "/none/T_*.root}\n"), "b4")); }, "no file matches"), "a glob matching nothing : an error");
+			Check(Throws([&] { Bayesian::ParseConfig("Data:\n  - {File: a, Hist: h}\n  - {File: b, Hist: h}\nResponse: {Mode: Files, Files: x}\n", "x"); }, "two spectra are called h"), "two spectra of one name : an error");
+			Check(Throws([&] { Bayesian::ParseConfig("Data:\n  - {File: a, Hist: h}\n  - {File: b, Hist: g}\nResponse: {Mode: Matrix2D, File: m, Hist: m}\n", "x"); }, "Matrix2D unfolds one spectrum"), "Matrix2D with several spectra : an error");
+			Check(Throws([&] { Bayesian::RunUnfold(Bayesian::ParseConfig(CascadeConfig(f, f.dir + "/T_800L_0L.root", ""), "b5")); }, "would be overwritten"), "the output as one of the cascade files : refused");
+		}
+		// WriteResponses : responses/R_N/<spectrum>
+		{
+			const std::string w = base + "/wr.root";
+			Bayesian::RunUnfold(Bayesian::ParseConfig(CascadeConfig(f, w, "Iterations: {Max: 200}\nWriteResponses: true\n"), "wr"));
+			TFile in(w.c_str(), "READ");
+			Check(in.Get<TH1D>("responses/R_1/total") and in.Get<TH2D>("responses/R_8/imo"), "WriteResponses : responses/R_N/<spectrum>, TH1 or TH2");
+		}
+		// the GPU against the CPU on the joint fit
+		if (not Bayesian::GpuDevices().empty()) {
+			const std::string it = "Iterations: {Max: 2000, Tolerance: 0}\n" + Simulated;
+			const auto c = Bayesian::RunUnfold(Bayesian::ParseConfig(CascadeConfig(f, base + "/jc.root", it + "Compute: {Device: cpu}\n"), "jc"));
+			const auto g = Bayesian::RunUnfold(Bayesian::ParseConfig(CascadeConfig(f, base + "/jg.root", it + "Compute: {Device: gpu}\n"), "jg"));
+			double worst = 0.0;
+			for (size_t j = 0; j < m; ++j) {
+				if (cs[j].truth > 0.0) {
+					worst = std::max(worst, std::fabs(g.values.feeding[j] - c.values.feeding[j]) / c.values.feeding[j]);
+				}
+			}
+			std::cout << "three spectra, GPU against CPU after 2000 iterations : the feeding within " << worst << std::endl;
+			Check(worst < 1e-4 and std::fabs(g.fit.chi2.back() - c.fit.chi2.back()) < 1e-3 * c.fit.chi2.back(), "three spectra : the GPU gives the CPU's feeding within 1e-4, its chi2 within 1e-3");
+		}
+	}
 }
 
 int main() {
@@ -542,6 +981,7 @@ int main() {
 	TestHistory(f);
 	TestExamples();
 	TestGpu(f);
+	TestCascades(dir);
 	if (std::getenv("GENBAYES_TEST_KEEP")) {
 		std::cout << "the test files are kept in " << dir << std::endl;
 	} else {

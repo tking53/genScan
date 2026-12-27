@@ -30,6 +30,8 @@ namespace Bayesian {
 		/// the iterations the weights were kept at, and the weights then
 		std::vector<int> historyiterations;
 		std::vector<std::vector<double>> history;
+		/// the chi2 of each segment (spectrum) at the iterations the weights were kept at
+		std::vector<std::vector<double>> historysegmentchi2;
 		int historyevery = 1;
 		int iterations = 0;
 		/// why it stopped : "the maximum of iterations", "the tolerance", "the chi2 target"
@@ -48,6 +50,8 @@ namespace Bayesian {
 
 	/// the signed chi2 of each bin : sign(d - f) (d - f)^2 / f, positive where the data are above the fit, 0 where f is 0
 	std::vector<double> SignedChi2(const std::vector<double>& data, const std::vector<double>& folded);
+	/// chi2 of each segment of the set (Pearson, over the cells with f > 0)
+	std::vector<double> SegmentChi2(const ResponseSet& set, const std::vector<double>& data, const std::vector<double>& folded);
 }
 
 #endif

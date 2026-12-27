@@ -1,6 +1,7 @@
 #ifndef __BAYES_CONFIG_HPP__
 #define __BAYES_CONFIG_HPP__
 
+#include <map>
 #include <optional>
 #include <string>
 #include <utility>
@@ -17,46 +18,78 @@ namespace Bayesian {
 
 	/// how the response functions are given
 	enum class ResponseMode {
-		/// a TH2, each y bin one response function (its x distribution), tagged by the y bin
+		/// a TH2, each y bin one response function (its x distribution), tagged by the y bin (one 1D spectrum only)
 		Matrix2D,
-		/// a list of TH1, each one response function, tagged by the value given (or its place in the list)
-		List
+		/// a list of histograms, each one response function (one per spectrum), tagged by the value given
+		List,
+		/// one ROOT file per cascade (a glob), named NUCLEUS_E1L_E2L_..._0L, a histogram per spectrum in each
+		Files
 	};
 
-	/// one response function of a List
+	/// one measured spectrum : a TH1 or a TH2, its cut, its fixed background
+	struct SpectrumConfig {
+		SpectrumConfig();
+
+		/// how the spectrum is called in the config and the output (its Hist by default)
+		std::string name;
+		HistRef data;
+		/// the bins used, by bin centre : x, and y for a TH2 ; all without
+		std::optional<std::pair<double, double>> xrange, yrange;
+		std::optional<HistRef> background;
+		/// a TH2 whose cells above the diagonal (y > x, by bin centre) are 0 : only y <= x is used
+		bool triangle;
+		/// the name of this spectrum's histogram in the response files (Files, Matrix2D) : the data's Hist by default
+		std::string responsehist;
+	};
+
+	/// one response function of a List : one histogram, or one per spectrum
 	struct ListEntry {
 		HistRef ref;
+		/// spectrum name to histogram, for several spectra
+		std::map<std::string, std::string> hists;
 		std::optional<double> tag;
+		std::string name;
+	};
+
+	/// the number of events simulated for each response function : by name, a default, or an object in each file
+	struct SimulatedConfig {
+		bool given = false;
+		double fallback = 0.0;
+		std::map<std::string, double> byname;
+		/// a TParameter (or a TTree, its entries) of this name in each response file
+		std::string object;
 	};
 
 	/// the settings of a run, from the yaml config
 	struct Config {
 		Config();
 
-		HistRef data;
+		std::vector<SpectrumConfig> spectra;
 		ResponseMode mode;
 		/// Matrix2D : the matrix
 		HistRef matrix;
 		/// List : the response functions
 		std::vector<ListEntry> list;
-		/// the measured (x) bins used, by bin centre ; all without
-		std::optional<std::pair<double, double>> range;
-		/// the response functions used, by their tag (the y bin centre for Matrix2D) ; all without
+		/// Files : the glob of the cascade files
+		std::string files;
+		/// the response functions used, by their level (Files) or tag
 		std::optional<std::pair<double, double>> responserange;
-		/// each response function scaled to a sum of 1 over the whole response (before the cut)
+		/// each response function scaled by one factor so that its histogram of NormalizeOn sums to 1 (before the cuts)
 		bool normalize;
+		std::string normalizeon;
+		SimulatedConfig simulated;
 		int maxiterations;
 		/// stop when chi2 changes by less than this (relative) from one iteration to the next, 0 never
 		double tolerance;
 		/// stop when chi2/ndf reaches this, unset never
 		std::optional<double> chi2target;
-		/// a fixed background added to the folded spectrum
-		std::optional<HistRef> background;
 		/// Poisson replicas of the data for the errors of the weights, 0 none
 		int replicas;
 		unsigned int seed;
 		/// the weights are kept every this many iterations, 0 : every one up to about 2 million values, thinned past it
 		int historyevery;
+		/// responses/ (each response times its weight) in the output, and response/ for any size
+		bool writeresponses;
 		/// where the iterations run (Compute: {Device, Platform, Index})
 		ComputeOptions compute;
 		/// the prefix of the output : prefix.root and prefix.log (a .root given is taken off)
@@ -72,7 +105,9 @@ namespace Bayesian {
 	Config ParseConfig(const std::string& text, const std::string& path);
 	/// the prefix of an output name : run7.root and run7 both give run7
 	std::string OutputPrefix(const std::string& name);
-	/// throws when prefix.root or prefix.log is one of the inputs (the data, a response, the background, the config),
+	/// the files of a glob (* and ? in the file name, not in the directories), sorted ; a name without them as it is
+	std::vector<std::string> ExpandGlob(const std::string& pattern);
+	/// throws when prefix.root or prefix.log is one of the inputs (the data, a response, a background, the config),
 	/// as the same file on disk (links and ./ included), before anything is written
 	void CheckOutputs(const Config& c);
 }

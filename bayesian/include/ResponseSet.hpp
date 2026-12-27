@@ -2,49 +2,68 @@
 #define __RESPONSE_SET_HPP__
 
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace Bayesian {
 	struct Config;
 
-	/// one response function (a state) : its response in every measured bin, one weight is fitted for it
+	/// one response function (a state, a cascade) : its response in every measured bin, one weight is fitted for it
 	struct State {
-		/// the y bin (Matrix2D) or the place in the list (List, from 1)
+		/// the y bin (Matrix2D) or the place in the list or the files (from 1)
 		int index = 0;
-		/// the y bin centre (Matrix2D) or the Tag (List)
+		/// the cascade (Files : the file name, Mo105_3200L_76L_0L), the hist or the tag
+		std::string name;
+		/// the y bin centre (Matrix2D), the Tag (List), the feeding level in keV (Files)
 		double tag = 0.0;
-		/// the y bin edges (Matrix2D), lo = hi = tag for a List
+		/// the levels of the cascade as text (Files : 3200 76 0), empty otherwise
+		std::string cascade;
+		/// the y bin edges (Matrix2D), lo = hi = tag otherwise
 		double lo = 0.0, hi = 0.0;
 		bool hasedges = false;
-		/// the factor the response was scaled by (1 / its whole sum with Normalize, else 1)
+		/// the factor the response was scaled by (1 / the whole sum of its NormalizeOn histogram with Normalize, else 1)
 		double norm = 1.0;
-		/// the response over the measured vector (the cut bins of every segment)
+		/// the events simulated for it (Simulated, 1 without)
+		double simulated = 1.0;
+		/// the response over the measured vector (the cut cells of every segment)
 		std::vector<double> r;
 		/// the bins where r is not 0 : [first, last)
 		size_t first = 0, last = 0;
-		/// the sum of r
+		/// the sum of r, and in each segment
 		double sum = 0.0;
+		std::vector<double> sums;
 	};
 
-	/// one measured spectrum : its cut bins are entries offset .. offset + edges.size() - 2 of the measured vector
+	/// one measured spectrum : its cut cells are entries offset .. offset + cells.size() - 1 of the measured vector
 	struct Segment {
 		std::string name;
-		/// the edges of the cut bins
-		std::vector<double> edges;
+		/// 1 : a TH1, 2 : a TH2
+		int dim = 1;
+		/// the edges of the cut bins (yedges for a TH2)
+		std::vector<double> xedges, yedges;
+		/// the cells used, in the order of the vector : (ix, iy) from 0 in the cut (iy 0 for a TH1), x fastest
+		std::vector<std::pair<int, int>> cells;
+		/// the first cut bins in the histogram (ROOT numbering)
+		int firstx = 1, firsty = 1;
+		/// only the cells with y <= x (Triangle: lower)
+		bool triangle = false;
 		size_t offset = 0;
-		/// the first cut bin in the histogram (ROOT numbering)
-		int firstbin = 1;
+
+		size_t Size() const { return this->cells.size(); }
 	};
 
+	/// a 1D segment of these edges, every bin used
+	Segment MakeSegment1D(const std::string& name, const std::vector<double>& edges);
+
 	/// the data, the fixed background and the response functions on one measured vector ; one segment per data spectrum,
-	/// so several spectra (TH1, TH2 flattened) can be unfolded with shared weights
+	/// so several spectra (TH1, TH2 flattened) are unfolded with shared weights
 	class ResponseSet {
 		public:
 			ResponseSet();
 
 			/// a segment of data (and background, empty for none) ; returns its offset
 			size_t AddSegment(const Segment& s, const std::vector<double>& data, const std::vector<double>& background);
-			/// a state, r over the whole measured vector ; its span and sum are found here
+			/// a state, r over the whole measured vector ; its span and sums are found here
 			void AddState(State s);
 
 			size_t Size() const { return this->Data.size(); }
@@ -55,6 +74,10 @@ namespace Bayesian {
 			const std::vector<State>& GetStates() const { return this->States; }
 			/// the states left out and why
 			std::vector<std::string> dropped;
+			/// per segment : the data counts above the diagonal left out (Triangle), the response counts there
+			std::vector<double> excludeddata, excludedresponse;
+			/// per segment : whether it has a background
+			std::vector<bool> backgrounds;
 
 		private:
 			std::vector<double> Data;
@@ -64,8 +87,12 @@ namespace Bayesian {
 			std::vector<State> States;
 	};
 
-	/// the data, background and response functions the config names, cut to Range and ResponseRange ; a binning that
-	/// differs from the data's, negative counts or nothing left to unfold throws
+	/// a cascade's file name (without .root) as its nucleus and levels : Mo105_3200L_76L_0L is Mo105, 3200 76 0 ; false
+	/// when it is not one
+	bool ParseCascade(const std::string& name, std::string& nucleus, std::vector<int>& levels);
+
+	/// the data, backgrounds and response functions the config names, cut to their ranges and ResponseRange ; a binning
+	/// unlike the data's, negative counts, a missing histogram or nothing left to unfold throws
 	ResponseSet LoadResponses(const Config& c);
 }
 

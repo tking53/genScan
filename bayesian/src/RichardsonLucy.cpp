@@ -26,6 +26,20 @@ namespace Bayesian {
 		return c;
 	}
 
+	std::vector<double> SegmentChi2(const ResponseSet& set, const std::vector<double>& data, const std::vector<double>& folded) {
+		std::vector<double> out;
+		for (const auto& s : set.GetSegments()) {
+			double c = 0.0;
+			for (size_t i = s.offset; i < s.offset + s.Size(); ++i) {
+				if (folded[i] > 0.0) {
+					c += (data[i] - folded[i]) * (data[i] - folded[i]) / folded[i];
+				}
+			}
+			out.push_back(c);
+		}
+		return out;
+	}
+
 	RLResult RichardsonLucy(const ResponseSet& set, const std::vector<double>& data, const RLOptions& o) {
 		CpuBackend cpu(set);
 		return RichardsonLucy(cpu, set, data, o);
@@ -69,11 +83,16 @@ namespace Bayesian {
 				spdlog::info("the weights of {} response functions over up to {} iterations : kept every {} iterations (History: Every: N sets it)", m, o.maxiterations, r.historyevery);
 			}
 		}
+		std::vector<double> fold;
 		auto keep = [&](int k) {
 			if (r.historyevery > 0) {
 				backend.GetWeights(r.weights);
 				r.historyiterations.push_back(k);
 				r.history.push_back(r.weights);
+				if (set.GetSegments().size() > 1) {
+					backend.GetFolded(fold);
+					r.historysegmentchi2.push_back(SegmentChi2(set, data, fold));
+				}
 			}
 		};
 		backend.SetData(data);

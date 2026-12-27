@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <memory>
 #include <random>
 #include <stdexcept>
@@ -23,9 +24,11 @@ namespace Bayesian {
 	namespace {
 		/// the covariance is kept as a TH2 up to this many response functions (2000 : 32 MB)
 		constexpr size_t MaxCovariance = 2000;
+		/// response/ (the matrix as used) is written for a 1D spectrum up to this many values without WriteResponses
+		constexpr double MaxResponseCells = 2.0e7;
 
 		/// the y axis of the states : their edges (gaps between them as empty bins) when every state has edges and they
-		/// do not overlap ; empty for an axis of the state number (List, or overlapping bins)
+		/// do not overlap ; empty for an axis of the state number
 		std::vector<double> StateEdges(const std::vector<State>& states, std::vector<int>& bin) {
 			std::vector<double> edges;
 			bin.assign(states.size(), 0);
@@ -47,26 +50,100 @@ namespace Bayesian {
 			return edges;
 		}
 
-		/// a 1D histogram on the measured bins of segment 0 (the only one in this version)
-		std::unique_ptr<TH1D> Measured(const ResponseSet& set, const std::string& name, const std::string& title, const std::vector<double>& v) {
-			const Segment& s = set.GetSegments().front();
-			auto h = std::make_unique<TH1D>(name.c_str(), title.c_str(), static_cast<int>(s.edges.size()) - 1, s.edges.data());
+		/// a TH1 or a TH2 of a segment from the measured vector (cells left out by Triangle stay 0)
+		std::unique_ptr<TH1> SegmentHist(const Segment& s, const std::string& name, const std::string& title, const std::vector<double>& v) {
+			std::unique_ptr<TH1> h;
+			const int nx = static_cast<int>(s.xedges.size()) - 1;
+			if (s.dim == 1) {
+				h = std::make_unique<TH1D>(name.c_str(), title.c_str(), nx, s.xedges.data());
+			} else {
+				h = std::make_unique<TH2D>(name.c_str(), title.c_str(), nx, s.xedges.data(), static_cast<int>(s.yedges.size()) - 1, s.yedges.data());
+			}
 			h->SetDirectory(nullptr);
-			for (size_t i = 0; i + 1 < s.edges.size(); ++i) {
-				h->SetBinContent(static_cast<int>(i) + 1, v[s.offset + i]);
+			for (size_t k = 0; k < s.Size(); ++k) {
+				const auto [ix, iy] = s.cells[k];
+				if (s.dim == 1) {
+					h->SetBinContent(ix + 1, v[s.offset + k]);
+				} else {
+					h->SetBinContent(ix + 1, iy + 1, v[s.offset + k]);
+				}
 			}
 			return h;
 		}
+
+		/// the spread over the replicas of a value each replica gives
+		std::vector<double> Spread(const std::vector<std::vector<double>>& values) {
+			if (values.size() < 2) {
+				return {};
+			}
+			const size_t m = values.front().size();
+			const double n = static_cast<double>(values.size());
+			std::vector<double> mean(m, 0.0), var(m, 0.0);
+			for (const auto& v : values) {
+				for (size_t j = 0; j < m; ++j) {
+					mean[j] += v[j] / n;
+				}
+			}
+			for (const auto& v : values) {
+				for (size_t j = 0; j < m; ++j) {
+					var[j] += (v[j] - mean[j]) * (v[j] - mean[j]) / (n - 1.0);
+				}
+			}
+			for (double& x : var) {
+				x = std::sqrt(x);
+			}
+			return var;
+		}
+	}
+
+	Levels FindLevels(const ResponseSet& set) {
+		Levels l;
+		const auto& states = set.GetStates();
+		for (const auto& s : states) {
+			l.energies.push_back(s.tag);
+		}
+		std::sort(l.energies.begin(), l.energies.end());
+		l.energies.erase(std::unique(l.energies.begin(), l.energies.end()), l.energies.end());
+		l.cascades.assign(l.energies.size(), 0);
+		for (const auto& s : states) {
+			const size_t k = static_cast<size_t>(std::lower_bound(l.energies.begin(), l.energies.end(), s.tag) - l.energies.begin());
+			l.of.push_back(k);
+			++l.cascades[k];
+		}
+		return l;
+	}
+
+	Derived Derive(const ResponseSet& set, const Levels& levels, const std::vector<double>& w) {
+		const auto& states = set.GetStates();
+		const size_t m = states.size();
+		Derived d;
+		double wsum = 0.0, isum = 0.0;
+		d.incident.assign(m, 0.0);
+		for (size_t j = 0; j < m; ++j) {
+			wsum += w[j];
+			d.incident[j] = w[j] * states[j].norm * states[j].simulated;
+			isum += d.incident[j];
+		}
+		d.fraction.assign(m, 0.0);
+		d.feeding.assign(m, 0.0);
+		d.levelincident.assign(levels.energies.size(), 0.0);
+		d.levelfeeding.assign(levels.energies.size(), 0.0);
+		for (size_t j = 0; j < m; ++j) {
+			d.fraction[j] = wsum > 0.0 ? w[j] / wsum : 0.0;
+			d.feeding[j] = isum > 0.0 ? d.incident[j] / isum : 0.0;
+			d.levelincident[levels.of[j]] += d.incident[j];
+			d.levelfeeding[levels.of[j]] += d.feeding[j];
+		}
+		return d;
 	}
 
 	void Replicas(RLBackend& backend, const ResponseSet& set, const RLOptions& o, int n, unsigned int seed, UnfoldResult& u) {
 		const size_t m = set.GetStates().size();
 		std::mt19937_64 rng(seed);
-		std::vector<double> mean(m, 0.0);
-		std::vector<std::vector<double>> all;
 		RLOptions ro = o;
 		ro.historyevery = -1;
 		const auto level = spdlog::get_level();
+		u.replicaweights.clear();
 		for (int k = 0; k < n; ++k) {
 			std::vector<double> d = set.GetData();
 			for (double& v : d) {
@@ -80,58 +157,44 @@ namespace Bayesian {
 			const RLResult r = RichardsonLucy(backend, set, d, ro);
 			spdlog::set_level(level);
 			spdlog::info("replica {} of {} : {} iterations, stopped by {}", k + 1, n, r.iterations, r.stop);
-			for (size_t j = 0; j < m; ++j) {
-				mean[j] += r.weights[j] / n;
-			}
-			all.push_back(r.weights);
+			u.replicaweights.push_back(r.weights);
 		}
 		u.replicas = n;
-		u.errors.assign(m, 0.0);
-		const bool cov = m <= MaxCovariance;
-		if (cov) {
+		u.errors = Spread(u.replicaweights);
+		if (m <= MaxCovariance) {
+			std::vector<double> mean(m, 0.0);
+			for (const auto& w : u.replicaweights) {
+				for (size_t j = 0; j < m; ++j) {
+					mean[j] += w[j] / n;
+				}
+			}
 			u.covariance.assign(m * m, 0.0);
-		}
-		for (const auto& w : all) {
-			for (size_t a = 0; a < m; ++a) {
-				const double da = w[a] - mean[a];
-				u.errors[a] += da * da / (n - 1);
-				if (cov) {
+			for (const auto& w : u.replicaweights) {
+				for (size_t a = 0; a < m; ++a) {
+					const double da = w[a] - mean[a];
 					for (size_t b = 0; b < m; ++b) {
 						u.covariance[a * m + b] += da * (w[b] - mean[b]) / (n - 1);
 					}
 				}
 			}
-		}
-		for (double& e : u.errors) {
-			e = std::sqrt(e);
-		}
-		// the fractions w_j / sum w of each replica, their spread
-		std::vector<double> fmean(m, 0.0);
-		std::vector<std::vector<double>> fr;
-		for (const auto& w : all) {
-			double total = 0.0;
-			for (double v : w) {
-				total += v;
-			}
-			std::vector<double> f(m, 0.0);
-			for (size_t j = 0; j < m; ++j) {
-				f[j] = total > 0.0 ? w[j] / total : 0.0;
-				fmean[j] += f[j] / n;
-			}
-			fr.push_back(f);
-		}
-		u.fractionerrors.assign(m, 0.0);
-		for (const auto& f : fr) {
-			for (size_t j = 0; j < m; ++j) {
-				u.fractionerrors[j] += (f[j] - fmean[j]) * (f[j] - fmean[j]) / (n - 1);
-			}
-		}
-		for (double& e : u.fractionerrors) {
-			e = std::sqrt(e);
-		}
-		if (not cov) {
+		} else {
 			spdlog::warn("{} response functions : the covariance ({} values) is not kept, only the errors", m, m * m);
 		}
+		// each derived value from each replica's own weights, then its spread (the correlations are in it)
+		std::vector<std::vector<double>> fr, inc, fe, linc, lfe;
+		for (const auto& w : u.replicaweights) {
+			const Derived d = Derive(set, u.levels, w);
+			fr.push_back(d.fraction);
+			inc.push_back(d.incident);
+			fe.push_back(d.feeding);
+			linc.push_back(d.levelincident);
+			lfe.push_back(d.levelfeeding);
+		}
+		u.errorsof.fraction = Spread(fr);
+		u.errorsof.incident = Spread(inc);
+		u.errorsof.feeding = Spread(fe);
+		u.errorsof.levelincident = Spread(linc);
+		u.errorsof.levelfeeding = Spread(lfe);
 	}
 
 	void WriteOutput(const Config& c, const ResponseSet& set, const UnfoldResult& u, const std::string& path) {
@@ -140,71 +203,140 @@ namespace Bayesian {
 			throw std::runtime_error("cannot write the output " + path);
 		}
 		const auto& states = set.GetStates();
+		const auto& segs = set.GetSegments();
 		const size_t m = states.size();
 		const RLResult& r = u.fit;
-		const Segment& seg = set.GetSegments().front();
-		const size_t n = seg.edges.size() - 1;
-		// the data, the background, the folded spectrum, the signed chi2
-		auto data = Measured(set, "data", "the data (Range)", set.GetData());
-		data->Sumw2();
-		data->Write();
-		if (set.HasBackground()) {
-			Measured(set, "background", "the fixed background", set.GetBackground())->Write();
-		}
-		Measured(set, "folded", "the folded spectrum (the response functions times their weights, with the background)", r.folded)->Write();
-		Measured(set, "chi2_bins", "signed chi2 per bin : sign(d - f) (d - f)^2 / f, > 0 where the data are above the fit", SignedChi2(set.GetData(), r.folded))->Write();
-		// the states' axis
-		std::vector<int> bin;
-		std::vector<double> yedges = StateEdges(states, bin);
-		const bool edges = not yedges.empty();
-		auto unfolded = edges ? std::make_unique<TH1D>("unfolded", "the weights of the response functions", static_cast<int>(yedges.size()) - 1, yedges.data()) : std::make_unique<TH1D>("unfolded", "the weights of the response functions (by number, the tags as labels)", static_cast<int>(m), 0.5, m + 0.5);
-		unfolded->SetDirectory(nullptr);
-		auto response = edges ? std::make_unique<TH2D>("response", "the response functions as used (Range, ResponseRange, Normalize)", static_cast<int>(n), seg.edges.data(), static_cast<int>(yedges.size()) - 1, yedges.data()) : std::make_unique<TH2D>("response", "the response functions as used (Range, ResponseRange, Normalize), by number", static_cast<int>(n), seg.edges.data(), static_cast<int>(m), 0.5, m + 0.5);
-		response->SetDirectory(nullptr);
-		for (size_t j = 0; j < m; ++j) {
-			const int b = edges ? bin[j] : static_cast<int>(j) + 1;
-			unfolded->SetBinContent(b, r.weights[j]);
-			unfolded->SetBinError(b, u.errors.empty() ? 0.0 : u.errors[j]);
-			if (not edges) {
-				unfolded->GetXaxis()->SetBinLabel(b, fmt::format("{:g}", states[j].tag).c_str());
-				response->GetYaxis()->SetBinLabel(b, fmt::format("{:g}", states[j].tag).c_str());
+		auto err = [](const std::vector<double>& e, size_t j) { return e.empty() ? 0.0 : e[j]; };
+		auto dir = [&](const char* name) {
+			TDirectory* d = f->GetDirectory(name);
+			return d != nullptr ? d : f->mkdir(name);
+		};
+		// per spectrum : the data, the background, the fit, the signed chi2, the chi2 at the history points
+		const auto signedchi2 = SignedChi2(set.GetData(), r.folded);
+		for (size_t k = 0; k < segs.size(); ++k) {
+			const Segment& s = segs[k];
+			dir("data")->cd();
+			auto d = SegmentHist(s, s.name, "the data " + s.name + " (its Range" + std::string(s.triangle ? ", y <= x" : "") + ")", set.GetData());
+			d->Sumw2();
+			d->Write();
+			if (set.backgrounds[k]) {
+				dir("background")->cd();
+				SegmentHist(s, s.name, "the fixed background of " + s.name, set.GetBackground())->Write();
 			}
-			for (size_t i = 0; i < n; ++i) {
-				response->SetBinContent(static_cast<int>(i) + 1, b, states[j].r[seg.offset + i]);
+			dir("folded")->cd();
+			SegmentHist(s, s.name, "the fit of " + s.name + " : the response functions times their weights, with the background", r.folded)->Write();
+			dir("chi2_bins")->cd();
+			SegmentHist(s, s.name, "signed chi2 per bin of " + s.name + " : sign(d - f) (d - f)^2 / f, > 0 where the data are above the fit", signedchi2)->Write();
+			if (not r.historysegmentchi2.empty()) {
+				dir("chi2_iter_spectra")->cd();
+				TGraph g(static_cast<int>(r.historyiterations.size()));
+				g.SetName(s.name.c_str());
+				g.SetTitle(("chi2 of " + s.name + " against iteration;iteration;chi2").c_str());
+				for (size_t h = 0; h < r.historyiterations.size(); ++h) {
+					g.SetPoint(static_cast<int>(h), r.historyiterations[h], r.historysegmentchi2[h][k]);
+				}
+				g.Write();
+			}
+			// the matrix as used, for a 1D spectrum
+			if (s.dim == 1 and (c.writeresponses or static_cast<double>(m) * s.Size() <= MaxResponseCells)) {
+				dir("response")->cd();
+				std::vector<int> bin;
+				const std::vector<double> yedges = StateEdges(states, bin);
+				const int nx = static_cast<int>(s.xedges.size()) - 1;
+				std::unique_ptr<TH2D> resp = yedges.empty() ? std::make_unique<TH2D>(s.name.c_str(), ("the response functions of " + s.name + " as used, by number").c_str(), nx, s.xedges.data(), static_cast<int>(m), 0.5, m + 0.5) : std::make_unique<TH2D>(s.name.c_str(), ("the response functions of " + s.name + " as used").c_str(), nx, s.xedges.data(), static_cast<int>(yedges.size()) - 1, yedges.data());
+				resp->SetDirectory(nullptr);
+				for (size_t j = 0; j < m; ++j) {
+					const int b = yedges.empty() ? static_cast<int>(j) + 1 : bin[j];
+					for (size_t q = 0; q < s.Size(); ++q) {
+						resp->SetBinContent(s.cells[q].first + 1, b, states[j].r[s.offset + q]);
+					}
+				}
+				resp->Write();
+			} else if (s.dim == 1) {
+				spdlog::info("response/{} ({} values) is not written : WriteResponses: true writes it", s.name, static_cast<double>(m) * s.Size());
 			}
 		}
-		unfolded->Write();
-		// the weights as fractions of their sum (feeding, when the weights are incident counts : Normalize false)
-		double total = 0.0;
-		for (double v : r.weights) {
-			total += v;
-		}
-		std::unique_ptr<TH1D> fraction(static_cast<TH1D*>(unfolded->Clone("unfolded_fraction")));
-		fraction->SetDirectory(nullptr);
-		fraction->SetTitle("the weights as fractions of their sum, w_j / sum w");
-		for (size_t j = 0; j < m; ++j) {
-			const int b = edges ? bin[j] : static_cast<int>(j) + 1;
-			fraction->SetBinContent(b, total > 0.0 ? r.weights[j] / total : 0.0);
-			fraction->SetBinError(b, u.fractionerrors.empty() ? 0.0 : u.fractionerrors[j]);
-		}
-		fraction->Write();
-		response->Write();
 		// each response times its weight
-		TDirectory* rd = f->mkdir("responses");
-		rd->cd();
-		for (size_t j = 0; j < m; ++j) {
-			std::vector<double> v(set.Size(), 0.0);
-			for (size_t i = states[j].first; i < states[j].last; ++i) {
-				v[i] = states[j].r[i] * r.weights[j];
+		if (c.writeresponses) {
+			for (size_t j = 0; j < m; ++j) {
+				TDirectory* rd = dir("responses");
+				const std::string sub = "R_" + std::to_string(states[j].index);
+				TDirectory* sd = rd->GetDirectory(sub.c_str()) != nullptr ? rd->GetDirectory(sub.c_str()) : rd->mkdir(sub.c_str());
+				sd->cd();
+				std::vector<double> v(set.Size(), 0.0);
+				for (size_t i = states[j].first; i < states[j].last; ++i) {
+					v[i] = states[j].r[i] * r.weights[j];
+				}
+				for (const auto& s : segs) {
+					SegmentHist(s, s.name, states[j].name + " times its weight " + fmt::format("{:.6g}", r.weights[j]) + " in " + s.name, v)->Write();
+				}
 			}
-			Measured(set, fmt::format("R_{}", states[j].index), fmt::format("response {} (tag {:g}) times its weight {:.6g}", states[j].index, states[j].tag, r.weights[j]), v)->Write();
 		}
 		f->cd();
+		// the states : weights, fractions, incident counts, feeding
+		std::vector<int> bin;
+		const std::vector<double> yedges = StateEdges(states, bin);
+		const bool edges = not yedges.empty();
+		auto statehist = [&](const char* name, const std::string& title, const std::vector<double>& v, const std::vector<double>& e) {
+			auto h = edges ? std::make_unique<TH1D>(name, title.c_str(), static_cast<int>(yedges.size()) - 1, yedges.data()) : std::make_unique<TH1D>(name, (title + " (by number, the names as labels)").c_str(), static_cast<int>(m), 0.5, m + 0.5);
+			h->SetDirectory(nullptr);
+			for (size_t j = 0; j < m; ++j) {
+				const int b = edges ? bin[j] : static_cast<int>(j) + 1;
+				h->SetBinContent(b, v[j]);
+				h->SetBinError(b, err(e, j));
+				if (not edges) {
+					h->GetXaxis()->SetBinLabel(b, states[j].name.c_str());
+				}
+			}
+			h->Write();
+		};
+		statehist("unfolded", "the weights of the response functions (raw, as fitted)", r.weights, u.errors);
+		statehist("unfolded_fraction", "the weights as fractions of their sum, w_j / sum w", u.values.fraction, u.errorsof.fraction);
+		statehist("unfolded_incident", "the incident counts, weight x norm x simulated", u.values.incident, u.errorsof.incident);
+		statehist("unfolded_feeding", "the feeding of each response function, incident / sum incident", u.values.feeding, u.errorsof.feeding);
+		// per feeding level, in 1 keV bins
+		{
+			const auto& le = u.levels.energies;
+			const double top = std::floor(le.back()) + 1.0, low = std::min(0.0, std::floor(le.front()));
+			const int nb = static_cast<int>(top - low);
+			TH1D li("unfolded_levels", "the incident counts per feeding level (its cascades summed);level (keV)", nb, low, top);
+			TH1D lf("unfolded_levels_feeding", "the feeding per level (its cascades summed), sum 1;level (keV)", nb, low, top);
+			li.SetDirectory(nullptr);
+			lf.SetDirectory(nullptr);
+			for (size_t k = 0; k < le.size(); ++k) {
+				const int b = li.FindBin(le[k]);
+				li.SetBinContent(b, li.GetBinContent(b) + u.values.levelincident[k]);
+				lf.SetBinContent(b, lf.GetBinContent(b) + u.values.levelfeeding[k]);
+				li.SetBinError(b, std::hypot(li.GetBinError(b), err(u.errorsof.levelincident, k)));
+				lf.SetBinError(b, std::hypot(lf.GetBinError(b), err(u.errorsof.levelfeeding, k)));
+			}
+			li.Write();
+			lf.Write();
+			TTree t("levels", "the feeding per level, its cascades summed");
+			double level = 0.0, inc = 0.0, incerr = 0.0, feed = 0.0, feederr = 0.0;
+			int cascades = 0;
+			t.Branch("level", &level, "level/D");
+			t.Branch("cascades", &cascades, "cascades/I");
+			t.Branch("incident", &inc, "incident/D");
+			t.Branch("incident_error", &incerr, "incident_error/D");
+			t.Branch("feeding", &feed, "feeding/D");
+			t.Branch("feeding_error", &feederr, "feeding_error/D");
+			for (size_t k = 0; k < le.size(); ++k) {
+				level = le[k];
+				cascades = u.levels.cascades[k];
+				inc = u.values.levelincident[k];
+				incerr = err(u.errorsof.levelincident, k);
+				feed = u.values.levelfeeding[k];
+				feederr = err(u.errorsof.levelfeeding, k);
+				t.Fill();
+			}
+			t.Write();
+		}
 		// chi2 against iteration
 		{
 			TGraph g(static_cast<int>(r.chi2.size()));
 			g.SetName("chi2_iter");
-			g.SetTitle("chi2 against iteration;iteration;chi2");
+			g.SetTitle("chi2 (all the spectra) against iteration;iteration;chi2");
 			for (size_t k = 0; k < r.chi2.size(); ++k) {
 				g.SetPoint(static_cast<int>(k), static_cast<double>(k), r.chi2[k]);
 			}
@@ -220,7 +352,7 @@ namespace Bayesian {
 			THStack stack("weights_history", "the weights against iteration;iteration;weight");
 			std::vector<std::unique_ptr<TH1D>> keep;
 			for (size_t j = 0; j < m; ++j) {
-				auto h = std::make_unique<TH1D>(fmt::format("W_{}", states[j].index).c_str(), fmt::format("weight of response {} (tag {:g})", states[j].index, states[j].tag).c_str(), static_cast<int>(it.size()) - 1, it.data());
+				auto h = std::make_unique<TH1D>(fmt::format("W_{}", states[j].index).c_str(), fmt::format("weight of {}", states[j].name).c_str(), static_cast<int>(it.size()) - 1, it.data());
 				h->SetDirectory(nullptr);
 				for (size_t k = 0; k < r.history.size(); ++k) {
 					h->SetBinContent(static_cast<int>(k) + 1, r.history[k][j]);
@@ -235,28 +367,52 @@ namespace Bayesian {
 		{
 			TTree t("weights", "the weights of the response functions");
 			int index = 0;
-			double tag = 0.0, lo = 0.0, hi = 0.0, norm = 0.0, weight = 0.0, error = 0.0, sum = 0.0, frac = 0.0, fracerror = 0.0;
+			std::string name, cascade;
+			double tag = 0.0, lo = 0.0, hi = 0.0, norm = 0.0, sum = 0.0, weight = 0.0, error = 0.0, frac = 0.0, fracerror = 0.0, simulated = 0.0, inc = 0.0, incerror = 0.0, feed = 0.0, feederror = 0.0;
+			std::vector<double> sums(segs.size(), 0.0);
 			t.Branch("index", &index, "index/I");
+			t.Branch("name", &name);
+			t.Branch("cascade", &cascade);
 			t.Branch("tag", &tag, "tag/D");
+			t.Branch("level", &tag, "level/D");
 			t.Branch("lo", &lo, "lo/D");
 			t.Branch("hi", &hi, "hi/D");
 			t.Branch("norm", &norm, "norm/D");
 			t.Branch("sum", &sum, "sum/D");
+			for (size_t k = 0; k < segs.size(); ++k) {
+				t.Branch(("sum_" + segs[k].name).c_str(), &sums[k], ("sum_" + segs[k].name + "/D").c_str());
+			}
 			t.Branch("weight", &weight, "weight/D");
 			t.Branch("error", &error, "error/D");
 			t.Branch("fraction", &frac, "fraction/D");
 			t.Branch("fraction_error", &fracerror, "fraction_error/D");
+			t.Branch("simulated", &simulated, "simulated/D");
+			t.Branch("incident", &inc, "incident/D");
+			t.Branch("incident_error", &incerror, "incident_error/D");
+			t.Branch("feeding", &feed, "feeding/D");
+			t.Branch("feeding_error", &feederror, "feeding_error/D");
 			for (size_t j = 0; j < m; ++j) {
-				index = states[j].index;
-				tag = states[j].tag;
-				lo = states[j].lo;
-				hi = states[j].hi;
-				norm = states[j].norm;
-				sum = states[j].sum;
+				const State& s = states[j];
+				index = s.index;
+				name = s.name;
+				cascade = s.cascade;
+				tag = s.tag;
+				lo = s.lo;
+				hi = s.hi;
+				norm = s.norm;
+				sum = s.sum;
+				for (size_t k = 0; k < segs.size(); ++k) {
+					sums[k] = s.sums[k];
+				}
 				weight = r.weights[j];
-				error = u.errors.empty() ? 0.0 : u.errors[j];
-				frac = total > 0.0 ? r.weights[j] / total : 0.0;
-				fracerror = u.fractionerrors.empty() ? 0.0 : u.fractionerrors[j];
+				error = err(u.errors, j);
+				frac = u.values.fraction[j];
+				fracerror = err(u.errorsof.fraction, j);
+				simulated = s.simulated;
+				inc = u.values.incident[j];
+				incerror = err(u.errorsof.incident, j);
+				feed = u.values.feeding[j];
+				feederror = err(u.errorsof.feeding, j);
 				t.Fill();
 			}
 			t.Write();
@@ -272,7 +428,11 @@ namespace Bayesian {
 			cov.Write();
 		}
 		TNamed("config", c.text.c_str()).Write();
-		TNamed("result", fmt::format("{} iterations, stopped by {} ; chi2 {:.8g}, ndf {} ; {} response functions, {} measured bins{}", r.iterations, r.stop, r.chi2.back(), r.ndf, m, n, u.replicas > 0 ? fmt::format(" ; errors from {} replicas", u.replicas) : std::string()).c_str()).Write();
+		std::string per;
+		for (size_t k = 0; k < segs.size(); ++k) {
+			per += fmt::format("{}{} {:.8g} ({} cells)", k == 0 ? " ; chi2 of each spectrum : " : ", ", segs[k].name, u.segmentchi2[k], segs[k].Size());
+		}
+		TNamed("result", fmt::format("{} iterations, stopped by {} ; chi2 {:.8g}, ndf {} ; {} response functions, {} measured cells{}{}", r.iterations, r.stop, r.chi2.back(), r.ndf, m, set.Size(), per, u.replicas > 0 ? fmt::format(" ; errors from {} replicas", u.replicas) : std::string()).c_str()).Write();
 		f->Close();
 	}
 
@@ -283,7 +443,10 @@ namespace Bayesian {
 		CheckOutputs(c);
 		const std::string rootfile = OutputPrefix(c.output) + ".root";
 		const ResponseSet set = LoadResponses(c);
-		spdlog::info("{} : {} measured bins ({} to {}), {} response functions{}{}", c.data.hist, set.Size(), set.GetSegments().front().edges.front(), set.GetSegments().front().edges.back(), set.GetStates().size(), c.normalize ? ", each scaled to a sum of 1" : "", set.HasBackground() ? ", a fixed background" : "");
+		spdlog::info("{} spectra, {} measured cells, {} response functions{}{}", set.GetSegments().size(), set.Size(), set.GetStates().size(), c.normalize ? ", each scaled so that its " + c.normalizeon + " sums to 1" : "", set.HasBackground() ? ", a fixed background" : "");
+		if (set.GetSegments().size() > 1) {
+			spdlog::info("several spectra are fitted together : when they are made from the same events those events count more than once, chi2/ndf and the replica errors are then optimistic");
+		}
 		RLOptions o;
 		o.maxiterations = c.maxiterations;
 		o.tolerance = c.tolerance;
@@ -297,15 +460,33 @@ namespace Bayesian {
 		UnfoldResult u;
 		u.fit = RichardsonLucy(*backend, set, set.GetData(), o);
 		const RLResult& r = u.fit;
+		u.levels = FindLevels(set);
+		u.values = Derive(set, u.levels, r.weights);
+		u.segmentchi2 = SegmentChi2(set, set.GetData(), r.folded);
+		u.excludeddata = set.excludeddata;
 		if (r.uncovered > 0) {
 			spdlog::warn("{} bins have data but no response function and no background : they are not fitted", r.uncovered);
 		}
 		if (r.ndf <= 0) {
-			spdlog::warn("{} response functions for {} bins : ndf {}, chi2/ndf means nothing", set.GetStates().size(), set.Size(), r.ndf);
+			spdlog::warn("{} response functions for {} cells : ndf {}, chi2/ndf means nothing", set.GetStates().size(), set.Size(), r.ndf);
 		}
 		spdlog::info("{} iterations, stopped by {} : chi2 {:.6g}{}", r.iterations, r.stop, r.chi2.back(), r.ndf > 0 ? fmt::format(", chi2/ndf {:.5g}", r.chi2.back() / r.ndf) : std::string());
+		for (size_t k = 0; k < set.GetSegments().size() and set.GetSegments().size() > 1; ++k) {
+			spdlog::info("  {} : chi2 {:.6g} over {} cells", set.GetSegments()[k].name, u.segmentchi2[k], set.GetSegments()[k].Size());
+		}
+		if (r.stop == "the chi2 target" and r.iterations < 50) {
+			spdlog::warn("the chi2 target stopped it after {} iterations : with many cells of few counts (a TH2) chi2/ndf falls below 1 early, the weights may be far from converged ; Iterations.Tolerance or Max is safer there", r.iterations);
+		}
 		if (c.replicas > 0) {
 			Replicas(*backend, set, o, c.replicas, c.seed, u);
+		}
+		// the feeding per level (Files : the cascades of a level summed)
+		if (c.mode == ResponseMode::Files and u.levels.energies.size() <= 100) {
+			for (size_t k = 0; k < u.levels.energies.size(); ++k) {
+				spdlog::info("level {} : feeding {:.5g}{} ({} cascade{})", u.levels.energies[k], u.values.levelfeeding[k], u.errorsof.levelfeeding.empty() ? std::string() : fmt::format(" +- {:.3g}", u.errorsof.levelfeeding[k]), u.levels.cascades[k], u.levels.cascades[k] == 1 ? "" : "s");
+			}
+		} else if (c.mode == ResponseMode::Files) {
+			spdlog::info("{} feeding levels : in unfolded_levels_feeding and the levels tree", u.levels.energies.size());
 		}
 		WriteOutput(c, set, u, rootfile);
 		spdlog::info("wrote {}", rootfile);

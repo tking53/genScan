@@ -1,9 +1,12 @@
 #include "ResponseSet.hpp"
 
 #include <cmath>
+#include <map>
 #include <memory>
+#include <regex>
 #include <sstream>
 #include <stdexcept>
+#include <filesystem>
 
 #include <spdlog/spdlog.h>
 
@@ -11,21 +14,37 @@
 #include <TFile.h>
 #include <TH1.h>
 #include <TH2.h>
+#include <TParameter.h>
+#include <TTree.h>
 
 #include "BayesConfig.hpp"
 
 namespace Bayesian {
+	Segment MakeSegment1D(const std::string& name, const std::vector<double>& edges) {
+		Segment s;
+		s.name = name;
+		s.dim = 1;
+		s.xedges = edges;
+		for (size_t i = 0; i + 1 < edges.size(); ++i) {
+			s.cells.push_back({static_cast<int>(i), 0});
+		}
+		return s;
+	}
+
 	ResponseSet::ResponseSet() :
 		HaveBackground(false) {
 	}
 
 	size_t ResponseSet::AddSegment(const Segment& s, const std::vector<double>& data, const std::vector<double>& background) {
+		if (data.size() != s.Size()) {
+			throw std::runtime_error("the data of " + s.name + " have " + std::to_string(data.size()) + " values, the segment " + std::to_string(s.Size()) + " cells");
+		}
 		Segment seg = s;
 		seg.offset = this->Data.size();
 		this->Data.insert(this->Data.end(), data.begin(), data.end());
 		if (not background.empty()) {
 			if (background.size() != data.size()) {
-				throw std::runtime_error("the background of " + s.name + " has " + std::to_string(background.size()) + " bins, the data " + std::to_string(data.size()));
+				throw std::runtime_error("the background of " + s.name + " has " + std::to_string(background.size()) + " values, the data " + std::to_string(data.size()));
 			}
 			this->HaveBackground = true;
 		}
@@ -36,27 +55,61 @@ namespace Bayesian {
 			this->Background.insert(this->Background.end(), background.begin(), background.end());
 		}
 		this->Segments.push_back(seg);
+		this->backgrounds.push_back(not background.empty());
+		this->excludeddata.push_back(0.0);
+		this->excludedresponse.push_back(0.0);
 		return seg.offset;
 	}
 
 	void ResponseSet::AddState(State s) {
 		if (s.r.size() != this->Data.size()) {
-			throw std::runtime_error("state " + std::to_string(s.index) + " has " + std::to_string(s.r.size()) + " bins, the measured spectra " + std::to_string(this->Data.size()));
+			throw std::runtime_error("state " + s.name + " has " + std::to_string(s.r.size()) + " values, the measured spectra " + std::to_string(this->Data.size()));
 		}
 		s.first = s.r.size();
 		s.last = 0;
 		s.sum = 0.0;
-		for (size_t ii = 0; ii < s.r.size(); ++ii) {
-			if (s.r[ii] != 0.0) {
-				s.first = std::min(s.first, ii);
-				s.last = ii + 1;
-				s.sum += s.r[ii];
+		s.sums.assign(this->Segments.size(), 0.0);
+		for (size_t k = 0; k < this->Segments.size(); ++k) {
+			const Segment& seg = this->Segments[k];
+			for (size_t ii = seg.offset; ii < seg.offset + seg.Size(); ++ii) {
+				if (s.r[ii] != 0.0) {
+					s.first = std::min(s.first, ii);
+					s.last = ii + 1;
+					s.sum += s.r[ii];
+					s.sums[k] += s.r[ii];
+				}
 			}
 		}
 		if (s.last == 0) {
 			s.first = 0;
 		}
 		this->States.push_back(std::move(s));
+	}
+
+	bool ParseCascade(const std::string& name, std::string& nucleus, std::vector<int>& levels) {
+		// NUCLEUS_E1L_E2L_..._0L : the nucleus up to the first _, then only whole keV levels
+		static const std::regex level("^[0-9]+L$");
+		levels.clear();
+		const size_t first = name.find('_');
+		if (first == 0 or first == std::string::npos) {
+			return false;
+		}
+		nucleus = name.substr(0, first);
+		size_t start = first + 1;
+		while (true) {
+			const size_t next = name.find('_', start);
+			const std::string token = name.substr(start, next == std::string::npos ? std::string::npos : next - start);
+			if (not std::regex_match(token, level)) {
+				levels.clear();
+				return false;
+			}
+			levels.push_back(std::stoi(token.substr(0, token.size() - 1)));
+			if (next == std::string::npos) {
+				break;
+			}
+			start = next + 1;
+		}
+		return not levels.empty();
 	}
 
 	namespace {
@@ -69,19 +122,18 @@ namespace Bayesian {
 		}
 
 		/// a histogram of a file, taken out of it (it stays when the file closes)
-		template <typename T>
-		std::unique_ptr<T> Get(TFile& f, const HistRef& ref, const std::string& what) {
-			TObject* o = f.Get(ref.hist.c_str());
+		std::unique_ptr<TH1> Get(TFile& f, const std::string& hist, const std::string& file, const std::string& what) {
+			TObject* o = f.Get(hist.c_str());
 			if (o == nullptr) {
-				throw std::runtime_error(what + " : there is no " + ref.hist + " in " + ref.file);
+				throw std::runtime_error(what + " : there is no " + hist + " in " + file);
 			}
-			T* h = dynamic_cast<T*>(o);
+			TH1* h = dynamic_cast<TH1*>(o);
 			if (h == nullptr) {
-				throw std::runtime_error(what + " : " + ref.hist + " in " + ref.file + " is a " + o->ClassName() + ", not a " + T::Class_Name());
+				throw std::runtime_error(what + " : " + hist + " in " + file + " is a " + o->ClassName() + ", not a histogram");
 			}
 			// taken out of the file (not copied : a large matrix once in memory)
 			h->SetDirectory(nullptr);
-			return std::unique_ptr<T>(h);
+			return std::unique_ptr<TH1>(h);
 		}
 
 		std::string Describe(const TAxis& a) {
@@ -105,8 +157,19 @@ namespace Bayesian {
 			}
 		}
 
+		/// a histogram like the data's : the same dimension and binning on every axis
+		void SameAs(const TH1& data, const std::string& dn, const TH1& h, const std::string& hn) {
+			if (h.GetDimension() != data.GetDimension()) {
+				throw std::runtime_error(hn + " is " + std::to_string(h.GetDimension()) + "D, " + dn + " is " + std::to_string(data.GetDimension()) + "D");
+			}
+			SameBinning(*data.GetXaxis(), dn + " (x)", *h.GetXaxis(), hn + " (x)");
+			if (data.GetDimension() == 2) {
+				SameBinning(*data.GetYaxis(), dn + " (y)", *h.GetYaxis(), hn + " (y)");
+			}
+		}
+
 		/// the bins (ROOT numbering) whose centre is in the range, all without
-		std::pair<int, int> CutBins(const TAxis& a, const std::optional<std::pair<double, double>>& range) {
+		std::pair<int, int> CutBins(const TAxis& a, const std::optional<std::pair<double, double>>& range, const std::string& what) {
 			int lo = 1, hi = a.GetNbins();
 			if (range) {
 				lo = a.GetNbins() + 1;
@@ -120,73 +183,244 @@ namespace Bayesian {
 				}
 			}
 			if (hi < lo) {
-				throw std::runtime_error("no bin of the data has its centre in Range [" + std::to_string(range->first) + ", " + std::to_string(range->second) + "]");
+				throw std::runtime_error("no bin of " + what + " has its centre in its Range [" + std::to_string(range->first) + ", " + std::to_string(range->second) + "]");
 			}
 			return {lo, hi};
 		}
 
-		/// a response of whole sum whole, its cut bins in cut ; dropped (false) when empty or nothing in Range
-		bool MakeState(State& s, std::vector<double> cut, double whole, bool normalize, std::vector<std::string>& dropped, const std::string& name) {
-			double insum = 0.0;
-			for (double v : cut) {
-				if (v < 0.0) {
-					throw std::runtime_error(name + " has negative contents : a response function must not");
+		double Content(const TH1& h, const Segment& s, int ix, int iy) {
+			return s.dim == 1 ? h.GetBinContent(s.firstx + ix) : h.GetBinContent(s.firstx + ix, s.firsty + iy);
+		}
+
+		/// the values of a histogram at the segment's cells
+		std::vector<double> Cells(const TH1& h, const Segment& s) {
+			std::vector<double> v;
+			v.reserve(s.Size());
+			for (const auto& [ix, iy] : s.cells) {
+				v.push_back(Content(h, s, ix, iy));
+			}
+			return v;
+		}
+
+		/// the counts in the cut but above the diagonal (Triangle : left out)
+		double Above(const TH1& h, const Segment& s) {
+			if (not s.triangle) {
+				return 0.0;
+			}
+			double sum = 0.0;
+			for (size_t iy = 0; iy + 1 < s.yedges.size(); ++iy) {
+				const double yc = 0.5 * (s.yedges[iy] + s.yedges[iy + 1]);
+				for (size_t ix = 0; ix + 1 < s.xedges.size(); ++ix) {
+					const double xc = 0.5 * (s.xedges[ix] + s.xedges[ix + 1]);
+					if (yc > xc) {
+						sum += Content(h, s, static_cast<int>(ix), static_cast<int>(iy));
+					}
 				}
-				insum += v;
 			}
-			if (not (whole > 0.0)) {
-				dropped.push_back(name + " : empty");
-				return false;
+			return sum;
+		}
+
+		/// the whole sum of a histogram (all its bins, not the under- and overflows)
+		double Whole(const TH1& h) {
+			double s = 0.0;
+			if (h.GetDimension() == 1) {
+				for (int i = 1; i <= h.GetNbinsX(); ++i) {
+					s += h.GetBinContent(i);
+				}
+			} else {
+				for (int j = 1; j <= h.GetNbinsY(); ++j) {
+					for (int i = 1; i <= h.GetNbinsX(); ++i) {
+						s += h.GetBinContent(i, j);
+					}
+				}
 			}
-			if (not (insum > 0.0)) {
-				dropped.push_back(name + " : no counts in Range");
-				return false;
+			return s;
+		}
+
+		/// the segment of a data spectrum, its data and background
+		Segment MakeSegment(const SpectrumConfig& sc, const TH1& data, std::vector<double>& d, std::vector<double>& bg, double& above, ResponseSet* unused) {
+			(void)unused;
+			Segment s;
+			s.name = sc.name;
+			s.dim = data.GetDimension();
+			if (s.dim != 1 and s.dim != 2) {
+				throw std::runtime_error("Data " + sc.name + " : " + sc.data.hist + " is " + std::to_string(s.dim) + "D, a spectrum must be a TH1 or a TH2");
 			}
-			s.norm = normalize ? 1.0 / whole : 1.0;
-			for (double& v : cut) {
-				v *= s.norm;
+			if (s.dim == 1 and (sc.yrange or sc.triangle)) {
+				throw std::runtime_error("Data " + sc.name + " : " + sc.data.hist + " is a TH1, a y Range or Triangle is for a TH2");
 			}
-			s.r = std::move(cut);
-			return true;
+			s.triangle = sc.triangle;
+			const auto [b1, b2] = CutBins(*data.GetXaxis(), sc.xrange, "the data " + sc.name + " (x)");
+			s.firstx = b1;
+			for (int i = b1; i <= b2; ++i) {
+				s.xedges.push_back(data.GetXaxis()->GetBinLowEdge(i));
+			}
+			s.xedges.push_back(data.GetXaxis()->GetBinUpEdge(b2));
+			int c1 = 1, c2 = 1;
+			if (s.dim == 2) {
+				std::tie(c1, c2) = CutBins(*data.GetYaxis(), sc.yrange, "the data " + sc.name + " (y)");
+				s.firsty = c1;
+				for (int j = c1; j <= c2; ++j) {
+					s.yedges.push_back(data.GetYaxis()->GetBinLowEdge(j));
+				}
+				s.yedges.push_back(data.GetYaxis()->GetBinUpEdge(c2));
+			}
+			for (int iy = 0; iy <= c2 - c1; ++iy) {
+				for (int ix = 0; ix <= b2 - b1; ++ix) {
+					if (s.triangle) {
+						const double xc = data.GetXaxis()->GetBinCenter(b1 + ix), yc = data.GetYaxis()->GetBinCenter(c1 + iy);
+						if (yc > xc) {
+							continue;
+						}
+					}
+					s.cells.push_back({ix, iy});
+				}
+			}
+			if (s.cells.empty()) {
+				throw std::runtime_error("Data " + sc.name + " : no cell is left in its Range (and below the diagonal)");
+			}
+			d = Cells(data, s);
+			for (size_t k = 0; k < d.size(); ++k) {
+				if (d[k] < 0.0) {
+					throw std::runtime_error("Data " + sc.name + " : " + sc.data.hist + " has negative counts : Richardson-Lucy needs counts ; give the background as Background instead of subtracting it");
+				}
+			}
+			above = Above(data, s);
+			if (sc.background) {
+				auto bf = Open(sc.background->file);
+				auto b = Get(*bf, sc.background->hist, sc.background->file, "the Background of " + sc.name);
+				SameAs(data, "the data " + sc.name, *b, "the background " + sc.background->hist);
+				bg = Cells(*b, s);
+				for (double& v : bg) {
+					v = std::max(0.0, v);
+				}
+			}
+			return s;
+		}
+
+		/// the number of events simulated for a response : by name, from an object of its file, the Default, 1 without
+		double Simulated(const SimulatedConfig& sc, const std::string& name, TFile* file, const std::string& path) {
+			if (not sc.given) {
+				return 1.0;
+			}
+			const auto it = sc.byname.find(name);
+			if (it != sc.byname.end()) {
+				return it->second;
+			}
+			if (not sc.object.empty() and file != nullptr) {
+				TObject* o = file->Get(sc.object.c_str());
+				if (o == nullptr) {
+					throw std::runtime_error("Simulated.Object : there is no " + sc.object + " in " + path + " (and no Simulated." + name + ")");
+				}
+				if (auto* p = dynamic_cast<TParameter<double>*>(o)) {
+					return p->GetVal();
+				}
+				if (auto* p = dynamic_cast<TParameter<float>*>(o)) {
+					return p->GetVal();
+				}
+				if (auto* p = dynamic_cast<TParameter<int>*>(o)) {
+					return p->GetVal();
+				}
+				if (auto* p = dynamic_cast<TParameter<Long64_t>*>(o)) {
+					return static_cast<double>(p->GetVal());
+				}
+				if (auto* p = dynamic_cast<TParameter<long>*>(o)) {
+					return static_cast<double>(p->GetVal());
+				}
+				if (auto* t = dynamic_cast<TTree*>(o)) {
+					return static_cast<double>(t->GetEntries());
+				}
+				throw std::runtime_error("Simulated.Object : " + sc.object + " in " + path + " is a " + o->ClassName() + " : a TParameter or a TTree (its entries)");
+			}
+			if (sc.fallback > 0.0) {
+				return sc.fallback;
+			}
+			throw std::runtime_error("Simulated : no number of events for " + name + " (no Simulated." + name + ", no Default" + (sc.object.empty() ? "" : ", no " + sc.object) + ")");
 		}
 	}
 
 	ResponseSet LoadResponses(const Config& c) {
 		ResponseSet set;
-		auto df = Open(c.data.file);
-		auto data = Get<TH1>(*df, c.data, "Data");
-		if (data->GetDimension() != 1) {
-			throw std::runtime_error("Data : " + c.data.hist + " is " + std::to_string(data->GetDimension()) + "D, this version unfolds a 1D spectrum");
-		}
-		const TAxis& dx = *data->GetXaxis();
-		const auto [b1, b2] = CutBins(dx, c.range);
-		Segment seg;
-		seg.name = c.data.hist;
-		seg.firstbin = b1;
-		std::vector<double> d, bg;
-		for (int ii = b1; ii <= b2; ++ii) {
-			seg.edges.push_back(dx.GetBinLowEdge(ii));
-			d.push_back(data->GetBinContent(ii));
-			if (d.back() < 0.0) {
-				throw std::runtime_error("Data : " + c.data.hist + " has negative counts (bin " + std::to_string(ii) + ") : Richardson-Lucy needs counts ; give the background as Background instead of subtracting it");
+		std::vector<std::unique_ptr<TH1>> datas;
+		size_t normk = 0;
+		for (size_t k = 0; k < c.spectra.size(); ++k) {
+			const SpectrumConfig& sc = c.spectra[k];
+			if (sc.name == c.normalizeon) {
+				normk = k;
 			}
-		}
-		seg.edges.push_back(dx.GetBinUpEdge(b2));
-		if (c.background) {
-			auto bf = Open(c.background->file);
-			auto b = Get<TH1>(*bf, *c.background, "Background");
-			SameBinning(dx, "the data " + c.data.hist, *b->GetXaxis(), "the background " + c.background->hist);
-			for (int ii = b1; ii <= b2; ++ii) {
-				bg.push_back(std::max(0.0, b->GetBinContent(ii)));
+			auto df = Open(sc.data.file);
+			auto data = Get(*df, sc.data.hist, sc.data.file, "Data " + sc.name);
+			std::vector<double> d, bg;
+			double above = 0.0;
+			Segment s = MakeSegment(sc, *data, d, bg, above, nullptr);
+			set.AddSegment(s, d, bg);
+			set.excludeddata.back() = above;
+			if (above > 0.0) {
+				spdlog::warn("Data {} : {} counts above the diagonal (y > x) are left out by Triangle: lower", sc.name, above);
 			}
+			spdlog::info("spectrum {} : {} {}, {} cells used{}", sc.name, sc.data.hist, s.dim == 1 ? "(TH1)" : "(TH2)", s.Size(), s.triangle ? " (y <= x)" : "");
+			datas.push_back(std::move(data));
 		}
-		set.AddSegment(seg, d, bg);
+		const auto& segs = set.GetSegments();
 		auto inrange = [&](double tag) { return not c.responserange or (tag >= c.responserange->first and tag <= c.responserange->second); };
 		int outside = 0;
+		std::vector<int> abovestates(segs.size(), 0);
+		// one state from its histograms, one per spectrum (comps[k] for segment k)
+		auto build = [&](State& s, const std::vector<const TH1*>& comps, const std::vector<std::string>& names) {
+			std::vector<double> r;
+			r.reserve(set.Size());
+			double inside = 0.0;
+			for (size_t k = 0; k < segs.size(); ++k) {
+				SameAs(*datas[k], "the data " + segs[k].name, *comps[k], names[k]);
+				const auto v = Cells(*comps[k], segs[k]);
+				for (double x : v) {
+					if (x < 0.0) {
+						throw std::runtime_error(names[k] + " has negative contents : a response function must not");
+					}
+					inside += x;
+				}
+				r.insert(r.end(), v.begin(), v.end());
+				const double above = Above(*comps[k], segs[k]);
+				if (above > 0.0) {
+					set.excludedresponse[k] += above;
+					++abovestates[k];
+				}
+			}
+			const double whole = Whole(*comps[normk]);
+			double any = 0.0;
+			for (const TH1* h : comps) {
+				any += Whole(*h);
+			}
+			if (not (any > 0.0)) {
+				set.dropped.push_back(s.name + " : empty");
+				return;
+			}
+			if (not (inside > 0.0)) {
+				set.dropped.push_back(s.name + " : no counts in the ranges");
+				return;
+			}
+			if (c.normalize and not (whole > 0.0)) {
+				set.dropped.push_back(s.name + " : empty in " + c.normalizeon + " (NormalizeOn)");
+				return;
+			}
+			s.norm = c.normalize ? 1.0 / whole : 1.0;
+			for (double& x : r) {
+				x *= s.norm;
+			}
+			s.r = std::move(r);
+			set.AddState(std::move(s));
+		};
 		if (c.mode == ResponseMode::Matrix2D) {
+			if (segs.size() != 1 or segs[0].dim != 1) {
+				throw std::runtime_error("Response Mode Matrix2D unfolds one 1D spectrum");
+			}
 			auto mf = Open(c.matrix.file);
-			auto m = Get<TH2>(*mf, c.matrix, "Response");
-			SameBinning(dx, "the data " + c.data.hist, *m->GetXaxis(), "the response " + c.matrix.hist + " (its x axis)");
+			auto mh = Get(*mf, c.matrix.hist, c.matrix.file, "Response");
+			TH2* m = dynamic_cast<TH2*>(mh.get());
+			if (m == nullptr) {
+				throw std::runtime_error("Response : " + c.matrix.hist + " in " + c.matrix.file + " is not a TH2");
+			}
+			SameBinning(*datas[0]->GetXaxis(), "the data " + segs[0].name, *m->GetXaxis(), "the response " + c.matrix.hist + " (its x axis)");
 			const TAxis& ay = *m->GetYaxis();
 			for (int jj = 1; jj <= ay.GetNbins(); ++jj) {
 				State s;
@@ -195,62 +429,99 @@ namespace Bayesian {
 				s.lo = ay.GetBinLowEdge(jj);
 				s.hi = ay.GetBinUpEdge(jj);
 				s.hasedges = true;
+				std::ostringstream name;
+				name << "y bin " << jj << " (" << s.tag << ")";
+				s.name = name.str();
 				if (not inrange(s.tag)) {
 					++outside;
 					continue;
 				}
-				double whole = 0.0;
-				for (int ii = 1; ii <= m->GetNbinsX(); ++ii) {
-					whole += m->GetBinContent(ii, jj);
-				}
-				std::vector<double> cut;
-				for (int ii = b1; ii <= b2; ++ii) {
-					cut.push_back(m->GetBinContent(ii, jj));
-				}
-				std::ostringstream name;
-				name << "y bin " << jj << " (" << s.tag << ")";
-				if (MakeState(s, cut, whole, c.normalize, set.dropped, name.str())) {
-					set.AddState(std::move(s));
-				}
+				std::unique_ptr<TH1> slice(m->ProjectionX("__genbayes_slice", jj, jj));
+				slice->SetDirectory(nullptr);
+				s.simulated = Simulated(c.simulated, s.name, nullptr, c.matrix.file);
+				build(s, {slice.get()}, {s.name});
 			}
-		} else {
+		} else if (c.mode == ResponseMode::List) {
 			for (size_t kk = 0; kk < c.list.size(); ++kk) {
 				const ListEntry& e = c.list[kk];
-				auto lf = Open(e.ref.file);
-				auto h = Get<TH1>(*lf, e.ref, "Response.Hists[" + std::to_string(kk) + "]");
-				if (h->GetDimension() != 1) {
-					throw std::runtime_error("Response.Hists[" + std::to_string(kk) + "] : " + e.ref.hist + " is not 1D");
-				}
-				SameBinning(dx, "the data " + c.data.hist, *h->GetXaxis(), "the response " + e.ref.hist);
 				State s;
 				s.index = static_cast<int>(kk) + 1;
 				s.tag = e.tag ? *e.tag : static_cast<double>(kk + 1);
 				s.lo = s.hi = s.tag;
+				s.name = e.name;
 				if (not inrange(s.tag)) {
 					++outside;
 					continue;
 				}
-				double whole = 0.0;
-				for (int ii = 1; ii <= h->GetNbinsX(); ++ii) {
-					whole += h->GetBinContent(ii);
+				auto lf = Open(e.ref.file);
+				std::vector<std::unique_ptr<TH1>> hs;
+				std::vector<const TH1*> comps;
+				std::vector<std::string> names;
+				for (const auto& seg : segs) {
+					const std::string hname = e.hists.empty() ? e.ref.hist : e.hists.at(seg.name);
+					hs.push_back(Get(*lf, hname, e.ref.file, "Response.Hists[" + std::to_string(kk) + "]"));
+					comps.push_back(hs.back().get());
+					names.push_back(hname + " of " + e.ref.file);
 				}
-				std::vector<double> cut;
-				for (int ii = b1; ii <= b2; ++ii) {
-					cut.push_back(h->GetBinContent(ii));
-				}
-				if (MakeState(s, cut, whole, c.normalize, set.dropped, e.ref.hist)) {
-					set.AddState(std::move(s));
-				}
+				s.simulated = Simulated(c.simulated, s.name, lf.get(), e.ref.file);
+				build(s, comps, names);
 			}
+		} else {
+			const auto files = ExpandGlob(c.files);
+			if (files.empty()) {
+				throw std::runtime_error("Response.Files : no file matches " + c.files);
+			}
+			int index = 0;
+			for (const auto& path : files) {
+				++index;
+				State s;
+				s.index = index;
+				s.name = std::filesystem::path(path).stem().string();
+				std::string nucleus;
+				std::vector<int> levels;
+				if (not ParseCascade(s.name, nucleus, levels)) {
+					throw std::runtime_error("Response.Files : " + path + " is not named as a cascade (NUCLEUS_E1L_E2L_..._0L, the levels whole keV)");
+				}
+				s.tag = levels.front();
+				s.lo = s.hi = s.tag;
+				for (size_t l = 0; l < levels.size(); ++l) {
+					s.cascade += (l == 0 ? "" : " ") + std::to_string(levels[l]);
+				}
+				if (not inrange(s.tag)) {
+					++outside;
+					continue;
+				}
+				auto f = Open(path);
+				std::vector<std::unique_ptr<TH1>> hs;
+				std::vector<const TH1*> comps;
+				std::vector<std::string> names;
+				for (size_t k = 0; k < segs.size(); ++k) {
+					const std::string hname = c.spectra[k].responsehist;
+					hs.push_back(Get(*f, hname, path, "the response of " + s.name + " for " + segs[k].name));
+					comps.push_back(hs.back().get());
+					names.push_back(hname + " of " + path);
+				}
+				s.simulated = Simulated(c.simulated, s.name, f.get(), path);
+				build(s, comps, names);
+			}
+			spdlog::info("Response.Files : {} cascade files", files.size());
 		}
 		if (outside > 0) {
 			spdlog::info("{} response functions outside ResponseRange [{}, {}] left out", outside, c.responserange->first, c.responserange->second);
+		}
+		for (size_t k = 0; k < segs.size(); ++k) {
+			if (abovestates[k] > 0) {
+				spdlog::warn("{} response functions have counts above the diagonal of {} ({} in all), left out by Triangle: lower", abovestates[k], segs[k].name, set.excludedresponse[k]);
+			}
 		}
 		for (const auto& d : set.dropped) {
 			spdlog::warn("left out {}", d);
 		}
 		if (set.GetStates().empty()) {
 			throw std::runtime_error("no response function is left to unfold with (see the ones left out above)");
+		}
+		if (not c.simulated.given) {
+			spdlog::info("no Simulated : the incident counts and the feeding take the same number of simulated events for every response");
 		}
 		return set;
 	}

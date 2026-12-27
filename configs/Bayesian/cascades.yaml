@@ -1,0 +1,35 @@
+# GenBayesUnfold : several spectra unfolded together, one file per simulated cascade, the β-feeding per level
+#   GenBayesUnfold -c configs/Bayesian/cascades.yaml [-o prefix]
+# Each state is one cascade (a file named NUCLEUS_E1L_E2L_..._0L, the levels whole keV : Mo105_3200L_76L_0L is
+# 3200 -> 76 -> 0, fed at 3200). Its responses in every spectrum share one weight. The output has the weights, the
+# incident counts (weight x norm x Simulated), the feeding of each cascade and, summed per feeding level,
+# unfolded_levels, unfolded_levels_feeding and the levels tree.
+
+# the measured spectra : a Name (used in the output, Hists and NormalizeOn), the histogram, its Range ; a TH2 takes
+# [[xlo, xhi], [ylo, yhi]], and Triangle: lower when its upper triangle (y > x) is always 0 (about half the work)
+Data:
+  - {Name: total, File: mtas_run.root, Hist: MTAS_total, Range: [50, 8000]}
+  - {Name: imo, File: mtas_run.root, Hist: MTAS_3350, Range: [[50, 8000], [50, 8000]], Triangle: lower}
+  - {Name: c, File: mtas_run.root, Hist: MTAS_3351, Range: [[50, 8000], [0, 8000]], Triangle: lower}
+#   a fixed background per spectrum : add Background: {File: room.root, Hist: MTAS_total} to its line
+
+# one ROOT file per cascade ; in each, the response of a spectrum is the histogram of its data name (MTAS_total, ...)
+Response:
+  Mode: Files
+  Files: sims/Mo105_*.root
+#  Hists: {c: MTAS_3351_sim}                 # when a file names a spectrum's histogram otherwise
+
+# the events simulated for each cascade : a Default and the exceptions by name ; or Object: nevents, a TParameter
+# (or a TTree, its entries) in each file. Without it every cascade is taken as simulated alike.
+Simulated: {Default: 1000000, Mo105_0L: 10000000}
+
+# ResponseRange: [0, 4000]                   # only the cascades fed from these levels
+# Normalize: true                            # each cascade scaled so that its NormalizeOn response sums to 1
+# NormalizeOn: total                         #   (the first spectrum by default) ; the feeding is the same either way
+
+# Tolerance, not Chi2Target : with many cells of few counts (the TH2) chi2/ndf falls below 1 after a few iterations
+Iterations: {Max: 1000, Tolerance: 1.0e-5}
+Errors: {Replicas: 20, Seed: 12345}          # the errors of the weights, the feeding and the levels
+# WriteResponses: true                       # responses/R_N/<spectrum> : 3 histograms per cascade, large
+Compute: {Device: auto}                      # a GPU when there is one
+Output: unfold_cascades

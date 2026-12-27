@@ -1,6 +1,8 @@
 #include "BayesConfig.hpp"
 
+#include <algorithm>
 #include <filesystem>
+#include <fnmatch.h>
 #include <fstream>
 #include <set>
 #include <sstream>
@@ -10,6 +12,10 @@
 #include <yaml-cpp/yaml.h>
 
 namespace Bayesian {
+	SpectrumConfig::SpectrumConfig() :
+		triangle(false) {
+	}
+
 	Config::Config() :
 		mode(ResponseMode::Matrix2D),
 		normalize(false),
@@ -17,7 +23,8 @@ namespace Bayesian {
 		tolerance(1.0e-6),
 		replicas(0),
 		seed(12345),
-		historyevery(0) {
+		historyevery(0),
+		writeresponses(false) {
 	}
 
 	namespace {
@@ -86,6 +93,77 @@ namespace Bayesian {
 			}
 			return {lo, hi};
 		}
+
+		/// [lo, hi] for x, or [[xlo, xhi], [ylo, yhi]] for a TH2
+		void Ranges(const YAML::Node& node, const std::string& key, SpectrumConfig& s, const std::string& path) {
+			if (node.IsSequence() and node.size() == 2 and node[0].IsSequence()) {
+				s.xrange = Interval(node[0], key + "[0]", path);
+				s.yrange = Interval(node[1], key + "[1]", path);
+			} else {
+				s.xrange = Interval(node, key, path);
+			}
+		}
+
+		SpectrumConfig Spectrum(const YAML::Node& node, const std::string& where, const std::string& path) {
+			if (not node.IsMap()) {
+				Fail(path, where + " must be a map (Name:, File:, Hist:, Range:, ...)");
+			}
+			CheckKeys(node, {"Name", "File", "Hist", "Range", "Background", "Triangle", "ResponseHist"}, where, path);
+			SpectrumConfig s;
+			s.data = {Text(node, "File", where, path), Text(node, "Hist", where, path)};
+			s.name = node["Name"] ? Text(node, "Name", where, path) : s.data.hist;
+			if (s.name.empty() or s.name.find('/') != std::string::npos) {
+				Fail(path, where + ".Name must not be empty nor have a /");
+			}
+			if (node["Range"]) {
+				Ranges(node["Range"], where + ".Range", s, path);
+			}
+			if (node["Background"]) {
+				s.background = Ref(node["Background"], where + ".Background", path);
+			}
+			if (node["Triangle"]) {
+				const std::string t = Text(node, "Triangle", where, path);
+				if (t != "lower") {
+					Fail(path, where + ".Triangle " + t + " is not known : lower (only the cells with y <= x)");
+				}
+				s.triangle = true;
+			}
+			s.responsehist = node["ResponseHist"] ? Text(node, "ResponseHist", where, path) : s.data.hist;
+			return s;
+		}
+
+		bool HasWildcard(const std::string& s) {
+			return s.find_first_of("*?[") != std::string::npos;
+		}
+	}
+
+	std::vector<std::string> ExpandGlob(const std::string& pattern) {
+		const std::filesystem::path p(pattern);
+		const std::string leaf = p.filename().string();
+		const std::filesystem::path dir = p.has_parent_path() ? p.parent_path() : std::filesystem::path(".");
+		if (HasWildcard(dir.string())) {
+			throw std::runtime_error("the glob " + pattern + " : * and ? only in the file name, not in the directories");
+		}
+		std::vector<std::string> out;
+		if (not HasWildcard(leaf)) {
+			out.push_back(pattern);
+			return out;
+		}
+		std::error_code ec;
+		if (not std::filesystem::is_directory(dir, ec)) {
+			return out;
+		}
+		for (const auto& e : std::filesystem::directory_iterator(dir, ec)) {
+			const std::string name = e.path().filename().string();
+			if (e.is_regular_file() and fnmatch(leaf.c_str(), name.c_str(), 0) == 0) {
+				out.push_back((p.has_parent_path() ? (dir / name) : std::filesystem::path(name)).string());
+			}
+		}
+		if (ec) {
+			throw std::runtime_error("cannot read the directory " + dir.string() + " of " + pattern);
+		}
+		std::sort(out.begin(), out.end());
+		return out;
 	}
 
 	std::string OutputPrefix(const std::string& name) {
@@ -98,15 +176,22 @@ namespace Bayesian {
 
 	void CheckOutputs(const Config& c) {
 		std::vector<std::pair<std::string, std::string>> inputs;
-		inputs.push_back({"the Data file", c.data.file});
+		for (const auto& s : c.spectra) {
+			inputs.push_back({"the Data file of " + s.name, s.data.file});
+			if (s.background) {
+				inputs.push_back({"the Background file of " + s.name, s.background->file});
+			}
+		}
 		if (c.mode == ResponseMode::Matrix2D) {
 			inputs.push_back({"the Response file", c.matrix.file});
 		}
 		for (size_t ii = 0; ii < c.list.size(); ++ii) {
 			inputs.push_back({"the file of Response.Hists[" + std::to_string(ii) + "]", c.list[ii].ref.file});
 		}
-		if (c.background) {
-			inputs.push_back({"the Background file", c.background->file});
+		if (c.mode == ResponseMode::Files) {
+			for (const auto& f : ExpandGlob(c.files)) {
+				inputs.push_back({"a response file", f});
+			}
 		}
 		if (not c.path.empty()) {
 			inputs.push_back({"the config", c.path});
@@ -151,17 +236,60 @@ namespace Bayesian {
 		if (not doc.IsMap()) {
 			Fail(path, "the config must be a map of keys (Data:, Response:, ...)");
 		}
-		CheckKeys(doc, {"Data", "Response", "Range", "ResponseRange", "Normalize", "Iterations", "Background", "Errors", "History", "Compute", "Output"}, "", path);
-		c.data = Ref(doc["Data"], "Data", path);
+		CheckKeys(doc, {"Data", "Response", "Range", "ResponseRange", "Normalize", "NormalizeOn", "Simulated", "Iterations", "Background", "Errors", "History", "WriteResponses", "Compute", "Output"}, "", path);
+		// the spectra : one map (Range and Background may be beside it) or a list
+		const YAML::Node data = doc["Data"];
+		if (not data) {
+			Fail(path, "Data is missing");
+		}
+		if (data.IsMap()) {
+			c.spectra.push_back(Spectrum(data, "Data", path));
+			if (doc["Range"]) {
+				if (c.spectra[0].xrange) {
+					Fail(path, "Range is given both in Data and beside it");
+				}
+				Ranges(doc["Range"], "Range", c.spectra[0], path);
+			}
+			if (doc["Background"]) {
+				if (c.spectra[0].background) {
+					Fail(path, "Background is given both in Data and beside it");
+				}
+				c.spectra[0].background = Ref(doc["Background"], "Background", path);
+			}
+		} else if (data.IsSequence() and data.size() > 0) {
+			if (doc["Range"] or doc["Background"]) {
+				Fail(path, "with several spectra Range and Background go in each of them (Data[N].Range)");
+			}
+			std::set<std::string> names;
+			for (size_t ii = 0; ii < data.size(); ++ii) {
+				c.spectra.push_back(Spectrum(data[ii], "Data[" + std::to_string(ii) + "]", path));
+				if (not names.insert(c.spectra.back().name).second) {
+					Fail(path, "two spectra are called " + c.spectra.back().name + " : give each a Name");
+				}
+			}
+		} else {
+			Fail(path, "Data must be a map (File:, Hist:) or a list of them");
+		}
+		auto spectrum = [&](const std::string& name) {
+			for (const auto& s : c.spectra) {
+				if (s.name == name) {
+					return true;
+				}
+			}
+			return false;
+		};
 		const YAML::Node resp = doc["Response"];
 		if (not resp or not resp.IsMap()) {
-			Fail(path, "Response is missing or not a map (Mode: Matrix2D or List, ...)");
+			Fail(path, "Response is missing or not a map (Mode: Matrix2D, List or Files, ...)");
 		}
 		const std::string mode = Text(resp, "Mode", "Response", path);
 		if (mode == "Matrix2D") {
 			c.mode = ResponseMode::Matrix2D;
 			CheckKeys(resp, {"Mode", "File", "Hist"}, "Response", path);
 			c.matrix = {Text(resp, "File", "Response", path), Text(resp, "Hist", "Response", path)};
+			if (c.spectra.size() != 1) {
+				Fail(path, "Response Mode Matrix2D unfolds one spectrum, there are " + std::to_string(c.spectra.size()) + " : Files or List");
+			}
 		} else if (mode == "List") {
 			c.mode = ResponseMode::List;
 			CheckKeys(resp, {"Mode", "File", "Hists"}, "Response", path);
@@ -176,9 +304,30 @@ namespace Bayesian {
 				if (not h.IsMap()) {
 					Fail(path, where + " must be a map {Hist: name, Tag: value}");
 				}
-				CheckKeys(h, {"File", "Hist", "Tag"}, where, path);
+				CheckKeys(h, {"File", "Hist", "Hists", "Tag", "Name"}, where, path);
 				ListEntry e;
-				e.ref.hist = Text(h, "Hist", where, path);
+				if (h["Hists"]) {
+					if (not h["Hists"].IsMap()) {
+						Fail(path, where + ".Hists must map each spectrum to its histogram {total: h1, imo: h2}");
+					}
+					for (const auto& kv : h["Hists"]) {
+						const std::string sname = kv.first.as<std::string>();
+						if (not spectrum(sname)) {
+							Fail(path, where + ".Hists : there is no spectrum " + sname);
+						}
+						e.hists[sname] = kv.second.as<std::string>();
+					}
+					for (const auto& s : c.spectra) {
+						if (not e.hists.count(s.name)) {
+							Fail(path, where + ".Hists has no histogram for the spectrum " + s.name);
+						}
+					}
+				} else {
+					e.ref.hist = Text(h, "Hist", where, path);
+					if (c.spectra.size() > 1) {
+						Fail(path, where + " : with several spectra give Hists: {spectrum: histogram, ...}");
+					}
+				}
 				e.ref.file = h["File"] ? Text(h, "File", where, path) : file;
 				if (e.ref.file.empty()) {
 					Fail(path, where + " has no File and Response.File is not given");
@@ -186,19 +335,73 @@ namespace Bayesian {
 				if (h["Tag"]) {
 					e.tag = Value<double>(h, "Tag", where + ".", path);
 				}
+				e.name = h["Name"] ? Text(h, "Name", where, path) : (e.ref.hist.empty() ? std::filesystem::path(e.ref.file).stem().string() : e.ref.hist);
 				c.list.push_back(e);
 			}
+		} else if (mode == "Files") {
+			c.mode = ResponseMode::Files;
+			CheckKeys(resp, {"Mode", "Files", "Hists"}, "Response", path);
+			c.files = Text(resp, "Files", "Response", path);
+			if (const YAML::Node h = resp["Hists"]) {
+				if (not h.IsMap()) {
+					Fail(path, "Response.Hists must map each spectrum to its histogram in the files {total: MTAS_total, ...}");
+				}
+				for (const auto& kv : h) {
+					const std::string sname = kv.first.as<std::string>();
+					bool found = false;
+					for (auto& s : c.spectra) {
+						if (s.name == sname) {
+							s.responsehist = kv.second.as<std::string>();
+							found = true;
+						}
+					}
+					if (not found) {
+						Fail(path, "Response.Hists : there is no spectrum " + sname);
+					}
+				}
+			}
 		} else {
-			Fail(path, "Response.Mode " + mode + " is not known : Matrix2D or List");
-		}
-		if (doc["Range"]) {
-			c.range = Interval(doc["Range"], "Range", path);
+			Fail(path, "Response.Mode " + mode + " is not known : Matrix2D, List or Files");
 		}
 		if (doc["ResponseRange"]) {
 			c.responserange = Interval(doc["ResponseRange"], "ResponseRange", path);
 		}
 		if (doc["Normalize"]) {
 			c.normalize = Value<bool>(doc, "Normalize", "", path);
+		}
+		c.normalizeon = c.spectra.front().name;
+		if (doc["NormalizeOn"]) {
+			c.normalizeon = Value<std::string>(doc, "NormalizeOn", "", path);
+			if (not spectrum(c.normalizeon)) {
+				Fail(path, "NormalizeOn " + c.normalizeon + " is not a spectrum of Data");
+			}
+		}
+		if (const YAML::Node sim = doc["Simulated"]) {
+			if (not sim.IsMap()) {
+				Fail(path, "Simulated must be a map {Default: N, NAME: N, Object: name}");
+			}
+			c.simulated.given = true;
+			for (const auto& kv : sim) {
+				const std::string key = kv.first.as<std::string>();
+				if (key == "Object") {
+					c.simulated.object = kv.second.as<std::string>();
+					continue;
+				}
+				double v = 0.0;
+				try {
+					v = kv.second.as<double>();
+				} catch (const YAML::Exception&) {
+					Fail(path, "Simulated." + key + " must be a number of events");
+				}
+				if (not (v > 0.0)) {
+					Fail(path, "Simulated." + key + " must be more than 0");
+				}
+				if (key == "Default") {
+					c.simulated.fallback = v;
+				} else {
+					c.simulated.byname[key] = v;
+				}
+			}
 		}
 		if (const YAML::Node it = doc["Iterations"]) {
 			CheckKeys(it, {"Max", "Tolerance", "Chi2Target"}, "Iterations", path);
@@ -217,9 +420,6 @@ namespace Bayesian {
 			if (c.tolerance < 0.0) {
 				Fail(path, "Iterations.Tolerance must be 0 (never) or more");
 			}
-		}
-		if (doc["Background"]) {
-			c.background = Ref(doc["Background"], "Background", path);
 		}
 		if (const YAML::Node er = doc["Errors"]) {
 			CheckKeys(er, {"Replicas", "Seed"}, "Errors", path);
@@ -241,6 +441,9 @@ namespace Bayesian {
 			if (c.historyevery < 0) {
 				Fail(path, "History.Every must be 0 (automatic) or more");
 			}
+		}
+		if (doc["WriteResponses"]) {
+			c.writeresponses = Value<bool>(doc, "WriteResponses", "", path);
 		}
 		if (const YAML::Node cp = doc["Compute"]) {
 			CheckKeys(cp, {"Device", "Platform", "Index"}, "Compute", path);

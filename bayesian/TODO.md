@@ -11,39 +11,25 @@ its line in the README, a commented line in configs/Bayesian (the tests read tho
 - **ResponseSet** (include/ResponseSet.hpp, src/ResponseSet.cpp) : the data, the fixed background and the states on one
   measured vector made of **segments** (`AddSegment`, one per data spectrum) ; each `State` has its response `r`
   over the whole vector (`AddState` finds its non-zero span and its sum). `LoadResponses` reads the ROOT files, checks
-  the binnings (`SameBinning`), applies Range (`CutBins`), ResponseRange and Normalize (`MakeState`).
+  the binnings (`SameAs`, `SameBinning`), applies the ranges (`CutBins`, `MakeSegment` : a TH2 flattened over its cut
+  cells, x fastest, Triangle), ResponseRange, Normalize and Simulated ; `ParseCascade` reads a cascade's name.
 - **RichardsonLucy** (include/RichardsonLucy.hpp, src/RichardsonLucy.cpp) : the host loop (the start, the stop rules,
   the history, the log) ; the work of an iteration is a **backend** (include/Backend.hpp) : `CpuBackend`
   (src/CpuBackend.cpp, double, the reference) or `OpenCLBackend` (src/OpenCLBackend.cpp, float, kernels in
   kernels/rl.cl). Neither knows of ROOT or of segments, only the measured vector.
 - **Unfold** (include/Unfold.hpp, src/Unfold.cpp) : `RunUnfold` (load, fit, replicas, write), `Replicas`,
-  `WriteOutput`. `Measured()` makes a TH1 of **segment 0 only**, and `StateEdges` the y axis of the states.
+  `WriteOutput`, `Derive` (fractions, incident counts, feeding, the level sums), `FindLevels`. `SegmentHist` makes the
+  TH1 or TH2 of a segment from the measured vector, `StateEdges` the y axis of the states.
 - **bayesianmain.cpp** : the options, the logger (console, then prefix.log), `CheckOutputs`, `RunUnfold`.
 
-## 1. States with several histograms (a TH1 and two TH2, ...)
+## Done
 
-Several measured spectra unfolded together, the weights shared : each state then comes with one response per spectrum.
+- States with several histograms (a TH1 and two TH2, ...) : `Data` a list of spectra, `Mode: Files` (one file per
+  cascade), List `Hists` per spectrum, `NormalizeOn`, `Simulated`, the incident counts and the feeding per level.
+- Packed triangles : `Triangle: lower` per TH2 spectrum (22 ms per iteration on the M1 at 4000 x 36922 against 38 ms
+  dense).
 
-1. **Config** : `Data` becomes a list of spectra, each a name, a File and Hist and its own Range (a TH2 needs
-   `Range` on x and y). Keep the single-map form working (one spectrum) so the configs of today still read.
-   The response of a state needs one histogram per spectrum : a `Mode` that names them, e.g. a List entry with
-   `Hists: {total: lvl_1279_total, centre_vs_total: lvl_1279_2d}`, or one TH2 / TH3 per spectrum for Matrix2D.
-2. **LoadResponses** : one `AddSegment` per spectrum. A TH2 segment is flattened : the cut cells, x fastest, with the
-   (ix, iy) of each cell kept in `Segment` (add the y edges and the number of x bins) so the output can rebuild it.
-   Each state's `r` is the concatenation of its responses in the order of the segments ; `SameBinning` for every
-   axis of every spectrum.
-3. **Normalize** : decide over what a state sums to 1 (one chosen spectrum, e.g. the total, is the usual choice :
-   a key `NormalizeOn: total`) ; today it is the whole x range of the one spectrum.
-4. **RichardsonLucy** : nothing to change (it works on the vector). chi2 and ndf are summed over all segments ;
-   log the chi2 of each segment too (pass the segments, or compute it in `RunUnfold`).
-5. **WriteOutput** : `Measured()` takes a segment and makes a TH1 or a TH2 of it ; `data`, `folded`, `chi2_bins`,
-   `background` and `responses/R_N` become one object per segment (`data_<name>`, a directory per state for
-   responses, ...). `response` (x the measured axis, y the states) is per 1D segment only.
-6. **CheckOutputs** : the files of every spectrum.
-7. **Tests** : two spectra of the same states (a TH1 and a TH2 built from the same shapes) ; the weights of the joint
-   fit against each alone, Range per spectrum, the output objects per segment.
-
-## 2. A background with a free scale
+## 1. A background with a free scale
 
 Today `Background` is fixed. A free scale s : f = R w + s b.
 
@@ -57,7 +43,7 @@ Today `Background` is fixed. A free scale s : f = R w + s b.
 4. **Tests** : data made with a background times 1.7 : s comes out 1.7 within its error, the weights as with the
    right fixed background.
 
-## 3. More response modes
+## 2. More response modes
 
 `ResponseMode` and `LoadResponses` : one branch per mode, filling `State` (index, tag, lo, hi, hasedges, r).
 Candidates : a TH2 with the states along x (a transposed matrix), a simulation tree (fill the responses from it
@@ -65,22 +51,19 @@ with a cut per state), a text file of columns. Each needs its keys in `ParseConf
 its files in `CheckOutputs`, an example in configs/Bayesian and a test that it gives the weights of Matrix2D for
 the same responses.
 
-## 4. The GPU : reading less
+## 3. The GPU : reading less
 
-An iteration on the GPU is limited by reading the matrix twice (about 53 GB/s on the M1 at 4000 x 65536).
+An iteration on the GPU is limited by reading the matrix twice (about 53 GB/s on the M1 at 4000 x 65536 ; Triangle: lower
+already halves the 2D parts).
 
-1. **Packed triangles** : a 2D component whose upper triangle is always 0 (as MTAS_3350 : a part of MTAS never sees
-   more than the total) needs only its lower triangle, about half the cells. In `LoadResponses` flatten only the
-   cells with y <= x (keep the map from a flattened index to (ix, iy) in `Segment` for the output) ; nothing changes
-   in the backends. A key per spectrum, e.g. `Triangle: lower`, and a check that the cells left out are 0.
-2. **Batched replicas** : iterate K replicas together, the weights a K x m and the fold a n x K matrix, so each pass
+1. **Batched replicas** : iterate K replicas together, the weights a K x m and the fold a n x K matrix, so each pass
    reads R once for K fits (kernels `fold_chunk` and `back_chunk` with a loop over K) ; `Replicas` hands them to
    the backend K at a time, K from the GPU's memory.
-3. **Sparse storage** for responses that are mostly 0 elsewhere (CSR per state : values and bin indices).
-4. **Host memory** : `State::r` is double over the whole measured vector ; float, or only the span, would halve it or
+2. **Sparse storage** for responses that are mostly 0 elsewhere (CSR per state : values and bin indices).
+3. **Host memory** : `State::r` is double over the whole measured vector ; float, or only the span, would halve it or
    more (2.4 GB at 4000 x 65536).
 
-## 5. Smaller things
+## 4. Smaller things
 
 - **The start** : flat only ; a prior TH1 (`Prior: {File, Hist}`, with the binning of the states) would replace the
   flat start in `RichardsonLucy` (`r.weights.assign(...)`).
