@@ -8,6 +8,7 @@
 #include <sstream>
 #include <stdexcept>
 
+#include "Decay.hpp"
 #include "Render.hpp"
 #include "Session.hpp"
 
@@ -19,16 +20,67 @@ namespace Viewer {
 			return out.str();
 		}
 
-		/// the time unit of an axis title : (s) (ms) (us) (ns) (min) (h) (hr) (d)
-		std::string UnitOf(const std::string& title) {
-			static const std::regex unit(R"(\(\s*(ns|us|ms|s|sec|min|m|h|hr|hrs|d|days?)\s*\))", std::regex::icase);
-			std::smatch m;
-			if (std::regex_search(title, m, unit)) {
-				return m[1].str();
-			}
-			return "";
-		}
 	} // namespace
+
+	void Session::DecayOptions(const CommandLine& cmd, size_t from, DecaySpec& spec, std::string& unit) {
+		auto number = [&](size_t ii, const std::string& usage) {
+			double v = 0.0;
+			if (ii >= cmd.args.size() or not this->Syms.Number(cmd.args[ii], v)) {
+				throw std::runtime_error(usage);
+			}
+			return v;
+		};
+		auto param = [&](size_t ii) {
+			if (ii >= cmd.args.size()) {
+				throw std::runtime_error("FIX and LIM take a parameter : T T2 T3 PN B N1 N2");
+			}
+			return cmd.Upper(ii);
+		};
+		for (size_t ii = from; ii < cmd.args.size(); ++ii) {
+			const std::string up = cmd.Upper(ii);
+			if (up == "MODEL") {
+				if (ii + 1 >= cmd.args.size()) {
+					throw std::runtime_error("MODEL 1, 2, PD or PDN");
+				}
+				spec.model = cmd.Upper(++ii);
+			} else if (up == "T" or up == "T2" or up == "T3" or up == "PN" or up == "N1" or up == "N2") {
+				spec.start[up] = number(ii + 1, up + " V : the start value of " + up);
+				++ii;
+			} else if (up == "FIX") {
+				const std::string p = param(ii + 1);
+				spec.fixed[p] = number(ii + 2, "FIX " + p + " V");
+				ii += 2;
+			} else if (up == "LIM") {
+				const std::string p = param(ii + 1);
+				const double l1 = number(ii + 2, "LIM " + p + " LO,HI"), l2 = number(ii + 3, "LIM " + p + " LO,HI");
+				if (not (l2 > l1)) {
+					throw std::runtime_error("LIM " + p + " LO,HI with LO below HI");
+				}
+				spec.limits[p] = {l1, l2};
+				ii += 3;
+			} else if (up == "BKG") {
+				if (ii + 1 < cmd.args.size() and cmd.Upper(ii + 1) == "FREE") {
+					++ii;
+				} else if (ii + 1 < cmd.args.size() and cmd.Upper(ii + 1) == "FIX") {
+					spec.fixed["B"] = number(ii + 2, "BKG FIX B : the background per bin");
+					ii += 2;
+				} else {
+					const double r1 = number(ii + 1, "BKG FREE, BKG FIX B or BKG LO,HI (a region with no decay left)"), r2 = number(ii + 2, "BKG LO,HI");
+					spec.bkgregion = std::make_pair(std::min(r1, r2), std::max(r1, r2));
+					ii += 2;
+				}
+			} else if (up == "MINOS") {
+				spec.minos = true;
+			} else if (up == "CHI2") {
+				spec.chi2 = true;
+			} else if (up == "UNIT") {
+				if (ii + 1 >= cmd.args.size()) {
+					throw std::runtime_error("UNIT s|ms|us|min|h|d");
+				}
+				unit = cmd.args[++ii];
+			}
+		}
+	}
 
 	void Session::DecayReport() {
 		if (not this->DecayLast) {
@@ -150,7 +202,7 @@ namespace Viewer {
 				if (curves.size() == 1) {
 					for (const auto& [name, a] : parts) {
 						RateCurve c;
-						c.label = name == "background" ? name : name + " " + FormatValue(r.Value(name.substr(name.rfind(' ') + 1)), 4) + (this->DecayUnit.empty() ? "" : " " + this->DecayUnit);
+						c.label = (name == "background" or name == "background gates") ? name : name + " " + FormatValue(r.Value(name.substr(name.rfind(' ') + 1)), 4) + (this->DecayUnit.empty() ? "" : " " + this->DecayUnit);
 						curves.push_back(c);
 					}
 				}
@@ -194,63 +246,7 @@ namespace Viewer {
 		}
 		DecaySpec spec;
 		std::string unit;
-		auto number = [&](size_t ii, const std::string& usage) {
-			double v = 0.0;
-			if (ii >= cmd.args.size() or not this->Syms.Number(cmd.args[ii], v)) {
-				throw std::runtime_error(usage);
-			}
-			return v;
-		};
-		auto param = [&](size_t ii) {
-			if (ii >= cmd.args.size()) {
-				throw std::runtime_error("FIX and LIM take a parameter : T T2 T3 PN B N1 N2");
-			}
-			return cmd.Upper(ii);
-		};
-		for (size_t ii = k; ii < cmd.args.size(); ++ii) {
-			const std::string up = cmd.Upper(ii);
-			if (up == "MODEL") {
-				if (ii + 1 >= cmd.args.size()) {
-					throw std::runtime_error("MODEL 1, 2, PD or PDN");
-				}
-				spec.model = cmd.Upper(++ii);
-			} else if (up == "T" or up == "T2" or up == "T3" or up == "PN" or up == "N1" or up == "N2") {
-				spec.start[up] = number(ii + 1, up + " V : the start value of " + up);
-				++ii;
-			} else if (up == "FIX") {
-				const std::string p = param(ii + 1);
-				spec.fixed[p] = number(ii + 2, "FIX " + p + " V");
-				ii += 2;
-			} else if (up == "LIM") {
-				const std::string p = param(ii + 1);
-				const double l1 = number(ii + 2, "LIM " + p + " LO,HI"), l2 = number(ii + 3, "LIM " + p + " LO,HI");
-				if (not (l2 > l1)) {
-					throw std::runtime_error("LIM " + p + " LO,HI with LO below HI");
-				}
-				spec.limits[p] = {l1, l2};
-				ii += 3;
-			} else if (up == "BKG") {
-				if (ii + 1 < cmd.args.size() and cmd.Upper(ii + 1) == "FREE") {
-					++ii;
-				} else if (ii + 1 < cmd.args.size() and cmd.Upper(ii + 1) == "FIX") {
-					spec.fixed["B"] = number(ii + 2, "BKG FIX B : the background per bin");
-					ii += 2;
-				} else {
-					const double r1 = number(ii + 1, "BKG FREE, BKG FIX B or BKG LO,HI (a region with no decay left)"), r2 = number(ii + 2, "BKG LO,HI");
-					spec.bkgregion = std::make_pair(std::min(r1, r2), std::max(r1, r2));
-					ii += 2;
-				}
-			} else if (up == "MINOS") {
-				spec.minos = true;
-			} else if (up == "CHI2") {
-				spec.chi2 = true;
-			} else if (up == "UNIT") {
-				if (ii + 1 >= cmd.args.size()) {
-					throw std::runtime_error("UNIT s|ms|us|min|h|d");
-				}
-				unit = cmd.args[++ii];
-			}
-		}
+		this->DecayOptions(cmd, k, spec, unit);
 		auto his = this->FetchRef(refs.front());
 		if (his->GetDimension() != 1) {
 			throw std::runtime_error(refs.front().name + " is not 1D : project it first (PJ, GX, GY)");
@@ -269,7 +265,7 @@ namespace Viewer {
 		this->DecayLast = r;
 		this->DecayCode = refs.front().code;
 		this->DecayPlot = refs.front().name;
-		this->DecayUnit = unit.empty() ? UnitOf(his->GetXaxis()->GetTitle()) : unit;
+		this->DecayUnit = unit.empty() ? DecayUnitOf(his->GetXaxis()->GetTitle()) : unit;
 		this->DecayReport();
 	}
 } // namespace Viewer

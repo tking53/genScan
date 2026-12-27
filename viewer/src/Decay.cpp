@@ -4,6 +4,7 @@
 #include <cmath>
 #include <limits>
 #include <numeric>
+#include <regex>
 
 #include "Math/Functor.h"
 #include "Minuit2/Minuit2Minimizer.h"
@@ -102,7 +103,15 @@ namespace Viewer {
 		for (const auto& q : this->pars) {
 			p.push_back(q.value);
 		}
-		return Model(this->model, p.data(), a - this->lo, b - this->lo, this->width);
+		double mu = Model(this->model, p.data(), a - this->lo, b - this->lo, this->width);
+		const double c = 0.5 * (a + b);
+		for (const auto& e : this->extra) {
+			if (c >= e.a and c < e.b) {
+				mu += e.extra * (b - a) / (e.b - e.a);
+				break;
+			}
+		}
+		return mu;
 	}
 
 	std::vector<std::pair<std::string, double>> DecayResult::Parts(double t) const {
@@ -122,6 +131,16 @@ namespace Viewer {
 			out.push_back({"beta-n daughter T3", DaughterRate(n1 * pn, l1, Ln2 / this->Value("T3"), tt)});
 		}
 		out.push_back({"background", this->Value("B") / this->width});
+		if (not this->extra.empty()) {
+			double g = 0.0;
+			for (const auto& e : this->extra) {
+				if (t >= e.a and t < e.b) {
+					g = e.extra / (e.b - e.a);
+					break;
+				}
+			}
+			out.push_back({"background gates", g});
+		}
 		return out;
 	}
 
@@ -169,6 +188,18 @@ namespace Viewer {
 			}
 		}
 		r.poisson = counts and not spec.chi2;
+		bool anyextra = false;
+		for (const auto& b : bins) {
+			anyextra = anyextra or b.extra != 0.0;
+		}
+		if (anyextra) {
+			r.extra = bins;
+		}
+		// the start values come from the counts less the known part
+		std::vector<DecayBin> net = bins;
+		for (auto& b : net) {
+			b.n -= b.extra;
+		}
 		if (not counts and not spec.chi2) {
 			r.warnings.push_back("the contents are not counts (a rate ?) : chi2 with the plot's errors, not the Poisson likelihood");
 		}
@@ -181,7 +212,7 @@ namespace Viewer {
 			for (const auto& b : bins) {
 				const double c = 0.5 * (b.a + b.b);
 				if (c >= spec.bkgregion->first and c <= spec.bkgregion->second) {
-					sum += b.n;
+					sum += b.n - b.extra;
 					++n;
 				}
 			}
@@ -194,20 +225,24 @@ namespace Viewer {
 			const size_t tail = std::max<size_t>(1, bins.size() / 10);
 			double sum = 0.0;
 			for (size_t ii = bins.size() - tail; ii < bins.size(); ++ii) {
-				sum += bins[ii].n;
+				sum += net[ii].n;
 			}
-			bkg = sum / static_cast<double>(tail);
+			bkg = std::max(sum / static_cast<double>(tail), 0.0);
 		}
 		v["B"] = bkg;
-		const double above = std::max(1.0, r.counts - bkg * static_cast<double>(bins.size()));
+		double netcounts = 0.0;
+		for (const auto& b : net) {
+			netcounts += b.n;
+		}
+		const double above = std::max(1.0, netcounts - bkg * static_cast<double>(bins.size()));
 		const size_t nb = bins.size();
 		if (spec.model == "2") {
-			v["T"] = Slope(bins, 0, nb / 5, bkg, r.lo).value_or(span / 20.0);
-			v["T2"] = Slope(bins, nb / 3, nb, bkg, r.lo).value_or(span / 3.0);
+			v["T"] = Slope(net, 0, nb / 5, bkg, r.lo).value_or(span / 20.0);
+			v["T2"] = Slope(net, nb / 3, nb, bkg, r.lo).value_or(span / 3.0);
 			v["N1"] = 0.5 * above;
 			v["N2"] = 0.5 * above;
 		} else {
-			v["T"] = Slope(bins, 0, (7 * nb) / 10, bkg, r.lo).value_or(span / 3.0);
+			v["T"] = Slope(net, 0, (7 * nb) / 10, bkg, r.lo).value_or(span / 3.0);
 			v["N1"] = (spec.model == "1") ? above : 0.5 * above;
 		}
 		if (spec.model == "PDN") {
@@ -235,7 +270,7 @@ namespace Viewer {
 		auto fcn = [&](const double* p) {
 			double s = 0.0;
 			for (const auto& b : bins) {
-				const double mu = std::max(Model(model, p, b.a - lo, b.b - lo, width), 1e-300);
+				const double mu = std::max(Model(model, p, b.a - lo, b.b - lo, width) + b.extra, 1e-300);
 				if (poisson) {
 					s += 2.0 * (mu - b.n + (b.n > 0.0 ? b.n * std::log(b.n / mu) : 0.0));
 				} else {
@@ -321,7 +356,7 @@ namespace Viewer {
 		}
 		r.ndf = static_cast<int>(bins.size()) - free;
 		for (const auto& b : bins) {
-			const double mu = std::max(Model(model, x, b.a - lo, b.b - lo, width), 1e-300);
+			const double mu = std::max(Model(model, x, b.a - lo, b.b - lo, width) + b.extra, 1e-300);
 			r.deviance += 2.0 * (mu - b.n + (b.n > 0.0 ? b.n * std::log(b.n / mu) : 0.0));
 			const double e2 = r.poisson ? mu : std::pow(b.err > 0.0 ? b.err : std::max(std::sqrt(std::fabs(b.n)), 1.0), 2);
 			r.pearson += (b.n - mu) * (b.n - mu) / e2;
@@ -352,5 +387,157 @@ namespace Viewer {
 		}
 		r.ok = true;
 		return r;
+	}
+DecayJointResult DecayJoint(const std::vector<std::vector<DecayBin>>& gates, const std::vector<DecayResult>& starts, const DecaySpec& spec) {
+		DecayJointResult r;
+		r.model = spec.model;
+		if (gates.size() < 2 or starts.size() != gates.size()) {
+			r.error = "the joint fit needs two gates at least";
+			return r;
+		}
+		const auto names = DecayNames(spec.model);
+		// the shared parameters : the half-lives and PN ; per gate : B, N1, N2
+		std::vector<size_t> sharedidx, gateidx;
+		for (size_t ii = 0; ii < names.size(); ++ii) {
+			(names[ii][0] == 'T' or names[ii] == "PN" ? sharedidx : gateidx).push_back(ii);
+		}
+		r.poisson = true;
+		double minwidth = std::numeric_limits<double>::max(), maxspan = 0.0;
+		for (const auto& s : starts) {
+			r.poisson = r.poisson and s.poisson;
+			minwidth = std::min(minwidth, s.width);
+			maxspan = std::max(maxspan, s.hi - s.lo);
+		}
+		const size_t ns = sharedidx.size(), ng = gateidx.size();
+		const size_t npar = ns + ng * gates.size();
+		ROOT::Minuit2::Minuit2Minimizer m(ROOT::Minuit2::kMigrad);
+		auto fcn = [&](const double* p) {
+			double s = 0.0;
+			std::vector<double> q(names.size());
+			for (size_t g = 0; g < gates.size(); ++g) {
+				for (size_t j = 0; j < ns; ++j) {
+					q[sharedidx[j]] = p[j];
+				}
+				for (size_t j = 0; j < ng; ++j) {
+					q[gateidx[j]] = p[ns + g * ng + j];
+				}
+				const DecayResult& st = starts[g];
+				for (const auto& b : gates[g]) {
+					const double mu = std::max(Model(spec.model, q.data(), b.a - st.lo, b.b - st.lo, st.width) + b.extra, 1e-300);
+					if (r.poisson) {
+						s += 2.0 * (mu - b.n + (b.n > 0.0 ? b.n * std::log(b.n / mu) : 0.0));
+					} else {
+						const double e = b.err > 0.0 ? b.err : std::max(std::sqrt(std::fabs(b.n)), 1.0);
+						s += (b.n - mu) * (b.n - mu) / (e * e);
+					}
+				}
+			}
+			return s;
+		};
+		ROOT::Math::Functor functor(fcn, static_cast<unsigned int>(npar));
+		m.SetFunction(functor);
+		m.SetErrorDef(1.0);
+		m.SetStrategy(1);
+		m.SetMaxFunctionCalls(500000);
+		m.SetTolerance(0.01);
+		m.SetPrintLevel(0);
+		// the shared start : the weighted mean of the gates' own values
+		std::vector<std::pair<double, double>> sharedlim(ns);
+		for (size_t j = 0; j < ns; ++j) {
+			const std::string& n = names[sharedidx[j]];
+			double sw = 0.0, sv = 0.0;
+			for (const auto& st : starts) {
+				const DecayParam& p = st.pars[sharedidx[j]];
+				const double w = p.error > 0.0 ? 1.0 / (p.error * p.error) : 1.0;
+				sw += w;
+				sv += w * p.value;
+			}
+			const double start = sw > 0.0 ? sv / sw : starts[0].pars[sharedidx[j]].value;
+			DecayParam dp;
+			dp.name = n;
+			const unsigned int k = static_cast<unsigned int>(j);
+			if (spec.fixed.count(n)) {
+				m.SetFixedVariable(k, n, spec.fixed.at(n));
+				dp.fixed = true;
+			} else {
+				std::pair<double, double> lim = n == "PN" ? std::make_pair(0.0, 1.0) : std::make_pair(1e-4 * minwidth, 1e4 * maxspan);
+				if (spec.limits.count(n)) {
+					lim = spec.limits.at(n);
+					dp.limit = lim;
+				}
+				sharedlim[j] = lim;
+				const double s0 = std::clamp(start, lim.first + 1e-9 * (lim.second - lim.first), lim.second - 1e-9 * (lim.second - lim.first));
+				m.SetLimitedVariable(k, n, s0, n == "PN" ? 0.02 : 0.1 * s0, lim.first, lim.second);
+			}
+			r.shared.push_back(dp);
+		}
+		r.gates.resize(gates.size());
+		for (size_t g = 0; g < gates.size(); ++g) {
+			const DecayResult& st = starts[g];
+			for (size_t j = 0; j < ng; ++j) {
+				const DecayParam& own = st.pars[gateidx[j]];
+				const std::string& n = names[gateidx[j]];
+				const unsigned int k = static_cast<unsigned int>(ns + g * ng + j);
+				const std::string label = n + "_" + std::to_string(g + 1);
+				DecayParam dp;
+				dp.name = n;
+				if (own.fixed) {
+					m.SetFixedVariable(k, label, own.value);
+					dp.fixed = true;
+				} else {
+					const double hi = n == "B" ? std::max(10.0, 10.0 * st.counts / std::max(1, st.nbins)) : std::max(1.0, 100.0 * st.counts);
+					const double s0 = std::clamp(own.value, 1e-9 * hi, hi * (1.0 - 1e-9));
+					m.SetLimitedVariable(k, label, s0, std::max(0.1 * std::fabs(s0), 1.0), 0.0, hi);
+				}
+				r.gates[g].push_back(dp);
+			}
+		}
+		if (not m.Minimize()) {
+			m.SetStrategy(2);
+			if (not m.Minimize()) {
+				r.error = "the joint fit did not converge (Minuit2 status " + std::to_string(m.Status()) + ")";
+				return r;
+			}
+		}
+		m.Hesse();
+		const double* x = m.X();
+		const double* e = m.Errors();
+		for (size_t j = 0; j < ns; ++j) {
+			r.shared[j].value = x[j];
+			r.shared[j].error = r.shared[j].fixed ? 0.0 : e[j];
+			const auto& lim = sharedlim[j];
+			// at a LIM within 0.1 % of its range ; at a built-in bound (wide) within 1 % of it, as DECAY
+			const bool atlim = r.shared[j].limit ? (x[j] - lim.first < 1e-3 * (lim.second - lim.first) or lim.second - x[j] < 1e-3 * (lim.second - lim.first)) : (r.shared[j].name != "PN" and (x[j] < 1.01 * lim.first or x[j] > 0.99 * lim.second));
+			if (not r.shared[j].fixed and atlim) {
+				r.warnings.push_back(r.shared[j].name + " ended at its " + (r.shared[j].limit ? "LIM" : "bound") + " : the limit decides it, not the data");
+			}
+		}
+		int free = 0;
+		for (const auto& p : r.shared) {
+			free += p.fixed ? 0 : 1;
+		}
+		int nbins = 0;
+		for (size_t g = 0; g < gates.size(); ++g) {
+			for (size_t j = 0; j < ng; ++j) {
+				const size_t k = ns + g * ng + j;
+				r.gates[g][j].value = x[k];
+				r.gates[g][j].error = r.gates[g][j].fixed ? 0.0 : e[k];
+				free += r.gates[g][j].fixed ? 0 : 1;
+			}
+			nbins += static_cast<int>(gates[g].size());
+		}
+		r.deviance = fcn(x);
+		r.ndf = nbins - free;
+		r.ok = true;
+		return r;
+	}
+
+	std::string DecayUnitOf(const std::string& title) {
+		static const std::regex unit(R"(\(\s*(ns|us|ms|s|sec|min|m|h|hr|hrs|d|days?)\s*\))", std::regex::icase);
+		std::smatch m;
+		if (std::regex_search(title, m, unit)) {
+			return m[1].str();
+		}
+		return "";
 	}
 } // namespace Viewer

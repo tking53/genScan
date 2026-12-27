@@ -212,6 +212,11 @@ DECAY ID LO,HI [MODEL 1|2|PD|PDN]   half-lives of a time spectrum, Poisson likel
                     FIX T2 V, LIM T LO,HI, BKG FREE|FIX B|LO,HI, MINOS, UNIT s|ms|min|h, CHI2
 DECAY               the last fit again       DECAY DRAW [RES]  the fit and its parts over the plot, RES the residuals in sigma
 DECAY WRITE file.txt [REPL]
+DGATE IDS LO,HI [opts]  one DECAY per time plot of IDS (as D takes them), the DECAY options for each
+DGATE kf ID GATE LO,HI [BG LO,HI [LO,HI]] ... TIME LO,HI [YE] [JOINT]  gates on the energy (x, YE : y) of energy-time
+                    BG : its time spectrum, scaled by the widths, a known part of the gate's model (Poisson kept)
+DGATE               the table, the weighted mean of T, the gates 3 sigma off      DGATE JOINT  one fit, T shared
+DGATE SHOW N  DGATE DRAW  DGATE DROP N  DGATE CLR  DGATE WRITE file.txt [REPL]   gate N's fit (to B1) / T of each gate
 SNIP [kf] ID [LO,HI] [ITER N] [SMOOTH M] [DEC]   the SNIP background (as FIND) into B2, the plot less it into B1 ; the counts
                     in LO,HI ; ITER : the largest window in bins (2 FWHM from FW), SMOOTH : bins averaged first (3/4 ITER,
                     1 is none : SNIP alone is low on noisy counts) ; DEC windows large to small

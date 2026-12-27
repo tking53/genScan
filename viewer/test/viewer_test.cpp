@@ -2304,6 +2304,116 @@ namespace {
 		Check(s.ErrorCount() == errors + 1, "MFIT DRAW STEP needs WOOD ON");
 	}
 
+	void TestDgate(const std::string& dir) {
+		const std::string path = dir + "/dgate.root";
+		TRandom3 rng(2468);
+		const double l2 = std::log(2.0);
+		{
+			TFile f(path.c_str(), "RECREATE");
+			// energy (keV, x) against time (s, y) : lines of T = 10 s at 500, 1000 and 1500 keV, one of 25 s at 1200,
+			// on a continuum of its own that decays with 40 s, and a flat background
+			TH2D h("Et", "Et", 2000, 0, 2000, 300, 0, 300);
+			h.GetYaxis()->SetTitle("Time (s)");
+			auto line = [&](double e, int n, double t) {
+				for (int i = 0; i < n; ++i) {
+					h.Fill(rng.Gaus(e, 3.0), rng.Exp(t / l2));
+				}
+			};
+			line(500.0, 20000, 10.0);
+			line(1000.0, 20000, 10.0);
+			line(1500.0, 20000, 10.0);
+			line(1200.0, 20000, 25.0);
+			for (int i = 0; i < 400000; ++i) {
+				h.Fill(rng.Uniform(0.0, 2000.0), rng.Exp(40.0 / l2));
+			}
+			for (int i = 0; i < 300000; ++i) {
+				h.Fill(rng.Uniform(0.0, 2000.0), rng.Uniform(0.0, 300.0));
+			}
+			h.Write();
+			// six weak time spectra of the same decay (T = 10 s), 150 decays each on 0.3 per bin
+			for (int k = 1; k <= 6; ++k) {
+				TH1D w(("Tw_" + std::to_string(k)).c_str(), "", 100, 0, 100);
+				w.GetXaxis()->SetTitle("Time (s)");
+				DecayFill(w, rng, 150, 10.0, 0, 0, 0, 0.3, false);
+				w.Write();
+			}
+		}
+		std::vector<std::string> out;
+		Viewer::Session s([&out](const std::string& l) { out.push_back(l); }, true);
+		auto T = [&](size_t k) -> Viewer::DecayParam {
+			for (const auto& p : s.GetDgate().at(k).result.pars) {
+				if (p.name == "T") {
+					return p;
+				}
+			}
+			return {};
+		};
+		auto near3 = [](double v, double e, double truth) {
+			return e > 0.0 and std::fabs(v - truth) < 3.0 * e;
+		};
+		const std::string bg5 = "GATE 490,510 BG 460,480 520,540", bg10 = "GATE 990,1010 BG 960,980 1020,1040", bg15 = "GATE 1490,1510 BG 1460,1480 1520,1540";
+		Run(s, {"IN " + path, "DGATE Et " + bg5 + " " + bg10 + " " + bg15 + " TIME 0,300 JOINT"}, out);
+		const auto& g = s.GetDgate();
+		bool each = g.size() == 3;
+		for (size_t k = 0; each and k < 3; ++k) {
+			each = each and g[k].status == "ok" and near3(T(k).value, T(k).error, 10.0) and g[k].bg.size() == 2 and Near(g[k].scale, 21.0 / 42.0, 1e-9);
+		}
+		Check(each and Contains(out, "s") and Contains(out, "weighted mean"), "DGATE GATE ... BG ... : three gates of T = 10 s each give it back, the BG scaled by the widths");
+		const auto& m = s.GetDgateMean();
+		const auto& j = s.GetDgateJoint();
+		Check(m and near3(m->first, m->second, 10.0) and j and j->ok and j->shared.size() == 1 and near3(j->shared[0].value, j->shared[0].error, 10.0) and std::fabs(j->shared[0].value - m->first) < 2.0 * std::max(m->second, j->shared[0].error) and j->warnings.empty(), "the weighted mean and the joint fit agree, both at 10 s, no warning");
+		if (m and j and j->ok) {
+			std::cout << "DGATE : three gates, mean " << m->first << " +- " << m->second << ", joint " << j->shared[0].value << " +- " << j->shared[0].error << std::endl;
+		}
+
+		// the 25 s line is found and left out
+		Run(s, {"DGATE Et " + bg5 + " " + bg10 + " " + bg15 + " GATE 1190,1210 BG 1160,1180 1220,1240 TIME 0,300"}, out);
+		Check(s.GetDgate().size() == 4 and near3(T(3).value, T(3).error, 25.0) and Contains(out, "gate 4 more than 3 sigma from the others"), "a gate of another half-life is more than 3 sigma off");
+		Run(s, {"DGATE DROP 4"}, out);
+		Check(s.GetDgate()[3].dropped and s.GetDgateMean() and near3(s.GetDgateMean()->first, s.GetDgateMean()->second, 10.0) and not Contains(out, "more than 3 sigma"), "DGATE DROP 4 : the mean of the others at 10 s");
+
+		// without the BG windows the 40 s continuum pulls T up
+		Run(s, {"DGATE Et GATE 990,1010 TIME 0,300"}, out);
+		const double tno = T(0).value, dno = T(0).error;
+		Run(s, {"DGATE Et " + bg10 + " TIME 0,300"}, out);
+		const double tbg = T(0).value, dbg = T(0).error;
+		std::cout << "DGATE : 1000 keV T " << tno << " +- " << dno << " with a flat B only, " << tbg << " +- " << dbg << " with BG (true 10)" << std::endl;
+		Check(tno - 10.0 > 5.0 * dno and near3(tbg, dbg, 10.0), "BG : the background gates take the continuum's own decay out, a flat B does not");
+
+		// the gate is the GX projection
+		Run(s, {"DGATE Et GATE 990,1010 TIME 0,300", "GX Et,990,1010"}, out);
+		auto* b1 = s.GetBuffers().Get(1);
+		Check(b1 != nullptr and Near(b1->Integral(1, 300), s.GetDgate()[0].counts, 1e-6), "a DGATE gate has the counts of GX on the same window");
+
+		Run(s, {"DGATE Et GATE 990,1010 BG 985,989 TIME 0,300"}, out);
+		Check(Contains(out, "are not wider than the gate"), "BG windows narrower than the gate : a warning");
+		int errors = s.ErrorCount();
+		Run(s, {"DGATE Et GATE 2100,2200 TIME 0,300"}, out);
+		Run(s, {"DGATE Et GATE 990,1010 GATE 1000,1020 TIME 0,300"}, out);
+		Run(s, {"DGATE Et GATE 990,1010"}, out);
+		Run(s, {"DGATE Et GATE 990,1010 BG 1000,1030 TIME 0,300"}, out);
+		Check(s.ErrorCount() == errors + 4, "errors : a gate off the axis, overlapping gates, no TIME, a BG on its gate");
+
+		// weak gates : one likelihood
+		Run(s, {"DGATE Tw_* 0,100 JOINT"}, out);
+		const auto& wm = s.GetDgateMean();
+		const auto& wj = s.GetDgateJoint();
+		Check(s.GetDgate().size() == 6 and wj and wj->ok and near3(wj->shared[0].value, wj->shared[0].error, 10.0) and wm and near3(wm->first, wm->second, 10.0), "DGATE IDS : six weak time spectra, the joint fit and the mean within errors of 10 s");
+		if (wm and wj and wj->ok) {
+			std::cout << "DGATE : six weak gates, mean " << wm->first << " +- " << wm->second << ", joint " << wj->shared[0].value << " +- " << wj->shared[0].error << std::endl;
+		}
+
+		Run(s, {"DGATE SHOW 2"}, out);
+		Check(s.GetDecay() and s.GetBuffers().Get(1) != nullptr and Near(s.GetBuffers().Get(1)->Integral(), s.GetDgate()[1].counts, 1e-6) and Contains(out, "DECAY M B1"), "DGATE SHOW 2 : its spectrum to B1 and its fit as DECAY");
+		errors = s.ErrorCount();
+		Run(s, {"DGATE DRAW"}, out);
+		const std::string file = dir + "/dgate.txt";
+		Run(s, {"DGATE WRITE " + file}, out);
+		Check(s.ErrorCount() == errors and std::filesystem::exists(file), "DGATE DRAW and WRITE");
+		Run(s, {"DGATE WRITE " + file}, out);
+		Check(s.ErrorCount() == errors + 1, "DGATE WRITE over a file needs REPL");
+	}
+
 	void TestPeaks(const std::string& dir) {
 		const std::string none = dir + "/no_sources_peaks.txt";
 		{
@@ -2715,6 +2825,7 @@ int main() {
 	TestWoodStep(dir);
 	TestFitLimits(dir);
 	TestPeaks(dir);
+	TestDgate(dir);
 	TestSave(dir);
 	// GENVIEWER_TEST_KEEP keeps the files, to look at the PNGs
 	if (std::getenv("GENVIEWER_TEST_KEEP") == nullptr) {

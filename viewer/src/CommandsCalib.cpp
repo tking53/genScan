@@ -613,6 +613,10 @@ namespace Viewer {
 		if (v == "EFF") {
 			return this->EffCommand(cmd);
 		}
+		if (v == "DGATE") {
+			this->DgateCommand(cmd);
+			return true;
+		}
 		if (v == "PEAKS") {
 			this->PeaksCommand(cmd);
 			return true;

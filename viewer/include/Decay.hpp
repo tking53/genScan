@@ -8,9 +8,10 @@
 #include <vector>
 
 namespace Viewer {
-	/// one bin of a time spectrum : from a to b, n counts, err its error (from the plot)
+	/// one bin of a time spectrum : from a to b, n counts, err its error (from the plot), extra a known part of the
+	/// counts added to the model (the scaled background gates of DGATE)
 	struct DecayBin {
-		double a = 0.0, b = 0.0, n = 0.0, err = 0.0;
+		double a = 0.0, b = 0.0, n = 0.0, err = 0.0, extra = 0.0;
 	};
 
 	/// MODEL 1 : B + N1 decays of half-life T ; 2 : + N2 of T2 ; PD : the parent N1, T and its daughter T2 grown
@@ -44,6 +45,8 @@ namespace Viewer {
 		double deviance = 0.0, pearson = 0.0, counts = 0.0;
 		int ndf = 0, nbins = 0;
 		std::vector<std::string> warnings;
+		/// the bins with a known extra part (DGATE background gates), empty without
+		std::vector<DecayBin> extra;
 
 		double Value(const std::string& name) const;
 		/// the counts expected in a..b
@@ -52,9 +55,25 @@ namespace Viewer {
 		std::vector<std::pair<std::string, double>> Parts(double t) const;
 	};
 
+	/// DGATE JOINT : one likelihood over several gates, the half-lives (and PN) shared, B and N per gate
+	struct DecayJointResult {
+		bool ok = false;
+		std::string error, model;
+		bool poisson = true;
+		std::vector<DecayParam> shared;
+		std::vector<std::vector<DecayParam>> gates;
+		double deviance = 0.0;
+		int ndf = 0;
+		std::vector<std::string> warnings;
+	};
+
 	/// the parameter names of a model, in order
 	std::vector<std::string> DecayNames(const std::string& model);
 	DecayResult DecayFit(const std::vector<DecayBin>& bins, const DecaySpec& spec);
+	/// the gates fitted together, from the values of their own fits (starts) ; FIX and LIM of spec apply to the shared ones
+	DecayJointResult DecayJoint(const std::vector<std::vector<DecayBin>>& gates, const std::vector<DecayResult>& starts, const DecaySpec& spec);
+	/// the time unit of an axis title : (s) (ms) (us) (ns) (min) (h) (hr) (d), empty without
+	std::string DecayUnitOf(const std::string& title);
 } // namespace Viewer
 
 #endif

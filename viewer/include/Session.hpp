@@ -60,6 +60,22 @@ namespace Viewer {
 		bool atlimit = false;
 	};
 
+	/// DGATE : one gate (or plot) with its own DECAY
+	struct DgateRow {
+		std::string name, plot;
+		char code = 'N';
+		/// a gate of a 2D plot : its window on the energy axis and its BG windows (scaled by the widths : scale)
+		bool gate = false;
+		double glo = 0.0, ghi = 0.0, scale = 0.0;
+		std::vector<std::pair<double, double>> bg;
+		std::vector<DecayBin> bins;
+		double counts = 0.0;
+		DecayResult result;
+		/// ok, empty, fit failed, at a limit, low counts
+		std::string status, note;
+		bool dropped = false;
+	};
+
 	/// PEAKS : a CALF peak, its efficiency and the gamma rays it stands for
 	struct PeaksRow {
 		size_t entry = 0;
@@ -426,6 +442,9 @@ namespace Viewer {
 		const std::vector<DriftSlice>& GetDrift() const { return this->Drift; }
 		const std::vector<MfitRow>& GetMfit() const { return this->Mfit; }
 		const std::optional<DecayResult>& GetDecay() const { return this->DecayLast; }
+		const std::vector<DgateRow>& GetDgate() const { return this->Dgate; }
+		const std::optional<std::pair<double, double>>& GetDgateMean() const { return this->DgateMean; }
+		const std::optional<DecayJointResult>& GetDgateJoint() const { return this->DgateJointResult; }
 		DisplaySettings& GetSettings() { return this->Settings; }
 		Render* GetRender() { return this->Draw.get(); }
 		std::shared_ptr<PlotSource> GetSource(char code);
@@ -548,6 +567,13 @@ namespace Viewer {
 		/// DECAY (CommandsDecay.cpp)
 		void DecayCommand(const CommandLine& cmd);
 		void DecayReport();
+		/// the DECAY options (MODEL T FIX LIM BKG MINOS CHI2 UNIT) from argument from on
+		void DecayOptions(const CommandLine& cmd, size_t from, DecaySpec& spec, std::string& unit);
+		/// DGATE (CommandsDgate.cpp)
+		void DgateCommand(const CommandLine& cmd);
+		void DgateRun(const CommandLine& cmd);
+		void DgateSummary();
+		void DgateReport();
 		/// SNIP (CommandsSnip.cpp)
 		void SnipCommand(const CommandLine& cmd);
 
@@ -701,6 +727,15 @@ namespace Viewer {
 		std::optional<DecayResult> DecayLast;
 		char DecayCode;
 		std::string DecayPlot, DecayUnit;
+		std::vector<DgateRow> Dgate;
+		DecaySpec DgateSpec;
+		double DgateLo, DgateHi, DgateChi2;
+		int DgateNdf;
+		std::string DgateUnit;
+		bool DgateJointOn;
+		std::vector<std::string> DgateWarnings;
+		std::optional<std::pair<double, double>> DgateMean;
+		std::optional<DecayJointResult> DgateJointResult;
 		/// the plot of the last SNIP, for SNIP DRAW
 		std::optional<Ref> SnipPlot;
 		int CalxDegree;
