@@ -1477,6 +1477,91 @@ namespace {
 	}
 }
 
+namespace {
+	/// the folds by the lists of the states per block against over every state (GENBAYES_FOLD=simple) : the same, to the
+	/// bit
+	void TestLists(const Files& f, const std::string& base) {
+		if (Bayesian::GpuDevices().empty()) {
+			std::cout << "no OpenCL GPU : the list tests are skipped" << std::endl;
+			return;
+		}
+		auto same = [](const Bayesian::UnfoldResult& a, const Bayesian::UnfoldResult& b) {
+			return not a.fit.weights.empty() and a.fit.weights == b.fit.weights and a.replicaweights == b.replicaweights and a.fit.chi2 == b.fit.chi2;
+		};
+		auto both = [&](const std::function<Bayesian::UnfoldResult()>& run) {
+			setenv("GENBAYES_FOLD", "simple", 1);
+			const auto simple = run();
+			unsetenv("GENBAYES_FOLD");
+			const auto lists = run();
+			return same(lists, simple);
+		};
+		// a set of 600 bins (3 blocks of 256, the last 88) : a state only in the first block, one only in the last, so the
+		// middle block's list is empty ; a third everywhere
+		{
+			Bayesian::ResponseSet set;
+			std::vector<double> edges;
+			for (int i = 0; i <= 600; ++i) {
+				edges.push_back(i);
+			}
+			std::vector<double> data(600, 0.0), r0(600, 0.0), r1(600, 0.0), r2(600, 1.0 / 600);
+			for (int i = 0; i < 100; ++i) {
+				r0[i] = 0.01;
+			}
+			for (int i = 520; i < 600; ++i) {
+				r1[i] = 1.0 / 80;
+			}
+			for (int i = 0; i < 600; ++i) {
+				data[i] = std::round(500.0 * r0[i] + 300.0 * r1[i] + 900.0 * r2[i]) + 1.0;
+			}
+			set.AddSegment(Bayesian::MakeSegment1D("s", edges), data, {});
+			for (int j = 0; j < 3; ++j) {
+				Bayesian::State s;
+				s.index = j + 1;
+				set.AddState(s, j == 0 ? r0 : j == 1 ? r1 : r2);
+			}
+			Bayesian::RLOptions ro;
+			ro.maxiterations = 200;
+			ro.tolerance = 0.0;
+			ro.historyevery = -1;
+			bool ok = true;
+			for (const char* storage : {"dense", "sparse"}) {
+				Bayesian::ComputeOptions o;
+				o.device = "gpu";
+				o.storage = storage;
+				setenv("GENBAYES_FOLD", "simple", 1);
+				auto gs = Bayesian::MakeBackend(set, o);
+				unsetenv("GENBAYES_FOLD");
+				auto gl = Bayesian::MakeBackend(set, o);
+				const auto a = Bayesian::RichardsonLucy(*gs, set, set.GetData(), ro);
+				const auto b = Bayesian::RichardsonLucy(*gl, set, set.GetData(), ro);
+				ok = ok and a.weights == b.weights and a.chi2 == b.chi2;
+			}
+			Check(ok, "the lists, 600 bins (an empty block, a short last one), dense and sparse : the fit as over every state, to the bit");
+		}
+		const std::string common = "Range: [50, 4000]\nNormalize: true\nHistory: {Every: 1000}\nIterations: {Max: 300, Tolerance: 0}\n";
+		for (const char* storage : {"dense", "sparse"}) {
+			const std::string cp = std::string("Compute: {Device: gpu, Storage: ") + storage + "}\n";
+			for (const int batch : {1, 12}) {
+				const std::string e = "Errors: {Replicas: 12, Seed: 5, Batch: " + std::to_string(batch) + "}\n";
+				const bool one = both([&] { return Bayesian::RunUnfold(Bayesian::ParseConfig(Matrix(f, f.dir + "/li.root", common + cp + e), "li")); });
+				const CFiles cf = MakeCascades(base + "/lists");
+				const bool three = both([&] { return Bayesian::RunUnfold(Bayesian::ParseConfig(CascadeConfig(cf, base + "/lists/lc.root", "Iterations: {Max: 300, Tolerance: 0}\n" + cp + Simulated + e), "lc")); });
+				const BFiles bf = MakeBackgrounds(f.dir, f);
+				const std::string bgs = "  - {File: " + bf.roomlow + ", Hist: room, Scale: free, Prior: {Mean: 85, Sigma: 3}}\n  - {File: " + bf.daughter + ", Hist: daughter, Scale: free}\n";
+				const bool scales = both([&] {
+					std::string s = BgConfig(f, bf, f.dir + "/lb.root", bgs, e);
+					s.replace(s.find("Compute: {Device: cpu}"), 22, cp.substr(0, cp.size() - 1));
+					const std::string longit = "Iterations: {Max: 40000, Tolerance: 1.0e-11}";
+					s.replace(s.find(longit), longit.size(), "Iterations: {Max: 600, Tolerance: 0}");
+					return Bayesian::RunUnfold(Bayesian::ParseConfig(s, "lb"));
+				});
+				std::cout << "the lists against every state, " << storage << ", Batch " << batch << " : one spectrum " << (one ? "the same" : "DIFFERENT") << ", three spectra " << (three ? "the same" : "DIFFERENT") << ", free scales " << (scales ? "the same" : "DIFFERENT") << std::endl;
+				Check(one and three and scales, std::string("the lists (") + storage + ", Batch " + std::to_string(batch) + ") : the fit and every replica as over every state, to the bit");
+			}
+		}
+	}
+}
+
 int main() {
 	spdlog::set_level(spdlog::level::warn);
 	TH1::AddDirectory(false);
@@ -1497,6 +1582,7 @@ int main() {
 	TestBackgroundScales(f);
 	TestBatch(f, dir);
 	TestSparse(f, dir);
+	TestLists(f, dir);
 	if (std::getenv("GENBAYES_TEST_KEEP")) {
 		std::cout << "the test files are kept in " << dir << std::endl;
 	} else {

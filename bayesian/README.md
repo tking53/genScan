@@ -180,6 +180,17 @@ Each iteration reads the response functions twice (the fold and the back-project
 
 (The sizes are worked out from the values stored, in MB of 2^20 bytes, with the tables ; the times are on the M1.) With responses that have counts in every bin (10 % outside the runs) auto keeps them dense. A free background's resampled copy (Resample) must have its counts inside the runs of the original, as a Poisson copy does ; one that does not is an error that names `Storage: dense`.
 
+**The folds by lists.** For each block of 256 bins the host lists the states with a run there (from the runs, for either layout) ; the folds (`fold_list`, `fold_batch_list`) walk only those, so a state with nothing in a block is never read there. The states left out add only zeros and the others come in the same order : the folded spectrum is the same to the bit (`GENBAYES_FOLD=simple` folds over every state, for timing). At the size above (M1) :
+
+| | over every state | by lists |
+|---|---|---|
+| one fit, runs, Triangle: lower | 14.3 ms | 13.7 ms |
+| Batch 64, runs, Triangle: lower | 1.04 ms | 0.92 ms |
+| one fit, runs, full TH2 | 20.7 ms | 18.8 ms |
+| Batch 64, runs, full TH2 | 1.61 ms | 1.39 ms |
+| Batch 64, dense, Triangle: lower | 1.13 ms | 1.04 ms |
+| Batch 64, dense, full TH2 | 1.82 ms | 1.60 ms |
+
 **Integers on the GPU.** The kernels hold bins, states, rows and the places of the values in a chunk in an int ; the host checks each fits (with room for a loop's last step) and stops with a message naming `Compute: {Device: cpu}` when one does not, so nothing wraps. Every index that multiplies two of them is computed in 64 bits. At most about 2.1 x 10^9 bins x replicas at once (Batch), far above any spectrum now.
 
 The GPU reads about 53 GB/s there, near what the M1's memory gives : the next gains come from reading less (TODO.md).

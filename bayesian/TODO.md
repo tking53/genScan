@@ -50,8 +50,10 @@ An iteration on the GPU is limited by reading the matrix twice (about 53 GB/s on
 already halves the 2D parts).
 
 1. **Host memory** : the stored pieces are double ; float would halve them again (the CPU backend's sums stay double).
-2. **The batch with runs** gains little (1.1 x) : `fold_batch` reads a table entry per state and bin. A per-tile list
-   of the states with a run in the tile's bins (built once on the host) would let it skip them without reading.
+2. **The fold by lists** (`fold_list`, `fold_batch_list` : the states with a run in each block of 256 bins) gives
+   1.05 to 1.16 x, less than the about half of the (state, block) pairs it skips : the batch's fold is still 29 ms of
+   59 per iteration at K 64 (runs, triangle). Next : time the fold by itself against the share of pairs listed (the
+   log gives it) to see whether it is the reading of R or the work per listed state that is left.
 3. **The batched fold** (`fold_batch`) is half of a batch's time (42 of 90 ms per iteration at K 64, 4000 x
    36922 ; about 11, 13, 23, 42 ms at K 8, 16, 32, 64). Tried on the M1 (2026-12-27), none faster :
    - a tiled product (`fold_tiled` : blocks of 64 bins, tiles of 32 states of R and w in local memory, 4 bins x 4

@@ -407,7 +407,44 @@ namespace Bayesian {
 				/// sparse : each state's run of each row (start in buffer, first bin, end, 0), on the GPU and here
 				Buffer table;
 				std::vector<cl_int> tab;
+				/// the states (chunk-local) with a value in each block of ListBins bins : list[lstart[b] .. lstart[b + 1])
+				Buffer lstart, list;
 			};
+
+			/// the blocks of the lists : the fold kernels' FB
+			static constexpr size_t ListBins = 256;
+
+			/// each chunk's lists of the states per block, from the runs the host keeps (either layout)
+			void BuildLists() {
+				const auto& states = this->Set.GetStates();
+				const size_t blocks = (this->N + ListBins - 1) / ListBins;
+				size_t total = 0;
+				for (auto& c : this->Chunks) {
+					std::vector<std::vector<cl_int>> per(blocks);
+					for (size_t jl = 0; jl < c.nj; ++jl) {
+						for (const auto& run : states[c.j0 + jl].r.Runs()) {
+							for (size_t b = run.lo / ListBins; b <= (run.hi - 1) / ListBins; ++b) {
+								if (per[b].empty() or per[b].back() != static_cast<cl_int>(jl)) {
+									per[b].push_back(ToInt(jl, "a state of a chunk"));
+								}
+							}
+						}
+					}
+					std::vector<cl_int> lstart(blocks + 1, 0), list;
+					for (size_t b = 0; b < blocks; ++b) {
+						list.insert(list.end(), per[b].begin(), per[b].end());
+						lstart[b + 1] = ToInt(list.size(), "the lists of the states");
+					}
+					total += list.size();
+					if (list.empty()) {
+						list.push_back(0);
+					}
+					c.lstart = Buffer(this->Context, CL_MEM_READ_ONLY | CL_MEM_COPY_HOST_PTR, lstart.size() * sizeof(cl_int), lstart.data(), "the lists of the states");
+					c.list = Buffer(this->Context, CL_MEM_READ_ONLY | CL_MEM_COPY_HOST_PTR, list.size() * sizeof(cl_int), list.data(), "the lists of the states");
+				}
+				this->ListPairs = total;
+				this->ListAll = blocks * this->M;
+			}
 
 			/// sets a chunk's table and the rows of the bins as arguments at, at + 1 of a kernel, and with local the local
 			/// memory of a state's runs at at + 2 (sparse only)
@@ -483,6 +520,7 @@ namespace Bayesian {
 				};
 				this->XKFoldInit = kernel("fold_init_batch");
 				this->XKFold = kernel("fold_batch");
+				this->XKFoldList = kernel("fold_batch_list");
 				this->XKFoldScales = kernel("fold_scales_batch");
 				this->XKRatio = kernel("ratio_chi2_batch");
 				this->XKBack = kernel("back_batch");
@@ -561,6 +599,12 @@ namespace Bayesian {
 				arg(this->XKFold, 8, sizeof(cl_mem), this->XF.Ptr(), "fold_batch f");
 				arg(this->XKFold, 9, 64 * kb * sizeof(float), nullptr, "fold_batch wl");
 				arg(this->XKFold, 10, 2 * 64 * sizeof(cl_int), nullptr, "fold_batch fl");
+				arg(this->XKFoldList, 1, sizeof(cl_mem), this->XW.Ptr(), "fold_batch_list w");
+				arg(this->XKFoldList, 5, sizeof(cl_int), &n, "fold_batch_list n");
+				arg(this->XKFoldList, 6, sizeof(cl_int), &mresp, "fold_batch_list mresp");
+				arg(this->XKFoldList, 7, sizeof(cl_mem), this->XF.Ptr(), "fold_batch_list f");
+				arg(this->XKFoldList, 8, 64 * kb * sizeof(float), nullptr, "fold_batch_list wl");
+				arg(this->XKFoldList, 9, 64 * sizeof(cl_int), nullptr, "fold_batch_list il");
 				arg(this->XKFoldScales, 0, sizeof(cl_mem), this->XS.Ptr(), "fold_scales srows");
 				arg(this->XKFoldScales, 1, sizeof(cl_mem), this->XW.Ptr(), "fold_scales w");
 				arg(this->XKFoldScales, 2, sizeof(cl_int), &nq, "fold_scales nq");
@@ -630,6 +674,15 @@ namespace Bayesian {
 						break;
 					}
 					const cl_int j0 = ToInt(c.j0), nj = ToInt(c.nj);
+					if (this->Lists and ListBins % local == 0) {
+						Ok(clSetKernelArg(this->XKFoldList, 0, sizeof(cl_mem), c.buffer.Ptr()), "fold_batch_list R");
+						Ok(clSetKernelArg(this->XKFoldList, 2, sizeof(cl_mem), c.lstart.Ptr()), "fold_batch_list lstart");
+						Ok(clSetKernelArg(this->XKFoldList, 3, sizeof(cl_mem), c.list.Ptr()), "fold_batch_list list");
+						Ok(clSetKernelArg(this->XKFoldList, 4, sizeof(cl_int), &j0), "fold_batch_list j0");
+						this->TableArg(this->XKFoldList, 10, c);
+						Ok(clEnqueueNDRangeKernel(this->Queue, this->XKFoldList, 1, nullptr, &gn, &local, 0, nullptr, nullptr), "fold_batch_list");
+						continue;
+					}
 					Ok(clSetKernelArg(this->XKFold, 0, sizeof(cl_mem), c.buffer.Ptr()), "fold_batch R");
 					Ok(clSetKernelArg(this->XKFold, 4, sizeof(cl_int), &j0), "fold_batch j0");
 					Ok(clSetKernelArg(this->XKFold, 5, sizeof(cl_int), &nj), "fold_batch nj");
@@ -657,7 +710,7 @@ namespace Bayesian {
 
 			void ReleaseBatch() {
 				if (this->Profile and this->KBatch > 0) {
-					spdlog::warn("profile K {} ({}) : back {:.3f} s, fold {:.3f} s, ratio {:.3f} s", this->KBatch, this->Tiled ? "tiled" : "per state", this->StageTime[0], this->StageTime[1], this->StageTime[2]);
+					spdlog::warn("profile K {} ({}, the fold {}) : back {:.3f} s, fold {:.3f} s, ratio {:.3f} s", this->KBatch, this->Tiled ? "tiled" : "per state", this->Lists ? "by lists" : "over every state", this->StageTime[0], this->StageTime[1], this->StageTime[2]);
 				}
 				this->StageTime[0] = this->StageTime[1] = this->StageTime[2] = 0.0;
 				this->XD = Buffer();
@@ -670,7 +723,7 @@ namespace Bayesian {
 				this->XPartial = Buffer();
 				this->XActive = Buffer();
 				this->XPart = Buffer();
-				for (cl_kernel* kk : {&this->XKFoldInit, &this->XKFold, &this->XKFoldScales, &this->XKRatio, &this->XKBack, &this->XKBackScales, &this->XKTiled, &this->XKUpdate}) {
+				for (cl_kernel* kk : {&this->XKFoldInit, &this->XKFold, &this->XKFoldScales, &this->XKRatio, &this->XKBack, &this->XKBackScales, &this->XKTiled, &this->XKUpdate, &this->XKFoldList}) {
 					if (*kk != nullptr) {
 						clReleaseKernel(*kk);
 						*kk = nullptr;
@@ -705,13 +758,19 @@ namespace Bayesian {
 				Ok(e, "fold_init");
 				this->KFoldChunk = clCreateKernel(this->Program, "fold_chunk", &e);
 				Ok(e, "fold_chunk");
+				this->KFoldList = clCreateKernel(this->Program, "fold_list", &e);
+				Ok(e, "fold_list");
+				{
+					const char* fold = std::getenv("GENBAYES_FOLD");
+					this->Lists = not (fold != nullptr and std::string(fold) == "simple");
+				}
 				this->KRatio = clCreateKernel(this->Program, "ratio_chi2", &e);
 				Ok(e, "ratio_chi2");
 				this->KBack = clCreateKernel(this->Program, "back_chunk", &e);
 				Ok(e, "back_chunk");
 				// the work-group size : a power of 2, at most 256 and what every kernel allows
 				size_t most = DeviceValue<size_t>(this->Device, CL_DEVICE_MAX_WORK_GROUP_SIZE);
-				for (cl_kernel k : {this->KFoldInit, this->KFoldChunk, this->KRatio, this->KBack}) {
+				for (cl_kernel k : {this->KFoldInit, this->KFoldChunk, this->KFoldList, this->KRatio, this->KBack}) {
 					size_t kw = 0;
 					clGetKernelWorkGroupInfo(k, this->Device, CL_KERNEL_WORK_GROUP_SIZE, sizeof(size_t), &kw, nullptr);
 					most = std::min(most, kw);
@@ -760,6 +819,9 @@ namespace Bayesian {
 						this->Chunks.push_back(std::move(c));
 					}
 				}
+				// a work-group must lie in one block of the lists (a power of 2 up to 256 divides it)
+				this->Lists = this->Lists and ListBins % this->Local == 0;
+				this->BuildLists();
 				std::vector<float> b(this->Set.GetBackground().begin(), this->Set.GetBackground().end());
 				std::vector<float> d(this->Set.GetData().begin(), this->Set.GetData().end());
 				this->BB = Buffer(this->Context, CL_MEM_READ_ONLY | CL_MEM_COPY_HOST_PTR, b.size() * sizeof(float), b.data(), "the background");
@@ -783,6 +845,9 @@ namespace Bayesian {
 				Ok(clSetKernelArg(this->KFoldChunk, 3, sizeof(cl_mem), this->BLast.Ptr()), "fold_chunk last");
 				Ok(clSetKernelArg(this->KFoldChunk, 6, sizeof(cl_int), &n), "fold_chunk n");
 				Ok(clSetKernelArg(this->KFoldChunk, 7, sizeof(cl_mem), this->BF.Ptr()), "fold_chunk f");
+				Ok(clSetKernelArg(this->KFoldList, 1, sizeof(cl_mem), this->BW.Ptr()), "fold_list w");
+				Ok(clSetKernelArg(this->KFoldList, 5, sizeof(cl_int), &n), "fold_list n");
+				Ok(clSetKernelArg(this->KFoldList, 6, sizeof(cl_mem), this->BF.Ptr()), "fold_list f");
 				Ok(clSetKernelArg(this->KRatio, 0, sizeof(cl_mem), this->BD.Ptr()), "ratio d");
 				Ok(clSetKernelArg(this->KRatio, 1, sizeof(cl_mem), this->BF.Ptr()), "ratio f");
 				Ok(clSetKernelArg(this->KRatio, 2, sizeof(cl_mem), this->BQ.Ptr()), "ratio q");
@@ -798,6 +863,7 @@ namespace Bayesian {
 				Ok(clSetKernelArg(this->KBack, 9, sizeof(cl_mem), this->BMu.Ptr()), "back mu");
 				Ok(clSetKernelArg(this->KBack, 10, sizeof(cl_mem), this->BIv.Ptr()), "back iv");
 				spdlog::info("OpenCL {} : {} response functions x {} bins, {} MB in {} chunks, work-groups of {}", this->Label, this->M, this->N, rbytes >> 20, this->Chunks.size(), this->Local);
+				spdlog::info("OpenCL : the folds {}", this->Lists ? fmt::format("by the lists of the states per block of {} bins ({:.1f} % of the state x block pairs listed)", ListBins, this->ListAll > 0 ? 100.0 * static_cast<double>(this->ListPairs) / static_cast<double>(this->ListAll) : 0.0) : std::string("over every state (GENBAYES_FOLD=simple)"));
 				spdlog::info("OpenCL : the responses {} : {:.1f} % of the values outside the runs ({} rows), {} MB dense, {} MB by runs", this->Sparse ? "by runs (sparse)" : "dense", 100.0 * this->Empty, this->NR, this->DenseBytes >> 20, this->SparseBytes >> 20);
 			}
 
@@ -807,6 +873,15 @@ namespace Bayesian {
 				Ok(clEnqueueNDRangeKernel(this->Queue, this->KFoldInit, 1, nullptr, &global, &local, 0, nullptr, nullptr), "fold_init");
 				for (const auto& c : this->Chunks) {
 					const cl_int j0 = ToInt(c.j0), nj = ToInt(c.nj);
+					if (this->Lists) {
+						Ok(clSetKernelArg(this->KFoldList, 0, sizeof(cl_mem), c.buffer.Ptr()), "fold_list R");
+						Ok(clSetKernelArg(this->KFoldList, 2, sizeof(cl_mem), c.lstart.Ptr()), "fold_list lstart");
+						Ok(clSetKernelArg(this->KFoldList, 3, sizeof(cl_mem), c.list.Ptr()), "fold_list list");
+						Ok(clSetKernelArg(this->KFoldList, 4, sizeof(cl_int), &j0), "fold_list j0");
+						this->TableArg(this->KFoldList, 7, c);
+						Ok(clEnqueueNDRangeKernel(this->Queue, this->KFoldList, 1, nullptr, &global, &local, 0, nullptr, nullptr), "fold_list");
+						continue;
+					}
 					Ok(clSetKernelArg(this->KFoldChunk, 0, sizeof(cl_mem), c.buffer.Ptr()), "fold_chunk R");
 					Ok(clSetKernelArg(this->KFoldChunk, 4, sizeof(cl_int), &j0), "fold_chunk j0");
 					Ok(clSetKernelArg(this->KFoldChunk, 5, sizeof(cl_int), &nj), "fold_chunk nj");
@@ -843,12 +918,12 @@ namespace Bayesian {
 				this->BLast = Buffer();
 				this->BRowOf = Buffer();
 				this->BPartial = Buffer();
-				for (cl_kernel k : {this->KFoldInit, this->KFoldChunk, this->KRatio, this->KBack}) {
+				for (cl_kernel k : {this->KFoldInit, this->KFoldChunk, this->KFoldList, this->KRatio, this->KBack}) {
 					if (k != nullptr) {
 						clReleaseKernel(k);
 					}
 				}
-				this->KFoldInit = this->KFoldChunk = this->KRatio = this->KBack = nullptr;
+				this->KFoldInit = this->KFoldChunk = this->KRatio = this->KBack = this->KFoldList = nullptr;
 				if (this->Program != nullptr) {
 					clReleaseProgram(this->Program);
 					this->Program = nullptr;
@@ -878,6 +953,11 @@ namespace Bayesian {
 			/// the layout of R : "auto", "dense" or "sparse" asked, Sparse chosen ; the rows and the figures behind it
 			ComputeOptions Options;
 			bool Sparse = false;
+			/// the folds walk the lists of the states per block (GENBAYES_FOLD=simple : every state of a chunk) ; the
+			/// (state, block) pairs listed, of all
+			bool Lists = true;
+			size_t ListPairs = 0, ListAll = 0;
+			cl_kernel KFoldList = nullptr, XKFoldList = nullptr;
 			size_t NR = 1, DenseBytes = 0, SparseBytes = 0, MaxRowBytes = 0;
 			double Empty = 0.0;
 			Buffer BRowOf;

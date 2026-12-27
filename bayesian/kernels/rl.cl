@@ -63,6 +63,26 @@ __kernel void fold_chunk(__global const float* R, __global const float* w, __glo
 	f[i] = acc;
 }
 
+// the lists of the states per block of FB bins (the host's, from the runs) : the chunk-local states with a value in
+// block b are list[lstart[b] .. lstart[b + 1]), ascending ; a work-group (of a size that divides FB) folds only them.
+// The states left out have only zeros there, the others come in the same order : the same sums, to the bit
+#define FB 256
+__kernel void fold_list(__global const float* R, __global const float* w, __global const int* lstart, __global const int* list, const int j0, const int n, __global float* f RTAB) {
+	const int i = get_global_id(0);
+	const int b = (int)(((ulong)get_group_id(0) * (ulong)get_local_size(0)) / FB);
+	if (i >= n) {
+		return;
+	}
+	float acc = f[i];
+	const int ri = ROWOF(i);
+	const int t1 = lstart[b + 1];
+	for (int t = lstart[b]; t < t1; ++t) {
+		const int jl = list[t];
+		acc += RVR(jl, i, ri) * w[j0 + jl];
+	}
+	f[i] = acc;
+}
+
 // q = d / f (0 where f is 0) and the chi2 of f, (d - f)^2 / f : each work-item a compensated (Kahan) sum over its bins,
 // then a sum over the group into partial[group] (the host adds the groups in double)
 __kernel void ratio_chi2(__global const float* d, __global const float* f, __global float* q, const int n, __global float* partial, __local float* scratch) {
@@ -182,6 +202,49 @@ __kernel void fold_batch(__global const float* R, __global const float* w, __glo
 			for (int jj = 0; jj < ts; ++jj) {
 				if (i >= fl[2 * jj] && i < fl[2 * jj + 1]) {
 					const float r = RVR(t0 + jj, i, ri);
+					if (r != 0.0f) {
+						for (int k = 0; k < KB; ++k) {
+							acc[k] += r * wl[jj * KB + k];
+						}
+					}
+				}
+			}
+		}
+		barrier(CLK_LOCAL_MEM_FENCE);
+	}
+	if (i < n) {
+		for (int k = 0; k < KB; ++k) {
+			f[(ulong)i * KB + k] = acc[k];
+		}
+	}
+}
+
+// fold_batch over the block's list only (fold_list) : the list's states in tiles of TS, their ids and weights in
+// local memory ; the free scales (from mresp on) are left to fold_scales_batch
+__kernel void fold_batch_list(__global const float* R, __global const float* w, __global const int* lstart, __global const int* list, const int j0, const int n, const int mresp, __global float* f, __local float* wl, __local int* il RTAB) {
+	const int i = get_global_id(0), l = get_local_id(0), size = get_local_size(0);
+	const int b = (int)(((ulong)get_group_id(0) * (ulong)size) / FB);
+	float acc[KB];
+	for (int k = 0; k < KB; ++k) {
+		acc[k] = i < n ? f[(ulong)i * KB + k] : 0.0f;
+	}
+	const int ri = i < n ? ROWOF(i) : 0;
+	const int t1 = lstart[b + 1];
+	for (int t0 = lstart[b]; t0 < t1; t0 += TS) {
+		const int ts = min(TS, t1 - t0);
+		for (int x = l; x < ts; x += size) {
+			il[x] = list[t0 + x];
+		}
+		barrier(CLK_LOCAL_MEM_FENCE);
+		for (int x = l; x < ts * KB; x += size) {
+			const int g = j0 + il[x / KB];
+			wl[x] = g < mresp ? w[(ulong)g * KB + (ulong)(x % KB)] : 0.0f;
+		}
+		barrier(CLK_LOCAL_MEM_FENCE);
+		if (i < n) {
+			for (int jj = 0; jj < ts; ++jj) {
+				if (j0 + il[jj] < mresp) {
+					const float r = RVR(il[jj], i, ri);
 					if (r != 0.0f) {
 						for (int k = 0; k < KB; ++k) {
 							acc[k] += r * wl[jj * KB + k];
