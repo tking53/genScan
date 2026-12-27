@@ -251,9 +251,29 @@ namespace Viewer {
 			for (size_t k = 0; k < r.peaks.size(); ++k) {
 				const auto& p = r.peaks[k];
 				const double pce = p.area != 0.0 ? 100.0 * p.darea / std::fabs(p.area) : 0.0;
-				out << (v == "PR" ? "FIT$" : "    ") << std::setw(4) << k + 1 << std::setw(10) << FormatValue(p.x, 7) << std::setw(9) << FormatValue(p.dx, 3) << std::setw(10) << FormatValue(energy(p.x), 7) << std::setw(10) << FormatValue(p.w, 5) << std::setw(9) << FormatValue(p.aslo, 4) << std::setw(9) << FormatValue(p.ashi, 4) << std::setw(14) << FormatValue(p.area, 8) << std::setw(8) << FormatValue(pce, 3) << "\n";
+				out << (v == "PR" ? "FIT$" : "    ") << std::setw(4) << k + 1 << std::setw(10) << FormatValue(p.x, 7) << std::setw(9) << FormatValue(p.dx, 3) << std::setw(10) << FormatValue(energy(p.x), 7) << std::setw(10) << FormatValue(p.w, 5) << std::setw(9) << FormatValue(p.aslo, 4) << std::setw(9) << FormatValue(p.ashi, 4) << std::setw(14) << FormatValue(p.area, 8) << std::setw(8) << FormatValue(pce, 3) << (p.atx ? "  at DXMAX" : "") << (p.atw ? "  at WLIM" : "") << (p.atasym ? "  at ALIM" : "") << "\n";
+			}
+			std::ostringstream limits;
+			{
+				// a parameter left at its limit : the limit decides it, not the data
+				std::string atx, atw, ata;
+				for (size_t k = 0; k < r.peaks.size(); ++k) {
+					atx += r.peaks[k].atx ? " " + std::to_string(k + 1) : "";
+					atw += r.peaks[k].atw ? " " + std::to_string(k + 1) : "";
+					ata += r.peaks[k].atasym ? " " + std::to_string(k + 1) : "";
+				}
+				if (not atx.empty()) {
+					limits << "\nwarning : peak" << atx << " ended DXMAX (" << FormatValue(f.dxmax, 4) << ") from its start : its position and error are those of the limit, DPX STEP,DXMAX widens it";
+				}
+				if (not atw.empty()) {
+					limits << "\nwarning : peak" << atw << " ended with its width at WLIM (" << FormatValue(f.fwlo, 3) << " to " << FormatValue(f.fwhi, 3) << " times the start) : WLIM LO,HI widens it, FW sets the start";
+				}
+				if (not ata.empty()) {
+					limits << "\nwarning : peak" << ata << " ended with an asymmetry at ALIM (" << FormatValue(f.falo, 3) << " to " << FormatValue(f.fahi, 3) << " times the start) : ALIM LO,HI widens it";
+				}
 			}
 			out << "QFN " << FormatValue(r.qfn, 5) << "  (chi2 " << FormatValue(r.chi2, 6) << " for " << r.npoints - r.nfree << " degrees of freedom)";
+			out << limits.str();
 			if (r.snip) {
 				out << "\nBGD$ SNIP (ITER " << r.snipiter << ", SMOOTH " << r.snipsmooth << ")";
 				if (r.snipfree) {

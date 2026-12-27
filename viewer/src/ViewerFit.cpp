@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <map>
@@ -646,6 +647,19 @@ namespace Viewer {
 			}
 		}
 
+		// the parameters the search left at a limit (within 0.1 % of its range)
+		std::vector<std::array<bool, 3>> atlimit(peaks.size(), {false, false, false});
+		for (int ii = 0; ii < nnonlinear; ++ii) {
+			const auto& nl = nonlinear[static_cast<size_t>(ii)];
+			const double v = best[static_cast<size_t>(ii)];
+			const double tol = 1e-3 * (nl.hi - nl.lo);
+			if (v - nl.lo > tol and nl.hi - v > tol) {
+				continue;
+			}
+			for (size_t k : nl.peaks) {
+				atlimit[k][nl.kind == 'X' ? 0 : nl.kind == 'W' ? 1 : 2] = true;
+			}
+		}
 		std::vector<Work> fitted = apply(best.data());
 		Linear lin = solve(fitted);
 		if (not lin.ok) {
@@ -685,6 +699,9 @@ namespace Viewer {
 			rp.height = lin.coef[col] * factor;
 			const double integral = ShapeIntegral(rp.w, rp.aslo, rp.ashi) / result.binwidth;
 			rp.area = rp.height * integral;
+			rp.atx = atlimit[k][0];
+			rp.atw = atlimit[k][1];
+			rp.atasym = atlimit[k][2];
 			rp.darea = std::sqrt(std::max(lin.err2[col], 0.0) * result.qfn) * factor * integral;
 			for (int ii = 0; ii < nnonlinear; ++ii) {
 				const auto& nl = nonlinear[static_cast<size_t>(ii)];

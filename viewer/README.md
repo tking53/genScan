@@ -253,6 +253,10 @@ On a smooth continuum the SB area does not depend on the region. With a Compton-
 
 On the 1460 keV peak of MTAS_3200 (gainmatch_001, 1250-1700, NBC 2) WOOD took chi2/ndf from 3.6 to 1.2 with a step of -7.9 +- 0.2 % (the background higher below the peak) and moved the position by 2.2 keV. It is not in CALX and DRIFT: in CALX's window of 1.5 FWHM each side of one line the step, the slope and the position trade off (channels that were ok moved by up to 20 % in gain), and in DRIFT's slices of about 2000 counts it made the factors 37 % less precise without changing the drift, since DRIFT measures positions relative to the whole plot.
 
+### Fits that end at a limit
+
+GFIT and FIT vary a position within DXMAX of its start (`DPX STEP,DXMAX`), a width within WLIM times its start and the asymmetries within ALIM. A parameter the search leaves at one of these limits is decided by the limit, not the data, and its error means nothing. Each fit now marks such a peak `at DXMAX`, `at WLIM` or `at ALIM` on its row and adds a warning naming the command that widens the limit. Fixed parameters (`VX FIX`, fixed peaks) and LFIT are never marked. GFIT's limits are taken from the width it really starts from (the half height width of the tallest bin), and MFIT's `pinned` uses these marks.
+
 ## Not included
 - Zeroing.
 - damm's other .his file editing (HOU, HGEN, HSET, HRAN, HZOT, FADD ...): use GenHMerge or ROOT macros.

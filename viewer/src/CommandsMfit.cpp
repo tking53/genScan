@@ -172,16 +172,8 @@ namespace Viewer {
 				if (f.hasecal) {
 					p.e = f.eco + f.eca * q.x + f.ecb * q.x * q.x;
 				}
-				// at a limit of the fit : the position DXMAX from its start, a width at WLIM (FIT starts from the library width)
-				const FitPeak& start = fs.peaks[q.lib];
-				const bool xfree = fs.vx != Vary::FIX and not start.fixx;
-				const bool wfree = fs.vw != Vary::FIX and not start.fixw;
-				if (xfree and std::fabs(q.x - start.x) >= 0.999 * fs.dxmax) {
-					p.pinned = true;
-				}
-				if (wfree and m == FitMethod::FIT and start.w > 0.0 and (q.w <= 1.001 * fs.fwlo * start.w or q.w >= 0.999 * fs.fwhi * start.w)) {
-					p.pinned = true;
-				}
+				// at a limit of the fit : the position DXMAX from its start, a width at WLIM, an asymmetry at ALIM
+				p.pinned = q.atx or q.atw or q.atasym;
 				pinned = pinned or p.pinned;
 				// a peak that is not there : its area not above 3 errors
 				nopeak = nopeak or not (p.area > 0.0 and p.area > 3.0 * p.darea);
@@ -203,7 +195,7 @@ namespace Viewer {
 			out << ", " << n << " " << status;
 		}
 		if (counts.count("pinned")) {
-			out << "\npinned : a position DXMAX (" << FormatValue(f.dxmax, 4) << ") from its start or a width at WLIM ; DPX STEP,DXMAX widens it, TRACK follows gain differences";
+			out << "\npinned : a position DXMAX (" << FormatValue(f.dxmax, 4) << ") from its start, a width at WLIM or an asymmetry at ALIM ; DPX STEP,DXMAX, WLIM or ALIM widen them, TRACK follows gain differences";
 		}
 		if (counts.count("bkg off")) {
 			out << "\nbkg off : SB's SNIP background is off the data beside the peaks (an edge within ITER) ; SHOW N and DR give the side, a smaller SB ITER, SB ADD N or VB";

@@ -53,6 +53,8 @@ namespace Viewer {
 		double height = 0.0;
 		double area = 0.0;
 		double darea = 0.0;
+		/// the fit left it at a limit : the position DXMAX from its start, the width at WLIM, an asymmetry at ALIM
+		bool atx = false, atw = false, atasym = false;
 	};
 
 	/// the last fit, enough to draw it and to SAV its parameters

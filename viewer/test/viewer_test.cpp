@@ -2206,26 +2206,19 @@ namespace {
 			Run(s, {"VB", "GFIT Ssmooth " + region}, out);
 			plo = std::min(plo, area());
 			phi = std::max(phi, area());
-			const size_t n0 = out.size();
 			Run(s, {"SB", "FIT Ssmooth " + region, "DR"}, out);
 			slo = std::min(slo, area());
 			shi = std::max(shi, area());
-			for (size_t i = n0; i < out.size(); ++i) {
-				warned = warned or out[i].find("warning : ") != std::string::npos;
-			}
+			warned = warned or Contains(out, "warning : ");
 		}
 		std::cout << "SB on a smooth continuum : the area " << slo << " to " << shi << " with SB, " << plo << " to " << phi << " with the GFIT polynomial (true 20000)" << std::endl;
 		Check(std::fabs(slo / 2e4 - 1.0) < 0.02 and std::fabs(shi / 2e4 - 1.0) < 0.02 and shi - slo < phi - plo and not warned and Contains(out, "BGD$ SNIP (ITER 38, SMOOTH 29) fixed"), "SB : on a smooth continuum the area is right whatever the region, no warning");
 		Run(s, {"SB SCALE", "FIT Ssmooth 850 1180", "DR"}, out);
 		Check(s.GetFit().last.snipfree and std::fabs(s.GetFit().last.snipscale - 1.0) < 0.05 and s.GetFit().last.dsnipscale > 0.0 and Contains(out, " x 1.0"), "SB SCALE : the size of the SNIP background free, near 1 on a smooth continuum");
 		// the edge : SNIP clips the shoulder of the step, the check beside the peak says so
-		const size_t n1 = out.size();
 		Run(s, {"SB", "FIT Sedge 950 1050", "DR"}, out);
-		bool below = false, above = false;
-		for (size_t i = n1; i < out.size(); ++i) {
-			below = below or out[i].find("warning : below the peaks the data are") != std::string::npos;
-			above = above or out[i].find("warning : above the peaks the data are") != std::string::npos;
-		}
+		const bool below = Contains(out, "warning : below the peaks the data are");
+		const bool above = Contains(out, "warning : above the peaks the data are");
 		Check(above and area() > 1.1 * 2e4, "SB near an edge : the SNIP background is too low and a warning says so, below or above the peaks");
 		Run(s, {"SB SCALE", "FIT Sedge 850 1180"}, out);
 		double rel = 0.0, sig = 0.0;
@@ -2309,6 +2302,44 @@ namespace {
 		const int errors = s.ErrorCount();
 		Run(s, {"WOOD OFF", "MFIT DRAW STEP"}, out);
 		Check(s.ErrorCount() == errors + 1, "MFIT DRAW STEP needs WOOD ON");
+	}
+
+	void TestFitLimits(const std::string& dir) {
+		const std::string path = dir + "/limits.root";
+		{
+			TFile f(path.c_str(), "RECREATE");
+			// Lx : a gaussian at 1008 (FWHM 9.42) ; Lt : a peak with a long low side tail (ASLO 2)
+			TH1D a("Lx", "", 2048, 0, 2048), b("Lt", "", 2048, 0, 2048);
+			for (int bb = 1; bb <= 2048; ++bb) {
+				const double x = a.GetBinCenter(bb);
+				a.SetBinContent(bb, 20.0 + 2000.0 * Viewer::PeakShape(x, 1008.0, 9.42, 0.0, 0.0));
+				b.SetBinContent(bb, 20.0 + 2000.0 * Viewer::PeakShape(x, 1000.0, 9.42, 2.0, 0.0));
+			}
+			a.Write();
+			b.Write();
+		}
+		std::vector<std::string> out;
+		Viewer::Session s([&out](const std::string& l) { out.push_back(l); }, true);
+		Run(s, {"IN " + path, "FW 9.42,0,0", "PZOT", "PK 1000"}, out);
+		Run(s, {"FIT Lx 960 1060"}, out);
+		Check(s.GetFit().last.peaks.at(0).atx and Contains(out, "ended DXMAX (5) from its start") and Contains(out, "at DXMAX"), "a position 8 from its start with DXMAX 5 : at DXMAX, a warning");
+		Run(s, {"DPX 0.2,15", "FIT Lx 960 1060"}, out);
+		Check(not s.GetFit().last.peaks.at(0).atx and Near(s.GetFit().last.peaks.at(0).x, 1008.0, 0.01) and not Contains(out, "warning :"), "DPX 0.2,15 : the peak found, no warning");
+		Run(s, {"PZOT", "FW 2,0,0", "PK 1008", "FIT Lx 960 1060"}, out);
+		Check(s.GetFit().last.peaks.at(0).atw and Contains(out, "width at WLIM"), "FIT from a width 4.7 times too small : at WLIM, a warning");
+		Run(s, {"GFIT Lx 960 1060"}, out);
+		Check(not s.GetFit().last.peaks.at(0).atw and not Contains(out, "warning :") and Near(s.GetFit().last.peaks.at(0).w, 9.42, 0.1), "GFIT starts from the measured width : not at WLIM though the library width is wrong");
+		Run(s, {"PZOT", "FW 9.42,0,0", "ASYM 0.5,0", "ALIM 0.9,1.1", "VALO UIND", "PK 1000", "FIT Lt 940 1060"}, out);
+		Check(s.GetFit().last.peaks.at(0).atasym and Contains(out, "asymmetry at ALIM"), "an asymmetry stopped by ALIM : at ALIM, a warning");
+		Run(s, {"ASYM 0,0", "VALO CIND", "PZOT", "PK 1000", "DPX 0.2,5", "VX FIX", "FIT Lx 960 1060"}, out);
+		Check(not s.GetFit().last.peaks.at(0).atx and not Contains(out, "ended DXMAX"), "VX FIX : the position is not varied, no limit");
+		Run(s, {"VX CIND", "LFIT Lx 960 1060"}, out);
+		Check(s.GetFit().last.valid and not Contains(out, "warning :"), "LFIT varies nothing : no warning");
+		// MFIT takes the marks of the fit
+		Run(s, {"PZOT", "PK 1000", "MFIT Lx 960,1060 FIT"}, out);
+		Check(s.GetMfit().size() == 1 and s.GetMfit()[0].status == "pinned" and s.GetMfit()[0].peaks[0].pinned, "MFIT : pinned from the fit's own marks");
+		Run(s, {"PZOT", "FW 30,0,0", "PK 1008", "MFIT Lx 960,1060 GFIT"}, out);
+		Check(s.GetMfit().size() == 1 and s.GetMfit()[0].status == "ok", "MFIT GFIT : the measured start width, not pinned by a wrong library width");
 	}
 
 	void TestMfit(const std::string& dir) {
@@ -2565,6 +2596,7 @@ int main() {
 	TestSnip(dir);
 	TestSb(dir);
 	TestWoodStep(dir);
+	TestFitLimits(dir);
 	TestSave(dir);
 	// GENVIEWER_TEST_KEEP keeps the files, to look at the PNGs
 	if (std::getenv("GENVIEWER_TEST_KEEP") == nullptr) {
