@@ -7,17 +7,16 @@ namespace Bayesian {
 		device("auto"),
 		platform(-1),
 		index(0),
-		storage("auto"),
-		piece(64) {
+		storage("auto") {
 	}
 
-	double EmptyPieces(const ResponseSet& set) {
-		const size_t all = set.AllPieces();
-		return all > 0 ? 1.0 - static_cast<double>(set.StoredPieces()) / static_cast<double>(all) : 0.0;
+	double EmptyFraction(const ResponseSet& set) {
+		const double all = static_cast<double>(set.Size()) * static_cast<double>(set.GetStates().size());
+		return all > 0.0 ? 1.0 - static_cast<double>(set.StoredValues()) / all : 0.0;
 	}
 
 	bool UseSparse(const ComputeOptions& o, const ResponseSet& set) {
-		return o.storage == "sparse" or (o.storage == "auto" and EmptyPieces(set) >= SparseAbove);
+		return o.storage == "sparse" or (o.storage == "auto" and EmptyFraction(set) >= SparseAbove);
 	}
 
 	CpuBackend::CpuBackend(const ResponseSet& set) :
@@ -36,7 +35,7 @@ namespace Bayesian {
 	}
 
 	void CpuBackend::SetResponse(size_t j, const std::vector<double>& r, double sum) {
-		this->Owned[j] = Row(r, this->Set.Piece());
+		this->Owned[j] = Row(r, this->Set.RowStarts());
 		this->R[j] = &this->Owned[j];
 		this->S[j] = sum;
 	}

@@ -35,7 +35,7 @@ Errors: {Replicas: 50, Seed: 12345, Batch: 64}   # optional : errors from Poisso
 History: {Every: 10}                         # optional : keep the weights every N iterations
 WriteResponses: true                         # optional (false) : responses/, each response times its weight
 Compute: {Device: auto, Platform: 0, Index: 0}   # optional : auto (a GPU when there is one), cpu or gpu
-                                             # Storage: auto, dense or sparse (the responses on the GPU), Piece: 64
+                                             # Storage: auto, dense or sparse (the responses on the GPU, by runs)
 Output: unfold                               # the prefix : unfold.root and unfold.log
 ```
 
@@ -167,16 +167,20 @@ Each iteration reads the response functions twice (the fold and the back-project
 | dense | 65536 (1000 MB as float) | 340 ms | 38 ms | 38 s |
 | Triangle: lower | 36922 (563 MB) | 193 ms | 22 ms | 22 s |
 
-**The responses by pieces.** Each response is kept by pieces of `Compute.Piece` bins (64) : only the pieces with a value not 0 are stored, dense inside, so nothing is lost or cut (a Gaussian tail past a level's energy is kept as it is) and the results are the same as dense ones, to the bit. The host always keeps them so (a level's response is 0 above its energy plus the detector's resolution, in the 1D spectrum and along both axes of a TH2). On the GPU, `Compute.Storage` lays them out by pieces too (`sparse`, with a table of where each piece starts ; a piece not stored is skipped, never read) or over the whole vector (`dense`) ; `auto` takes sparse when a quarter or more of the pieces are empty. The log gives the fraction empty and both sizes. At 4000 x 36922 packed, with each level's responses 0 above its energy plus 4 sigma (GenBayesBench with GENBAYES_SUPPORT=1, 62 % of the pieces empty) :
+**The responses by runs.** The measured vector is cut into rows : each y row of a TH2 spectrum (its cells as flattened, x fastest ; with `Triangle: lower` the row of y holds x from y on) and each TH1 spectrum in rows of 256 bins. Each response keeps one run per row, from the row's first to its last value not 0, zeros inside it too : nothing is cut (a Gaussian tail past a level's energy is kept as it is) and the results are those of the dense layout to float rounding (within 1e-6 in the tests ; the GPU adds the values in another order). Below a level a TH2 row holds counts up to about the level and none after, so the runs leave out both the rows above the level and the end of each row below it. The host always keeps the responses so. On the GPU, `Compute.Storage` lays them out by runs too (`sparse` : a table of each state's run in each row, a bin outside the runs is never read) or over the whole vector (`dense`) ; `auto` takes sparse when a quarter or more of the values are outside the runs. The log gives that fraction, the rows and both sizes. At 4000 x 36922 (a TH1 of 8192 bins, two TH2 of 169 x 169), each level's responses 0 above its energy plus 4 sigma (GenBayesBench with GENBAYES_SUPPORT=1, 62 % of the values outside the runs) :
 
-| | dense | by pieces |
-|---|---|---|
-| on the GPU (float) | 563 MB | 225 MB |
-| on the host (double) | 1127 MB | 450 MB |
-| an iteration, one fit | 17.7 ms | 11.7 ms |
-| a replica-iteration, Batch 64 | 0.98 ms | 0.80 ms |
+| | dense | fixed pieces of 64 (before) | runs |
+|---|---|---|---|
+| on the GPU (float), Triangle: lower | 563 MB | 331 MB | 237 MB |
+| on the host (double), Triangle: lower | 1127 MB | 662 MB | 428 MB |
+| an iteration, one fit, Triangle: lower | 19.5 ms | 15.4 ms | 14.5 ms |
+| a replica-iteration, Batch 64, Triangle: lower | 1.11 ms | 1.05 ms | 1.01 ms |
+| an iteration, one fit, full TH2 | 31.5 ms | 24.6 ms | 20.6 ms |
+| a replica-iteration, Batch 64, full TH2 | 1.84 ms | 1.60 ms | 1.60 ms |
 
-(The sizes are worked out from the pieces stored, in MB of 2^20 bytes, with the table of where each piece starts.) Pieces of 32, 64 and 128 bins take the same time. With responses that have counts in every bin (9 % of the pieces empty) sparse is slower in a batch (1.49 against 1.36 ms), so auto keeps them dense. A free background's resampled copy (Resample) must have its counts in the pieces of the original, as a Poisson copy does ; one that does not is an error that names `Storage: dense`.
+(The sizes are worked out from the values stored, in MB of 2^20 bytes, with the tables ; the times are on the M1.) With responses that have counts in every bin (10 % outside the runs) auto keeps them dense. A free background's resampled copy (Resample) must have its counts inside the runs of the original, as a Poisson copy does ; one that does not is an error that names `Storage: dense`.
+
+**Integers on the GPU.** The kernels hold bins, states, rows and the places of the values in a chunk in an int ; the host checks each fits (with room for a loop's last step) and stops with a message naming `Compute: {Device: cpu}` when one does not, so nothing wraps. Every index that multiplies two of them is computed in 64 bits. At most about 2.1 x 10^9 bins x replicas at once (Batch), far above any spectrum now.
 
 The GPU reads about 53 GB/s there, near what the M1's memory gives : the next gains come from reading less (TODO.md).
 

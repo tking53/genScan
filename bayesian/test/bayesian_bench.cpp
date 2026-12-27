@@ -4,7 +4,8 @@
 // GenBayesBench states 0 iterations packed batch K1,K2,... : the replicas, K at once, against one by one on the GPU
 // GENBAYES_SUPPORT=1 : each level's response stops at its energy plus 4 sigma (1D, and both axes of the 2D parts),
 // as real responses do ; otherwise every bin has counts (the worst case for the sparse layout)
-// Storage and Piece from GENBAYES_STORAGE (auto, dense, sparse) and GENBAYES_PIECE
+// Storage from GENBAYES_STORAGE (auto, dense, sparse). The spectra are three segments (a TH1, two TH2 with the cells in
+// the order GenBayesUnfold flattens them, MakeSegment2D), so the rows of the runs are those of a real fit
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
@@ -31,19 +32,26 @@ int main(int argc, char* argv[]) {
 	const int gpuit = argc > 3 ? std::atoi(argv[3]) : 1000;
 	spdlog::set_level(spdlog::level::warn);
 	const bool packed = argc > 4 and std::string(argv[4]) == "packed";
-	// one 1D spectrum of 8192 bins and two 2D of 28672 cells (about 169 x 169), flattened ; packed : only y <= x of
-	// each, 169 x 170 / 2 cells
+	// one 1D spectrum of 8192 bins and two 2D of 169 x 169 cells, flattened ; packed : only y <= x of each, 169 x 170 / 2
+	// cells
 	const int n1 = n1default(), side = 169;
-	const int n2 = packed ? side * (side + 1) / 2 : 28672;
+	const int n2 = packed ? side * (side + 1) / 2 : side * side;
 	const int n = n1 + 2 * n2;
 	const bool support = std::getenv("GENBAYES_SUPPORT") != nullptr;
-	const size_t piece = std::getenv("GENBAYES_PIECE") != nullptr ? static_cast<size_t>(std::atoi(std::getenv("GENBAYES_PIECE"))) : Bayesian::DefaultPiece;
-	Bayesian::ResponseSet set(piece);
-	std::vector<double> edges;
-	for (int i = 0; i <= n; ++i) {
-		edges.push_back(i);
+	Bayesian::ResponseSet set;
+	std::vector<double> edges1, edges2;
+	for (int i = 0; i <= n1; ++i) {
+		edges1.push_back(i);
 	}
-	Bayesian::Segment seg = Bayesian::MakeSegment1D("bench", edges);
+	for (int i = 0; i <= side; ++i) {
+		edges2.push_back(i);
+	}
+	const Bayesian::Segment seg1 = Bayesian::MakeSegment1D("total", edges1);
+	const Bayesian::Segment seg2 = Bayesian::MakeSegment2D("2d", edges2, edges2, packed);
+	if (static_cast<int>(seg2.Size()) != n2) {
+		std::cerr << "the 2D segment has " << seg2.Size() << " cells, not " << n2 << std::endl;
+		return EXIT_FAILURE;
+	}
 	std::mt19937_64 rng(1);
 	std::vector<double> truth(m, 0.0);
 	for (int j = 0; j < m; j += 97) {
@@ -68,21 +76,13 @@ int main(int argc, char* argv[]) {
 			}
 			r[i] = (x < e ? 0.3 : 0.0) / n1 + 0.6 * std::exp(-0.5 * std::pow((x - e) / sigma, 2)) / (sigma * n1 * 2.5066);
 		}
-		// the 2D parts : cells (a, b) ; packed b <= a in rows of a, else side x side ; with support only a, b below top
+		// the 2D parts : cells (x, y) as GenBayesUnfold flattens them (rows of y, x fastest ; packed y <= x) ; with
+		// support only x, y below top
 		for (int part = 0; part < 2; ++part) {
 			const int off = n1 + part * n2;
 			for (int c = 0; c < n2; ++c) {
 				if (support) {
-					int a = 0, b = 0;
-					if (packed) {
-						while ((a + 1) * (a + 2) / 2 <= c) {
-							++a;
-						}
-						b = c - a * (a + 1) / 2;
-					} else {
-						a = c / side;
-						b = c % side;
-					}
+					const auto [a, b] = seg2.cells[static_cast<size_t>(c)];
 					if ((a + 0.5) / side > top or (b + 0.5) / side > top) {
 						continue;
 					}
@@ -100,12 +100,14 @@ int main(int argc, char* argv[]) {
 		std::poisson_distribution<long long> p(mu[i]);
 		data[i] = static_cast<double>(p(rng));
 	}
-	set.AddSegment(seg, data, {});
+	set.AddSegment(seg1, std::vector<double>(data.begin(), data.begin() + n1), {});
+	set.AddSegment(seg2, std::vector<double>(data.begin() + n1, data.begin() + n1 + n2), {});
+	set.AddSegment(seg2, std::vector<double>(data.begin() + n1 + n2, data.end()), {});
 	for (int j = 0; j < m; ++j) {
 		set.AddState(std::move(states[j]), rows[j]);
 		std::vector<double>().swap(rows[j]);
 	}
-	std::cout << "pieces of " << set.Piece() << " bins : " << 100.0 * (1.0 - static_cast<double>(set.StoredPieces()) / static_cast<double>(set.AllPieces())) << " % empty" << std::endl;
+	std::cout << set.Rows() << " rows : " << 100.0 * Bayesian::EmptyFraction(set) << " % of the values outside the runs" << std::endl;
 	std::cout << m << " states x " << n << " bins (" << static_cast<double>(m) * n * 4 / 1048576.0 << " MB as float)" << std::endl;
 	auto run = [&](Bayesian::RLBackend& b, int iterations, const char* what) {
 		Bayesian::RLOptions o;
@@ -123,7 +125,6 @@ int main(int argc, char* argv[]) {
 	auto t0 = std::chrono::steady_clock::now();
 	Bayesian::ComputeOptions co;
 	co.device = "gpu";
-	co.piece = static_cast<int>(piece);
 	if (const char* st = std::getenv("GENBAYES_STORAGE")) {
 		co.storage = st;
 	}

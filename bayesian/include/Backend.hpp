@@ -21,17 +21,17 @@ namespace Bayesian {
 		int platform;
 		/// the GPU of that platform (or of all of them), from 0
 		int index;
-		/// the layout of the response functions on the GPU : "auto" (sparse when at least SparseAbove of the pieces
-		/// are empty), "dense" or "sparse" ; the pieces of piece bins (the host always keeps them)
+		/// the layout of the response functions on the GPU : "auto" (sparse when at least SparseAbove of the values
+		/// are not stored), "dense" or "sparse" (one run per row, as the host keeps them)
 		std::string storage;
-		int piece;
 	};
 
-	/// auto takes the sparse layout from this fraction of empty pieces on
+	/// auto takes the sparse layout from this fraction of the values not stored on
 	constexpr double SparseAbove = 0.25;
 
-	/// the fraction of the pieces of the set's responses that are empty, and whether the GPU lays them out sparse
-	double EmptyPieces(const ResponseSet& set);
+	/// the fraction of the values of the set's responses (states x bins) the runs leave out, and whether the GPU lays
+	/// them out sparse
+	double EmptyFraction(const ResponseSet& set);
 	bool UseSparse(const ComputeOptions& o, const ResponseSet& set);
 
 	/// the work of one Richardson-Lucy iteration on a ResponseSet : the host loop (RichardsonLucy) drives it and keeps

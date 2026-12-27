@@ -9,43 +9,40 @@
 namespace Bayesian {
 	struct Config;
 
-	/// a response over the measured vector, kept by pieces of P bins : only the pieces with a value not 0 are stored
-	/// (dense inside, zeros and all), so nothing is lost ; At and Each give the values
+	/// the measured vector in rows : each y row of a TH2 segment's cells, each TH1 segment in rows of RowBins bins
+	constexpr size_t RowBins = 256;
+
+	/// a response over the measured vector, kept as one run per row : the bins from the first to the last value not 0 of
+	/// each row (zeros inside a run too, so nothing is lost) ; At and Each give the values
 	class Row {
 		public:
+			/// bins [lo, hi) of a row, their values at offset in Values()
+			struct Run {
+				size_t row, lo, hi, offset;
+			};
 			Row();
-			Row(const std::vector<double>& dense, size_t piece);
+			/// starts : where each row starts, then the size of the vector
+			Row(const std::vector<double>& dense, const std::vector<size_t>& starts);
 			size_t Size() const { return this->N; }
-			size_t Piece() const { return this->P; }
-			/// the pieces, stored or not, and those stored
-			size_t Pieces() const { return this->Table.size(); }
-			size_t Stored() const { return this->NStored; }
-			/// where piece p starts in Values(), -1 when it is not stored
-			long Offset(size_t p) const { return this->Table[p]; }
+			/// the values stored
+			size_t Stored() const { return this->Vals.size(); }
+			const std::vector<Run>& Runs() const { return this->RunList; }
 			const double* Values() const { return this->Vals.data(); }
-			double At(size_t i) const {
-				const long o = this->Table[i / this->P];
-				return o < 0 ? 0.0 : this->Vals[static_cast<size_t>(o) + i % this->P];
-			}
+			double At(size_t i) const;
 			std::vector<double> Dense() const;
-			/// f(i, value) for every bin of the stored pieces, in order (zeros inside a piece too)
+			/// f(i, value) for every bin of the runs, in order (zeros inside a run too)
 			template <typename F>
 			void Each(F&& f) const {
-				for (size_t p = 0; p < this->Table.size(); ++p) {
-					const long o = this->Table[p];
-					if (o < 0) {
-						continue;
-					}
-					const size_t i0 = p * this->P, len = std::min(this->P, this->N - i0);
-					for (size_t b = 0; b < len; ++b) {
-						f(i0 + b, this->Vals[static_cast<size_t>(o) + b]);
+				for (const Run& r : this->RunList) {
+					for (size_t i = r.lo; i < r.hi; ++i) {
+						f(i, this->Vals[r.offset + i - r.lo]);
 					}
 				}
 			}
 
 		private:
-			size_t N, P, NStored;
-			std::vector<long> Table;
+			size_t N;
+			std::vector<Run> RunList;
 			std::vector<double> Vals;
 	};
 
@@ -66,7 +63,7 @@ namespace Bayesian {
 		double norm = 1.0;
 		/// the events simulated for it (Simulated, 1 without)
 		double simulated = 1.0;
-		/// the response over the measured vector (the cut cells of every segment), by pieces
+		/// the response over the measured vector (the cut cells of every segment), one run per row
 		Row r;
 		/// the bins where r is not 0 : [first, last)
 		size_t first = 0, last = 0;
@@ -110,8 +107,9 @@ namespace Bayesian {
 		size_t Size() const { return this->cells.size(); }
 	};
 
-	/// the pieces of P bins : 64 by default (Compute.Piece)
-	constexpr size_t DefaultPiece = 64;
+	/// a 2D segment of these edges : the cells x fastest, only y <= x (bin centres) with triangle ; the order the data's
+	/// TH2 is flattened in
+	Segment MakeSegment2D(const std::string& name, const std::vector<double>& xedges, const std::vector<double>& yedges, bool triangle);
 
 	/// a 1D segment of these edges, every bin used
 	Segment MakeSegment1D(const std::string& name, const std::vector<double>& edges);
@@ -120,17 +118,18 @@ namespace Bayesian {
 	/// so several spectra (TH1, TH2 flattened) are unfolded with shared weights
 	class ResponseSet {
 		public:
-			explicit ResponseSet(size_t piece = DefaultPiece);
+			ResponseSet();
 
 			/// a segment of data (and background, empty for none) ; returns its offset
 			size_t AddSegment(const Segment& s, const std::vector<double>& data, const std::vector<double>& background);
-			/// a state, r its response over the whole measured vector (kept by pieces) ; its span and sums are found here
+			/// a state, r its response over the whole measured vector (kept by runs) ; its span and sums are found here
 			/// (the scales after the response functions)
 			void AddState(State s, const std::vector<double>& r);
-			size_t Piece() const { return this->PieceSize; }
-			/// the pieces of the states stored, and in all (m x pieces per row)
-			size_t StoredPieces() const;
-			size_t AllPieces() const { return this->States.size() * ((this->Data.size() + this->PieceSize - 1) / this->PieceSize); }
+			/// where each row starts, then the size of the vector ; the rows
+			const std::vector<size_t>& RowStarts() const { return this->Starts; }
+			size_t Rows() const { return this->Starts.size() - 1; }
+			/// the values the states store
+			size_t StoredValues() const;
 			/// the response functions : states 0 .. Responses() - 1 ; the free background scales follow them
 			size_t Responses() const { return this->NumResponses; }
 			/// the background components ; their histograms (resampled for a replica) give the fixed background and the
@@ -155,7 +154,8 @@ namespace Bayesian {
 			std::vector<double> Data;
 			std::vector<double> Background;
 			bool HaveBackground;
-			size_t NumResponses, PieceSize;
+			size_t NumResponses;
+			std::vector<size_t> Starts;
 			std::vector<Segment> Segments;
 			std::vector<State> States;
 	};

@@ -33,30 +33,39 @@ namespace Bayesian {
 	}
 
 	Row::Row() :
-		N(0),
-		P(DefaultPiece),
-		NStored(0) {
+		N(0) {
 	}
 
-	Row::Row(const std::vector<double>& dense, size_t piece) :
-		N(dense.size()),
-		P(std::max<size_t>(1, piece)),
-		NStored(0) {
-		const size_t np = (this->N + this->P - 1) / this->P;
-		this->Table.assign(np, -1);
-		for (size_t p = 0; p < np; ++p) {
-			const size_t i0 = p * this->P, len = std::min(this->P, this->N - i0);
-			bool any = false;
-			for (size_t b = 0; b < len and not any; ++b) {
-				any = dense[i0 + b] != 0.0;
+	Row::Row(const std::vector<double>& dense, const std::vector<size_t>& starts) :
+		N(dense.size()) {
+		if (starts.empty() or starts.back() != dense.size()) {
+			throw std::runtime_error("a response of " + std::to_string(dense.size()) + " values on rows of " + std::to_string(starts.empty() ? 0 : starts.back()));
+		}
+		for (size_t r = 0; r + 1 < starts.size(); ++r) {
+			size_t lo = starts[r + 1], hi = starts[r];
+			for (size_t i = starts[r]; i < starts[r + 1]; ++i) {
+				if (dense[i] != 0.0) {
+					lo = std::min(lo, i);
+					hi = i + 1;
+				}
 			}
-			if (any) {
-				this->Table[p] = static_cast<long>(this->Vals.size());
-				this->Vals.insert(this->Vals.end(), dense.begin() + static_cast<long>(i0), dense.begin() + static_cast<long>(i0 + len));
-				++this->NStored;
+			if (hi > lo) {
+				this->RunList.push_back({r, lo, hi, this->Vals.size()});
+				this->Vals.insert(this->Vals.end(), dense.begin() + static_cast<long>(lo), dense.begin() + static_cast<long>(hi));
 			}
 		}
 		this->Vals.shrink_to_fit();
+		this->RunList.shrink_to_fit();
+	}
+
+	double Row::At(size_t i) const {
+		// the last run starting at or before i
+		auto it = std::upper_bound(this->RunList.begin(), this->RunList.end(), i, [](size_t v, const Run& r) { return v < r.lo; });
+		if (it == this->RunList.begin()) {
+			return 0.0;
+		}
+		--it;
+		return i < it->hi ? this->Vals[it->offset + i - it->lo] : 0.0;
 	}
 
 	std::vector<double> Row::Dense() const {
@@ -65,13 +74,31 @@ namespace Bayesian {
 		return d;
 	}
 
-	ResponseSet::ResponseSet(size_t piece) :
-		HaveBackground(false),
-		NumResponses(0),
-		PieceSize(std::max<size_t>(1, piece)) {
+	Segment MakeSegment2D(const std::string& name, const std::vector<double>& xedges, const std::vector<double>& yedges, bool triangle) {
+		Segment s;
+		s.name = name;
+		s.dim = 2;
+		s.triangle = triangle;
+		s.xedges = xedges;
+		s.yedges = yedges;
+		for (size_t iy = 0; iy + 1 < yedges.size(); ++iy) {
+			for (size_t ix = 0; ix + 1 < xedges.size(); ++ix) {
+				if (triangle and 0.5 * (yedges[iy] + yedges[iy + 1]) > 0.5 * (xedges[ix] + xedges[ix + 1])) {
+					continue;
+				}
+				s.cells.push_back({static_cast<int>(ix), static_cast<int>(iy)});
+			}
+		}
+		return s;
 	}
 
-	size_t ResponseSet::StoredPieces() const {
+	ResponseSet::ResponseSet() :
+		HaveBackground(false),
+		NumResponses(0),
+		Starts(1, 0) {
+	}
+
+	size_t ResponseSet::StoredValues() const {
 		size_t s = 0;
 		for (const auto& st : this->States) {
 			s += st.r.Stored();
@@ -112,6 +139,20 @@ namespace Bayesian {
 		} else {
 			this->Background.insert(this->Background.end(), background.begin(), background.end());
 		}
+		// the rows : each y row of a TH2's cells, a TH1 in rows of RowBins
+		this->Starts.pop_back();
+		if (seg.dim == 2) {
+			for (size_t q = 0; q < seg.cells.size(); ++q) {
+				if (q == 0 or seg.cells[q].second != seg.cells[q - 1].second) {
+					this->Starts.push_back(seg.offset + q);
+				}
+			}
+		} else {
+			for (size_t q = 0; q < seg.cells.size(); q += RowBins) {
+				this->Starts.push_back(seg.offset + q);
+			}
+		}
+		this->Starts.push_back(this->Data.size());
 		this->Segments.push_back(seg);
 		this->backgrounds.push_back(not background.empty());
 		this->excludeddata.push_back(0.0);
@@ -123,7 +164,7 @@ namespace Bayesian {
 		if (r.size() != this->Data.size()) {
 			throw std::runtime_error("state " + s.name + " has " + std::to_string(r.size()) + " values, the measured spectra " + std::to_string(this->Data.size()));
 		}
-		s.r = Row(r, this->PieceSize);
+		s.r = Row(r, this->Starts);
 		s.first = r.size();
 		s.last = 0;
 		s.sum = 0.0;
@@ -427,7 +468,7 @@ namespace Bayesian {
 	}
 
 	ResponseSet LoadResponses(const Config& c) {
-		ResponseSet set(static_cast<size_t>(c.compute.piece));
+		ResponseSet set;
 		std::vector<std::unique_ptr<TH1>> datas;
 		size_t normk = 0;
 		for (size_t k = 0; k < c.spectra.size(); ++k) {

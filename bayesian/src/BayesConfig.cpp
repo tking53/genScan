@@ -557,17 +557,11 @@ namespace Bayesian {
 			c.writeresponses = Value<bool>(doc, "WriteResponses", "", path);
 		}
 		if (const YAML::Node cp = doc["Compute"]) {
-			CheckKeys(cp, {"Device", "Platform", "Index", "Storage", "Piece"}, "Compute", path);
+			CheckKeys(cp, {"Device", "Platform", "Index", "Storage"}, "Compute", path);
 			if (cp["Storage"]) {
 				c.compute.storage = Value<std::string>(cp, "Storage", "Compute.", path);
 				if (c.compute.storage != "auto" and c.compute.storage != "dense" and c.compute.storage != "sparse") {
 					Fail(path, "Compute.Storage " + c.compute.storage + " is not known : auto, dense or sparse");
-				}
-			}
-			if (cp["Piece"]) {
-				c.compute.piece = Value<int>(cp, "Piece", "Compute.", path);
-				if (c.compute.piece < 4 or c.compute.piece > 4096 or c.compute.piece % 4 != 0) {
-					Fail(path, "Compute.Piece must be a multiple of 4 from 4 to 4096 bins");
 				}
 			}
 			if (cp["Device"]) {

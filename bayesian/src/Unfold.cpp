@@ -243,10 +243,12 @@ namespace Bayesian {
 		u.replicas = n;
 		u.errors = Spread(u.replicaweights);
 		if (m <= MaxCovariance) {
+			// n >= 2 (the config's rule) : the divisions in double
+			const double nd = static_cast<double>(n);
 			std::vector<double> mean(m, 0.0);
 			for (const auto& w : u.replicaweights) {
 				for (size_t j = 0; j < m; ++j) {
-					mean[j] += w[j] / n;
+					mean[j] += w[j] / nd;
 				}
 			}
 			u.covariance.assign(m * m, 0.0);
@@ -254,7 +256,7 @@ namespace Bayesian {
 				for (size_t a = 0; a < m; ++a) {
 					const double da = w[a] - mean[a];
 					for (size_t b = 0; b < m; ++b) {
-						u.covariance[a * m + b] += da * (w[b] - mean[b]) / (n - 1);
+						u.covariance[a * m + b] += da * (w[b] - mean[b]) / (nd - 1.0);
 					}
 				}
 			}
