@@ -49,9 +49,16 @@ already halves the 2D parts).
 1. **Sparse storage** for responses that are mostly 0 elsewhere (CSR per state : values and bin indices).
 2. **Host memory** : `State::r` is double over the whole measured vector ; float, or only the span, would halve it or
    more (2.4 GB at 4000 x 65536).
-3. **The batched fold** (`fold_batch`) is now half of a batch's time (42 of 90 ms per iteration at K 64, 4000 x
-   36922) : a tiled product like `back_tiled` (blocks of bins x states, R and w tiles in local memory, several bins
-   per work-item). `GENBAYES_PROFILE=1` times the stages, `GENBAYES_TILE` tunes `back_tiled`.
+3. **The batched fold** (`fold_batch`) is half of a batch's time (42 of 90 ms per iteration at K 64, 4000 x
+   36922 ; about 11, 13, 23, 42 ms at K 8, 16, 32, 64). Tried on the M1 (2026-12-27), none faster :
+   - a tiled product (`fold_tiled` : blocks of 64 bins, tiles of 32 states of R and w in local memory, 4 bins x 4
+     replicas per work-item) : 52 ms at K 64, much slower at small K. R is used by only K / 4 work-items, so staging
+     it through local memory costs more than it saves ;
+   - float4 sums and float4 reads of the weights in `fold_batch` : the same time ;
+   - the replicas split across work-items (16, 8 or 4 per work-item, fewer registers) : 52, 87 and 185 ms at K 64,
+     the extra reads of R are not served from cache.
+   `fold_batch` reads R once, coalesced : what is left is its arithmetic per read of R. Ideas not tried : 2 bins per
+   work-item (i and i + the work-group size, coalesced) with float4 weights ; half precision for R.
 
 ## 3. Smaller things
 
