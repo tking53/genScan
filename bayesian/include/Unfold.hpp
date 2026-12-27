@@ -37,6 +37,8 @@ namespace Bayesian {
 		std::vector<double> errors, covariance;
 		Derived errorsof;
 		std::vector<std::vector<double>> replicaweights;
+		/// the iterations each replica took
+		std::vector<int> replicaiterations;
 		int replicas = 0;
 		/// the chi2 of each spectrum at the end
 		std::vector<double> segmentchi2;
@@ -49,7 +51,8 @@ namespace Bayesian {
 
 	/// the weights of N Poisson copies of the data (and of the background histograms with Resample), each unfolded as the
 	/// data were (on the same backend), and their spread
-	void Replicas(RLBackend& backend, const ResponseSet& set, const RLOptions& o, int n, unsigned int seed, UnfoldResult& u);
+	/// on a GPU backend batch (2 or more) replicas at once share each read of the matrix, the same copies
+	void Replicas(RLBackend& backend, const ResponseSet& set, const RLOptions& o, int n, unsigned int seed, UnfoldResult& u, int batch = 1);
 	/// writes the output ROOT file (see the README for what is in it)
 	void WriteOutput(const Config& c, const ResponseSet& set, const UnfoldResult& u, const std::string& path);
 	/// loads, unfolds and writes prefix.root (the config's Output) ; throws with a message on any problem

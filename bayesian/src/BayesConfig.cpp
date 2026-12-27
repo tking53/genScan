@@ -29,6 +29,7 @@ namespace Bayesian {
 		maxiterations(1000),
 		tolerance(1.0e-6),
 		replicas(0),
+		batch(32),
 		seed(12345),
 		historyevery(0),
 		writeresponses(false) {
@@ -526,12 +527,18 @@ namespace Bayesian {
 			}
 		}
 		if (const YAML::Node er = doc["Errors"]) {
-			CheckKeys(er, {"Replicas", "Seed"}, "Errors", path);
+			CheckKeys(er, {"Replicas", "Seed", "Batch"}, "Errors", path);
 			if (er["Replicas"]) {
 				c.replicas = Value<int>(er, "Replicas", "Errors.", path);
 			}
 			if (er["Seed"]) {
 				c.seed = Value<unsigned int>(er, "Seed", "Errors.", path);
+			}
+			if (er["Batch"]) {
+				c.batch = Value<int>(er, "Batch", "Errors.", path);
+				if (c.batch < 1 or c.batch > 256) {
+					Fail(path, "Errors.Batch must be from 1 (one by one) to 256");
+				}
 			}
 			if (c.replicas < 0 or c.replicas == 1) {
 				Fail(path, "Errors.Replicas must be 0 (no errors) or 2 or more");

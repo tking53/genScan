@@ -140,7 +140,7 @@ namespace Bayesian {
 		return d;
 	}
 
-	void Replicas(RLBackend& backend, const ResponseSet& set, const RLOptions& o, int n, unsigned int seed, UnfoldResult& u) {
+	void Replicas(RLBackend& backend, const ResponseSet& set, const RLOptions& o, int n, unsigned int seed, UnfoldResult& u, int batch) {
 		const size_t m = set.GetStates().size();
 		std::mt19937_64 rng(seed);
 		std::vector<std::vector<double>> raws;
@@ -177,24 +177,65 @@ namespace Bayesian {
 		ro.historyevery = -1;
 		const auto level = spdlog::get_level();
 		u.replicaweights.clear();
-		for (int k = 0; k < n; ++k) {
-			std::vector<double> d = set.GetData();
+		u.replicaiterations.clear();
+		// the copies : the data, then the backgrounds resampled, replica by replica (the same draws batched or not)
+		auto draw = [&](std::vector<double>& d, std::vector<std::vector<double>>& rs) {
+			d = set.GetData();
 			poisson(d);
+			rs = raws;
 			if (resample) {
-				std::vector<std::vector<double>> rs = raws;
 				for (size_t c = 0; c < rs.size(); ++c) {
 					if (set.components[c].resample) {
 						poisson(rs[c]);
 					}
 				}
-				install(rs);
 			}
-			// the replicas quietly, one line each
-			spdlog::set_level(spdlog::level::warn);
-			const RLResult r = RichardsonLucy(backend, set, d, ro);
-			spdlog::set_level(level);
-			spdlog::info("replica {} of {} : {} iterations, stopped by {}", k + 1, n, r.iterations, r.stop);
-			u.replicaweights.push_back(r.weights);
+		};
+		RLBatch* b = batch > 1 and n > 1 ? MakeBatch(backend, std::min(batch, n)) : nullptr;
+		if (b != nullptr) {
+			const int kb = b->BatchSize();
+			spdlog::info("the replicas run {} at once on the GPU (Errors.Batch)", kb);
+			for (int k0 = 0; k0 < n; k0 += kb) {
+				const int count = std::min(kb, n - k0);
+				std::vector<std::vector<double>> datas(count);
+				for (int k = 0; k < count; ++k) {
+					std::vector<std::vector<double>> rs;
+					draw(datas[k], rs);
+					set.Backgrounds(rs, fixed, rows);
+					b->SetBatchBackground(k, fixed);
+					b->SetBatchScaleRows(k, rows);
+				}
+				for (int k = count; k < kb; ++k) {
+					b->SetBatchBackground(k, set.GetBackground());
+					set.Backgrounds(raws, fixed, rows);
+					b->SetBatchScaleRows(k, rows);
+				}
+				const auto rs = RichardsonLucyBatch(*b, set, datas, ro);
+				int lo = rs.front().iterations, hi = lo;
+				for (const auto& r : rs) {
+					u.replicaweights.push_back(r.weights);
+					u.replicaiterations.push_back(r.iterations);
+					lo = std::min(lo, r.iterations);
+					hi = std::max(hi, r.iterations);
+				}
+				spdlog::info("replicas {} to {} of {} : {} to {} iterations", k0 + 1, k0 + count, n, lo, hi);
+			}
+		} else {
+			for (int k = 0; k < n; ++k) {
+				std::vector<double> d;
+				std::vector<std::vector<double>> rs;
+				draw(d, rs);
+				if (resample) {
+					install(rs);
+				}
+				// the replicas quietly, one line each
+				spdlog::set_level(spdlog::level::warn);
+				const RLResult r = RichardsonLucy(backend, set, d, ro);
+				spdlog::set_level(level);
+				spdlog::info("replica {} of {} : {} iterations, stopped by {}", k + 1, n, r.iterations, r.stop);
+				u.replicaweights.push_back(r.weights);
+				u.replicaiterations.push_back(r.iterations);
+			}
 		}
 		if (resample) {
 			install(raws);
@@ -603,7 +644,7 @@ namespace Bayesian {
 			spdlog::warn("the chi2 target stopped it after {} iterations : with many cells of few counts (a TH2) chi2/ndf falls below 1 early, the weights may be far from converged ; Iterations.Tolerance or Max is safer there", r.iterations);
 		}
 		if (c.replicas > 0) {
-			Replicas(*backend, set, o, c.replicas, c.seed, u);
+			Replicas(*backend, set, o, c.replicas, c.seed, u, c.batch);
 		}
 		// the free background scales : the log, the priors' share, the correlations with the response functions
 		{

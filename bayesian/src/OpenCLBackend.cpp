@@ -1,6 +1,8 @@
 #include "Backend.hpp"
 
 #include <algorithm>
+#include <chrono>
+#include <cstdlib>
 #include <cmath>
 #include <stdexcept>
 #include <string>
@@ -120,7 +122,7 @@ namespace Bayesian {
 		constexpr size_t ChunkBytes = 256ULL << 20;
 	}
 
-	class OpenCLBackend : public RLBackend {
+	class OpenCLBackend : public RLBackend, public RLBatch {
 		public:
 			OpenCLBackend(const ResponseSet& set, const Gpu& g) :
 				Set(set),
@@ -134,8 +136,21 @@ namespace Bayesian {
 				KBack(nullptr),
 				N(set.Size()),
 				M(set.GetStates().size()),
+				MResp(set.Responses()),
+				NQ(set.GetStates().size() - set.Responses()),
 				Local(64),
 				Groups(64),
+				LocalB(64),
+				GroupsB(64),
+				LocalBack(64),
+				KBatch(0),
+				XProgram(nullptr),
+				XKFoldInit(nullptr),
+				XKFold(nullptr),
+				XKFoldScales(nullptr),
+				XKRatio(nullptr),
+				XKBack(nullptr),
+				XKBackScales(nullptr),
 				Label(Describe(g)) {
 				try {
 					this->Setup();
@@ -146,7 +161,128 @@ namespace Bayesian {
 			}
 
 			~OpenCLBackend() override {
+				this->ReleaseBatch();
 				this->Release();
+			}
+
+			/// the batch kernels for K replicas (built with -DKB=K) and their buffers ; again with another K rebuilds them
+			void InitBatch(int k) {
+				if (this->KBatch == k) {
+					return;
+				}
+				this->ReleaseBatch();
+				try {
+					this->SetupBatch(k);
+				} catch (...) {
+					this->ReleaseBatch();
+					throw;
+				}
+			}
+
+			int BatchSize() const override { return this->KBatch; }
+
+			void SetBatchData(int k, const std::vector<double>& d) override {
+				for (size_t i = 0; i < this->N; ++i) {
+					this->HD[i * this->KBatch + k] = static_cast<float>(d[i]);
+				}
+			}
+
+			void SetBatchBackground(int k, const std::vector<double>& b) override {
+				for (size_t i = 0; i < this->N; ++i) {
+					this->HB[i * this->KBatch + k] = static_cast<float>(b[i]);
+				}
+			}
+
+			void SetBatchScaleRows(int k, const std::vector<std::vector<double>>& rows) override {
+				const size_t kb = this->KBatch;
+				for (size_t q = 0; q < this->NQ and q < rows.size(); ++q) {
+					double sum = 0.0;
+					for (size_t i = 0; i < this->N; ++i) {
+						this->HS[(q * this->N + i) * kb + k] = static_cast<float>(rows[q][i]);
+						sum += rows[q][i];
+					}
+					this->HSS[q * kb + k] = static_cast<float>(sum);
+				}
+			}
+
+			std::vector<double> SetBatchWeights(const std::vector<std::vector<double>>& w) override {
+				const size_t kb = this->KBatch;
+				std::vector<float> h(this->M * kb, 0.0f);
+				for (size_t k = 0; k < kb and k < w.size(); ++k) {
+					for (size_t j = 0; j < this->M; ++j) {
+						h[j * kb + k] = static_cast<float>(w[k][j]);
+					}
+				}
+				auto put = [&](const Buffer& b, const std::vector<float>& v, const char* what) {
+					Ok(clEnqueueWriteBuffer(this->Queue, b.Get(), CL_TRUE, 0, v.size() * sizeof(float), v.data(), 0, nullptr, nullptr), what);
+				};
+				put(this->XD, this->HD, "uploading the replicas' data");
+				put(this->XB, this->HB, "uploading the replicas' backgrounds");
+				if (this->NQ > 0) {
+					put(this->XS, this->HS, "uploading the replicas' scale rows");
+					put(this->XSS, this->HSS, "uploading the replicas' scale sums");
+				}
+				put(this->XW, h, "uploading the replicas' weights");
+				this->FoldBatch();
+				return this->RatioBatch();
+			}
+
+			/// GENBAYES_PROFILE : the time of each stage of the batch (with clFinish after each), logged when it is released
+			void Mark(int stage) {
+				if (not this->Profile) {
+					return;
+				}
+				clFinish(this->Queue);
+				const auto now = std::chrono::steady_clock::now();
+				this->StageTime[stage] += std::chrono::duration<double>(now - this->Last).count();
+				this->Last = now;
+			}
+
+			std::vector<double> IterateBatch(const std::vector<int>& active) override {
+				if (this->Profile) {
+					clFinish(this->Queue);
+					this->Last = std::chrono::steady_clock::now();
+				}
+				std::vector<cl_int> a(this->KBatch, 0);
+				for (size_t k = 0; k < a.size() and k < active.size(); ++k) {
+					a[k] = active[k] != 0 ? 1 : 0;
+				}
+				Ok(clEnqueueWriteBuffer(this->Queue, this->XActive.Get(), CL_TRUE, 0, a.size() * sizeof(cl_int), a.data(), 0, nullptr, nullptr), "uploading the active replicas");
+				const cl_int n = static_cast<cl_int>(this->N);
+				for (const auto& c : this->Chunks) {
+					if (c.j0 >= this->MResp) {
+						break;
+					}
+					const cl_int j0 = static_cast<cl_int>(c.j0);
+					Ok(clSetKernelArg(this->XKBack, 0, sizeof(cl_mem), c.buffer.Ptr()), "back_batch R");
+					Ok(clSetKernelArg(this->XKBack, 5, sizeof(cl_int), &j0), "back_batch j0");
+					Ok(clSetKernelArg(this->XKBack, 6, sizeof(cl_int), &n), "back_batch n");
+					const size_t nj = std::min(c.nj, this->MResp - c.j0);
+					const size_t global = nj * this->LocalBack, local = this->LocalBack;
+					Ok(clEnqueueNDRangeKernel(this->Queue, this->XKBack, 1, nullptr, &global, &local, 0, nullptr, nullptr), "back_batch");
+				}
+				if (this->NQ > 0) {
+					const size_t global = this->NQ * this->KBatch * this->LocalB, local = this->LocalB;
+					Ok(clEnqueueNDRangeKernel(this->Queue, this->XKBackScales, 1, nullptr, &global, &local, 0, nullptr, nullptr), "back_scales_batch");
+				}
+				this->Mark(0);
+				this->FoldBatch();
+				this->Mark(1);
+				auto c = this->RatioBatch();
+				this->Mark(2);
+				return c;
+			}
+
+			void GetBatchWeights(std::vector<std::vector<double>>& w) override {
+				const size_t kb = this->KBatch;
+				std::vector<float> h(this->M * kb);
+				Ok(clEnqueueReadBuffer(this->Queue, this->XW.Get(), CL_TRUE, 0, h.size() * sizeof(float), h.data(), 0, nullptr, nullptr), "reading the replicas' weights");
+				w.assign(kb, std::vector<double>(this->M, 0.0));
+				for (size_t k = 0; k < kb; ++k) {
+					for (size_t j = 0; j < this->M; ++j) {
+						w[k][j] = h[j * kb + k];
+					}
+				}
 			}
 
 			std::string Name() const override { return "the GPU, OpenCL " + this->Label + " (float)"; }
@@ -213,6 +349,187 @@ namespace Bayesian {
 				size_t j0 = 0, nj = 0;
 				Buffer buffer;
 			};
+
+			void SetupBatch(int k) {
+				cl_int e = CL_SUCCESS;
+				const char* source = RLKernelSource;
+				this->XProgram = clCreateProgramWithSource(this->Context, 1, &source, nullptr, &e);
+				Ok(e, "loading the batch kernels");
+				const std::string options = "-DKB=" + std::to_string(k);
+				if (clBuildProgram(this->XProgram, 1, &this->Device, options.c_str(), nullptr, nullptr) != CL_SUCCESS) {
+					size_t size = 0;
+					clGetProgramBuildInfo(this->XProgram, this->Device, CL_PROGRAM_BUILD_LOG, 0, nullptr, &size);
+					std::string log(size, '\0');
+					clGetProgramBuildInfo(this->XProgram, this->Device, CL_PROGRAM_BUILD_LOG, size, log.data(), nullptr);
+					throw std::runtime_error("OpenCL : the batch kernels (K " + std::to_string(k) + ") did not build : " + log);
+				}
+				auto kernel = [&](const char* name) {
+					cl_kernel kk = clCreateKernel(this->XProgram, name, &e);
+					Ok(e, name);
+					return kk;
+				};
+				this->XKFoldInit = kernel("fold_init_batch");
+				this->XKFold = kernel("fold_batch");
+				this->XKFoldScales = kernel("fold_scales_batch");
+				this->XKRatio = kernel("ratio_chi2_batch");
+				this->XKBack = kernel("back_batch");
+				this->XKBackScales = kernel("back_scales_batch");
+				size_t most = DeviceValue<size_t>(this->Device, CL_DEVICE_MAX_WORK_GROUP_SIZE);
+				for (cl_kernel kk : {this->XKFoldInit, this->XKFold, this->XKFoldScales, this->XKRatio, this->XKBack, this->XKBackScales}) {
+					size_t kw = 0;
+					clGetKernelWorkGroupInfo(kk, this->Device, CL_KERNEL_WORK_GROUP_SIZE, sizeof(size_t), &kw, nullptr);
+					most = std::min(most, kw);
+				}
+				this->LocalB = 1;
+				while (this->LocalB * 2 <= std::min<size_t>(most, 256)) {
+					this->LocalB *= 2;
+				}
+				if (this->LocalB < 16) {
+					throw std::runtime_error("OpenCL : the batch kernels of K " + std::to_string(k) + " allow work-groups of only " + std::to_string(this->LocalB));
+				}
+				this->GroupsB = std::max<size_t>(1, std::min<size_t>(256, (this->N + this->LocalB - 1) / this->LocalB));
+				const size_t kb = static_cast<size_t>(k);
+				// back_batch reduces K sums per work-item in local memory : its work-group as large as that allows ; the
+				// fold's tile of 64 states x K weights must fit too
+				const cl_ulong localmem = DeviceValue<cl_ulong>(this->Device, CL_DEVICE_LOCAL_MEM_SIZE);
+				this->LocalBack = this->LocalB;
+				while (this->LocalBack > 16 and this->LocalBack * kb * sizeof(float) > localmem / 2) {
+					this->LocalBack /= 2;
+				}
+				if (this->LocalBack * kb * sizeof(float) > localmem or (64 * kb + 128) * sizeof(float) > localmem or kb > this->LocalBack) {
+					throw std::runtime_error("OpenCL : " + std::to_string(k) + " replicas at once need more local memory than " + this->Label + " has (" + std::to_string(localmem >> 10) + " KB) ; a smaller Errors.Batch");
+				}
+				const size_t bytes = (4 * this->N * kb + this->M * kb + this->NQ * this->N * kb) * sizeof(float);
+				const cl_ulong have = DeviceValue<cl_ulong>(this->Device, CL_DEVICE_GLOBAL_MEM_SIZE);
+				if (this->N * this->M * sizeof(float) + bytes > have) {
+					throw std::runtime_error("OpenCL : " + std::to_string(k) + " replicas at once need " + std::to_string(bytes >> 20) + " MB more than " + this->Label + " has");
+				}
+				this->KBatch = k;
+				this->HD.assign(this->N * kb, 0.0f);
+				this->HB.assign(this->N * kb, 0.0f);
+				this->HS.assign(std::max<size_t>(1, this->NQ * this->N * kb), 0.0f);
+				this->HSS.assign(std::max<size_t>(1, this->NQ * kb), 0.0f);
+				const size_t nk = this->N * kb;
+				this->XD = Buffer(this->Context, CL_MEM_READ_ONLY, nk * sizeof(float), nullptr, "the replicas' data");
+				this->XB = Buffer(this->Context, CL_MEM_READ_ONLY, nk * sizeof(float), nullptr, "the replicas' backgrounds");
+				this->XF = Buffer(this->Context, CL_MEM_READ_WRITE, nk * sizeof(float), nullptr, "the replicas' folds");
+				this->XQ = Buffer(this->Context, CL_MEM_READ_WRITE, nk * sizeof(float), nullptr, "the replicas' ratios");
+				this->XW = Buffer(this->Context, CL_MEM_READ_WRITE, this->M * kb * sizeof(float), nullptr, "the replicas' weights");
+				this->XS = Buffer(this->Context, CL_MEM_READ_ONLY, this->HS.size() * sizeof(float), nullptr, "the replicas' scale rows");
+				this->XSS = Buffer(this->Context, CL_MEM_READ_ONLY, this->HSS.size() * sizeof(float), nullptr, "the replicas' scale sums");
+				this->XPartial = Buffer(this->Context, CL_MEM_READ_WRITE, this->GroupsB * kb * sizeof(float), nullptr, "the replicas' chi2 sums");
+				this->XActive = Buffer(this->Context, CL_MEM_READ_ONLY, kb * sizeof(cl_int), nullptr, "the active replicas");
+				const cl_int n = static_cast<cl_int>(this->N), nkk = static_cast<cl_int>(nk), mresp = static_cast<cl_int>(this->MResp), nq = static_cast<cl_int>(this->NQ);
+				auto arg = [&](cl_kernel kk, cl_uint i, size_t size, const void* v, const char* what) {
+					Ok(clSetKernelArg(kk, i, size, v), what);
+				};
+				arg(this->XKFoldInit, 0, sizeof(cl_mem), this->XF.Ptr(), "fold_init_batch f");
+				arg(this->XKFoldInit, 1, sizeof(cl_mem), this->XB.Ptr(), "fold_init_batch b");
+				arg(this->XKFoldInit, 2, sizeof(cl_int), &nkk, "fold_init_batch nk");
+				arg(this->XKFold, 1, sizeof(cl_mem), this->XW.Ptr(), "fold_batch w");
+				arg(this->XKFold, 2, sizeof(cl_mem), this->BFirst.Ptr(), "fold_batch first");
+				arg(this->XKFold, 3, sizeof(cl_mem), this->BLast.Ptr(), "fold_batch last");
+				arg(this->XKFold, 6, sizeof(cl_int), &n, "fold_batch n");
+				arg(this->XKFold, 7, sizeof(cl_int), &mresp, "fold_batch mresp");
+				arg(this->XKFold, 8, sizeof(cl_mem), this->XF.Ptr(), "fold_batch f");
+				arg(this->XKFold, 9, 64 * kb * sizeof(float), nullptr, "fold_batch wl");
+				arg(this->XKFold, 10, 2 * 64 * sizeof(cl_int), nullptr, "fold_batch fl");
+				arg(this->XKFoldScales, 0, sizeof(cl_mem), this->XS.Ptr(), "fold_scales srows");
+				arg(this->XKFoldScales, 1, sizeof(cl_mem), this->XW.Ptr(), "fold_scales w");
+				arg(this->XKFoldScales, 2, sizeof(cl_int), &nq, "fold_scales nq");
+				arg(this->XKFoldScales, 3, sizeof(cl_int), &mresp, "fold_scales mresp");
+				arg(this->XKFoldScales, 4, sizeof(cl_int), &n, "fold_scales n");
+				arg(this->XKFoldScales, 5, sizeof(cl_mem), this->XF.Ptr(), "fold_scales f");
+				arg(this->XKRatio, 0, sizeof(cl_mem), this->XD.Ptr(), "ratio_batch d");
+				arg(this->XKRatio, 1, sizeof(cl_mem), this->XF.Ptr(), "ratio_batch f");
+				arg(this->XKRatio, 2, sizeof(cl_mem), this->XQ.Ptr(), "ratio_batch q");
+				arg(this->XKRatio, 3, sizeof(cl_int), &n, "ratio_batch n");
+				arg(this->XKRatio, 4, sizeof(cl_mem), this->XPartial.Ptr(), "ratio_batch partial");
+				arg(this->XKRatio, 5, this->LocalB * sizeof(float), nullptr, "ratio_batch scratch");
+				arg(this->XKBack, 1, sizeof(cl_mem), this->XQ.Ptr(), "back_batch q");
+				arg(this->XKBack, 2, sizeof(cl_mem), this->BFirst.Ptr(), "back_batch first");
+				arg(this->XKBack, 3, sizeof(cl_mem), this->BLast.Ptr(), "back_batch last");
+				arg(this->XKBack, 4, sizeof(cl_mem), this->BS.Ptr(), "back_batch s");
+				arg(this->XKBack, 7, sizeof(cl_int), &mresp, "back_batch mresp");
+				arg(this->XKBack, 8, sizeof(cl_mem), this->XW.Ptr(), "back_batch w");
+				arg(this->XKBack, 9, this->LocalBack * kb * sizeof(float), nullptr, "back_batch scratch");
+				arg(this->XKBack, 10, sizeof(cl_mem), this->BMu.Ptr(), "back_batch mu");
+				arg(this->XKBack, 11, sizeof(cl_mem), this->BIv.Ptr(), "back_batch iv");
+				arg(this->XKBack, 12, sizeof(cl_mem), this->XActive.Ptr(), "back_batch active");
+				arg(this->XKBackScales, 0, sizeof(cl_mem), this->XS.Ptr(), "back_scales srows");
+				arg(this->XKBackScales, 1, sizeof(cl_mem), this->XQ.Ptr(), "back_scales q");
+				arg(this->XKBackScales, 2, sizeof(cl_mem), this->XSS.Ptr(), "back_scales ssum");
+				arg(this->XKBackScales, 3, sizeof(cl_int), &nq, "back_scales nq");
+				arg(this->XKBackScales, 4, sizeof(cl_int), &mresp, "back_scales mresp");
+				arg(this->XKBackScales, 5, sizeof(cl_int), &n, "back_scales n");
+				arg(this->XKBackScales, 6, sizeof(cl_mem), this->XW.Ptr(), "back_scales w");
+				arg(this->XKBackScales, 7, sizeof(cl_mem), this->BMu.Ptr(), "back_scales mu");
+				arg(this->XKBackScales, 8, sizeof(cl_mem), this->BIv.Ptr(), "back_scales iv");
+				arg(this->XKBackScales, 9, sizeof(cl_mem), this->XActive.Ptr(), "back_scales active");
+				arg(this->XKBackScales, 10, this->LocalB * sizeof(float), nullptr, "back_scales scratch");
+				spdlog::info("OpenCL : {} replicas at once, work-groups of {} ({} for the back-projection), {} MB for them", k, this->LocalB, this->LocalBack, bytes >> 20);
+			}
+
+			void FoldBatch() {
+				const size_t local = this->LocalB;
+				const size_t nk = this->N * this->KBatch;
+				const size_t gnk = ((nk + local - 1) / local) * local, gn = ((this->N + local - 1) / local) * local;
+				Ok(clEnqueueNDRangeKernel(this->Queue, this->XKFoldInit, 1, nullptr, &gnk, &local, 0, nullptr, nullptr), "fold_init_batch");
+				for (const auto& c : this->Chunks) {
+					if (c.j0 >= this->MResp) {
+						break;
+					}
+					const cl_int j0 = static_cast<cl_int>(c.j0), nj = static_cast<cl_int>(c.nj);
+					Ok(clSetKernelArg(this->XKFold, 0, sizeof(cl_mem), c.buffer.Ptr()), "fold_batch R");
+					Ok(clSetKernelArg(this->XKFold, 4, sizeof(cl_int), &j0), "fold_batch j0");
+					Ok(clSetKernelArg(this->XKFold, 5, sizeof(cl_int), &nj), "fold_batch nj");
+					Ok(clEnqueueNDRangeKernel(this->Queue, this->XKFold, 1, nullptr, &gn, &local, 0, nullptr, nullptr), "fold_batch");
+				}
+				if (this->NQ > 0) {
+					Ok(clEnqueueNDRangeKernel(this->Queue, this->XKFoldScales, 1, nullptr, &gnk, &local, 0, nullptr, nullptr), "fold_scales_batch");
+				}
+			}
+
+			std::vector<double> RatioBatch() {
+				const size_t global = this->GroupsB * this->LocalB, local = this->LocalB;
+				Ok(clEnqueueNDRangeKernel(this->Queue, this->XKRatio, 1, nullptr, &global, &local, 0, nullptr, nullptr), "ratio_chi2_batch");
+				std::vector<float> p(this->GroupsB * this->KBatch);
+				Ok(clEnqueueReadBuffer(this->Queue, this->XPartial.Get(), CL_TRUE, 0, p.size() * sizeof(float), p.data(), 0, nullptr, nullptr), "reading the replicas' chi2");
+				std::vector<double> c(this->KBatch, 0.0);
+				for (size_t g = 0; g < this->GroupsB; ++g) {
+					for (size_t k = 0; k < static_cast<size_t>(this->KBatch); ++k) {
+						c[k] += p[g * this->KBatch + k];
+					}
+				}
+				return c;
+			}
+
+			void ReleaseBatch() {
+				if (this->Profile and this->KBatch > 0) {
+					spdlog::warn("profile K {} : back {:.3f} s, fold {:.3f} s, ratio {:.3f} s", this->KBatch, this->StageTime[0], this->StageTime[1], this->StageTime[2]);
+				}
+				this->StageTime[0] = this->StageTime[1] = this->StageTime[2] = 0.0;
+				this->XD = Buffer();
+				this->XB = Buffer();
+				this->XF = Buffer();
+				this->XQ = Buffer();
+				this->XW = Buffer();
+				this->XS = Buffer();
+				this->XSS = Buffer();
+				this->XPartial = Buffer();
+				this->XActive = Buffer();
+				for (cl_kernel* kk : {&this->XKFoldInit, &this->XKFold, &this->XKFoldScales, &this->XKRatio, &this->XKBack, &this->XKBackScales}) {
+					if (*kk != nullptr) {
+						clReleaseKernel(*kk);
+						*kk = nullptr;
+					}
+				}
+				if (this->XProgram != nullptr) {
+					clReleaseProgram(this->XProgram);
+					this->XProgram = nullptr;
+				}
+				this->KBatch = 0;
+			}
 
 			void Setup() {
 				cl_int e = CL_SUCCESS;
@@ -392,12 +709,41 @@ namespace Bayesian {
 			cl_command_queue Queue;
 			cl_program Program;
 			cl_kernel KFoldInit, KFoldChunk, KRatio, KBack;
-			size_t N, M, Local, Groups;
+			size_t N, M, MResp, NQ, Local, Groups, LocalB, GroupsB, LocalBack;
+			int KBatch;
+			cl_program XProgram;
+			cl_kernel XKFoldInit, XKFold, XKFoldScales, XKRatio, XKBack, XKBackScales;
 			std::string Label;
 			std::vector<Chunk> Chunks;
 			Buffer BB, BD, BF, BQ, BW, BS, BMu, BIv, BFirst, BLast, BPartial;
+			bool Profile = std::getenv("GENBAYES_PROFILE") != nullptr;
+			double StageTime[3] = {0.0, 0.0, 0.0};
+			std::chrono::steady_clock::time_point Last;
+			/// the batch : its buffers and the host copies its setters fill
+			Buffer XD, XB, XF, XQ, XW, XS, XSS, XPartial, XActive;
+			std::vector<float> HD, HB, HS, HSS;
 	};
 #endif
+
+	RLBatch* MakeBatch(RLBackend& backend, int k) {
+#ifdef GENBAYES_OPENCL
+		auto* o = dynamic_cast<OpenCLBackend*>(&backend);
+		if (o == nullptr or k < 2) {
+			return nullptr;
+		}
+		try {
+			o->InitBatch(k);
+			return o;
+		} catch (const std::exception& e) {
+			spdlog::warn("{} : the replicas run one by one", e.what());
+			return nullptr;
+		}
+#else
+		(void)backend;
+		(void)k;
+		return nullptr;
+#endif
+	}
 
 	std::vector<std::string> GpuDevices() {
 		std::vector<std::string> out;

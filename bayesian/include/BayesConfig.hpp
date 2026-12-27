@@ -104,6 +104,8 @@ namespace Bayesian {
 		std::optional<double> chi2target;
 		/// Poisson replicas of the data for the errors of the weights, 0 none
 		int replicas;
+		/// the replicas fitted at once on a GPU (Errors.Batch, 32 by default ; 1 one by one) ; the CPU fits one by one
+		int batch;
 		unsigned int seed;
 		/// the weights are kept every this many iterations, 0 : every one up to about 2 million values, thinned past it
 		int historyevery;

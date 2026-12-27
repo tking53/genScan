@@ -6,6 +6,7 @@
 #include <vector>
 
 namespace Bayesian {
+	class RLBatch;
 	class ResponseSet;
 	class RLBackend;
 
@@ -50,6 +51,19 @@ namespace Bayesian {
 
 	/// the signed chi2 of each bin : sign(d - f) (d - f)^2 / f, positive where the data are above the fit, 0 where f is 0
 	std::vector<double> SignedChi2(const std::vector<double>& data, const std::vector<double>& folded);
+	/// what the start of a fit needs from the set alone (not the data) : the bins covered, the sums
+	struct StartCoverage {
+		std::vector<bool> covered;
+		double total = 0.0, scaled = 0.0, sumb = 0.0;
+		int fitted = 0;
+	};
+	StartCoverage Coverage(const ResponseSet& set);
+	/// the start of a fit : the flat weights (the free scales at their Start), ndf and the bins nothing covers
+	void StartWeights(const ResponseSet& set, const StartCoverage& c, const std::vector<double>& data, RLResult& r);
+	void StartWeights(const ResponseSet& set, const std::vector<double>& data, RLResult& r);
+	/// up to K fits of other data (the replicas) together on a batch, each with the start, stop rules and ndf of
+	/// RichardsonLucy alone (no history, no log) ; a fit that has stopped keeps its weights while the others go on
+	std::vector<RLResult> RichardsonLucyBatch(RLBatch& batch, const ResponseSet& set, const std::vector<std::vector<double>>& datas, const RLOptions& o);
 	/// chi2 of each segment of the set (Pearson, over the cells with f > 0)
 	std::vector<double> SegmentChi2(const ResponseSet& set, const std::vector<double>& data, const std::vector<double>& folded);
 }

@@ -31,7 +31,7 @@ ResponseRange: [100, 4000]                   # optional : the response functions
 Normalize: true                              # optional (false) : each response scaled to a sum of 1
 Iterations: {Max: 5000, Tolerance: 1.0e-6, Chi2Target: 1.0}   # Max 1000 and Tolerance 1e-6 by default
 Background: {File: bkg.root, Hist: room}     # optional : fixed (or Scale: free, ...), added to the folded spectrum
-Errors: {Replicas: 50, Seed: 12345}          # optional : errors from Poisson copies of the data (0 : none)
+Errors: {Replicas: 50, Seed: 12345, Batch: 32}   # optional : errors from Poisson copies of the data (0 : none)
 History: {Every: 10}                         # optional : keep the weights every N iterations
 WriteResponses: true                         # optional (false) : responses/, each response times its weight
 Compute: {Device: auto, Platform: 0, Index: 0}   # optional : auto (a GPU when there is one), cpu or gpu
@@ -98,7 +98,7 @@ Background:
 - **Binning** : every response must have the binning of its data spectrum (all edges of every axis compared) ; otherwise GenBayesUnfold refuses, naming both binnings and the first edge that differs. It does not rebin.
 - **Range** cuts the measured bins of the data, the background and every response. **ResponseRange** selects the states by their tag (the feeding level for Files). An empty state, or one with no counts in the ranges, is left out and listed in the log.
 - **Normalize** scales each state by one factor so that its response in `NormalizeOn` (the first spectrum by default) sums to 1 over its **whole** range, before Range ; its other spectra are scaled by the same factor, so their relative sizes are kept. A weight is then the counts that state puts in that spectrum over its whole response (incident times its efficiency). Without Normalize the weights are in the units of the responses : for a response from N simulated events, incident / N. The factor is in the tree (norm).
-- **Errors** : Richardson-Lucy gives no errors by itself. With Replicas N the data are Poisson sampled N times, each copy unfolded as the data were ; the errors are the spread of each value over the copies, and the covariance of the weights is kept (up to 2000 states).
+- **Errors** : Richardson-Lucy gives no errors by itself. With Replicas N the data are Poisson sampled N times, each copy unfolded as the data were ; the errors are the spread of each value over the copies, and the covariance of the weights is kept (up to 2000 states). On a GPU, **Batch** replicas (32 by default) are fitted at once, each read of the response functions used by all of them ; each still stops by its own Tolerance, Chi2Target or Max, and the copies are the same as one by one (`Batch: 1`). The CPU fits them one by one.
 - **History** : without Every the weights are kept at every iteration up to about 2 million values (states x iterations), thinned past it (the log says so) ; the first and the last iterations are always kept.
 - A key GenBayesUnfold does not know is a warning (a misspelt Normalise is not used) ; a missing or wrong one is an error naming it and the file. The files are read from the current directory when not absolute.
 
@@ -154,7 +154,7 @@ The iterations run on a backend : the CPU (double, one thread, the reference) or
 
 - `Device: auto` (the default) takes the first OpenCL GPU and says which in the log ; without one, or in a build without OpenCL, it uses the CPU and says so. `gpu` makes a missing GPU an error (listing the GPUs there are), `cpu` never uses one. `Platform` (from 0, any without it) and `Index` (the GPU of that platform, or of all of them) choose among several.
 - The build finds OpenCL by itself (`find_package(OpenCL)`) ; `-DGENBAYES_OPENCL=OFF` builds the CPU only. The kernels (`bayesian/kernels/rl.cl`) are built into the executable, nothing more is installed. macOS (OpenCL 1.2, deprecated but working) and Linux (any OpenCL 1.2 GPU).
-- On the GPU the response functions are float, dense, state by state, in chunks of at most 256 MB (an M1 allows at most 2 GiB in one buffer) ; the data, the weights, the folded spectrum and the ratio stay on the GPU, only chi2 comes back each iteration (summed in double from the work-groups' compensated sums) and the weights when the history keeps them. The replicas run one after the other on the same GPU, the matrix uploaded once.
+- On the GPU the response functions are float, dense, state by state, in chunks of at most 256 MB (an M1 allows at most 2 GiB in one buffer) ; the data, the weights, the folded spectrum and the ratio stay on the GPU, only chi2 comes back each iteration (summed in double from the work-groups' compensated sums) and the weights when the history keeps them. The replicas share the matrix uploaded once, Batch of them at a time : the data, folds and ratios of a batch are bin-major with the replica fastest, so one read of R feeds every replica's sum (kernels `fold_batch`, `back_batch`, built with the batch size as a constant). A replica that has stopped keeps its weights while the others go on ; the free background scales of each replica (their histograms resampled) have rows of their own. `GENBAYES_PROFILE=1` logs the time of each stage of a batch.
 - Float against double : on the test problems the weights agree within 3e-7 after 3000 iterations and the replica errors within 2e-5. A Tolerance of 1e-6 or less is near float rounding : the GPU may stop some % of iterations earlier or later than the CPU (698 against 756 on the tests, the weights within 1.2e-5) and the log warns ; 1e-5 (387 against 390) or Chi2Target is steadier.
 
 ## Speed
@@ -166,8 +166,20 @@ Each iteration reads the response functions twice (the fold and the back-project
 | dense | 65536 (1000 MB as float) | 340 ms | 38 ms | 38 s |
 | Triangle: lower | 36922 (563 MB) | 193 ms | 22 ms | 22 s |
 
-The GPU reads about 53 GB/s there, near what the M1's memory gives : the next gains come from reading less (TODO.md). The host holds the response functions as double (2.4 GB dense at that size, 1.2 GB packed). `make GenBayesBench` builds the benchmark (not installed) : `GenBayesBench [states 4000] [CPU iterations 20] [GPU iterations 1000] [packed]`.
+The GPU reads about 53 GB/s there, near what the M1's memory gives : the next gains come from reading less (TODO.md).
+
+The replicas, batched (4000 x 36922 packed, on the M1 while other programs kept 7 of its cores busy, so the times are only indicative ; the ratio is what to go by) :
+
+| replicas at once (Batch) | per iteration, all of them | per replica-iteration | against one by one |
+|---|---|---|---|
+| 1 (one by one) | 29 ms | 29 ms | 1 x |
+| 8 | 32 ms | 3.9 ms | 7.4 x |
+| 16 | 48 ms | 3.0 ms | 9.6 x |
+| 32 | 93 ms | 2.9 ms | 10 x |
+| 64 | 171 ms | 2.7 ms | 10.9 x |
+
+So 100 replicas x 1000 iterations take about 5 min instead of about 50. Past 16 the back-projection's arithmetic limits it (GENBAYES_PROFILE), not reading R. The host holds the response functions as double (2.4 GB dense at that size, 1.2 GB packed). `make GenBayesBench` builds the benchmark (not installed) : `GenBayesBench [states 4000] [CPU iterations 20] [GPU iterations 1000] [packed] [batch K1,K2,...]`.
 
 ## To come
 
-The steps for each extension are in `bayesian/TODO.md` : more response modes, and reading less on the GPU (batched replicas, sparse responses).
+The steps for each extension are in `bayesian/TODO.md` : more response modes, and reading less on the GPU (sparse responses) and a faster batched back-projection.

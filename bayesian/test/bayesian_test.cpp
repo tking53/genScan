@@ -1179,6 +1179,90 @@ namespace {
 			Check(worst < 1e-4, "free scales with a prior : the GPU gives the CPU's weights and scales within 1e-4");
 		}
 	}
+	// ---- batched replicas on the GPU : against one by one (the same copies) ----
+	double WorstReplica(const Bayesian::UnfoldResult& a, const Bayesian::UnfoldResult& b, double floor) {
+		double worst = 0.0;
+		for (size_t k = 0; k < a.replicaweights.size() and k < b.replicaweights.size(); ++k) {
+			for (size_t j = 0; j < a.replicaweights[k].size(); ++j) {
+				const double x = a.replicaweights[k][j], y = b.replicaweights[k][j];
+				if (std::fabs(y) > floor) {
+					worst = std::max(worst, std::fabs(x - y) / std::fabs(y));
+				}
+			}
+		}
+		return worst;
+	}
+
+	void TestBatch(const Files& f, const std::string& base) {
+		if (Bayesian::GpuDevices().empty()) {
+			std::cout << "no OpenCL GPU : the batch tests are skipped" << std::endl;
+			return;
+		}
+		const std::string common = "Range: [50, 4000]\nNormalize: true\nCompute: {Device: gpu}\nHistory: {Every: 1000}\n";
+		// fixed iterations : Batch 16 over 37 replicas (16, 16, 5) against one by one
+		{
+			const std::string it = "Iterations: {Max: 500, Tolerance: 0}\n";
+			const auto a = Bayesian::RunUnfold(Bayesian::ParseConfig(Matrix(f, f.dir + "/ba.root", common + it + "Errors: {Replicas: 37, Seed: 21, Batch: 16}\n"), "ba"));
+			const auto b = Bayesian::RunUnfold(Bayesian::ParseConfig(Matrix(f, f.dir + "/bb.root", common + it + "Errors: {Replicas: 37, Seed: 21, Batch: 1}\n"), "bb"));
+			const double worst = WorstReplica(a, b, 1000.0);
+			double err = 0.0;
+			for (size_t j = 0; j < NY; ++j) {
+				if (b.errors[j] > 1.0) {
+					err = std::max(err, std::fabs(a.errors[j] - b.errors[j]) / b.errors[j]);
+				}
+			}
+			std::cout << "Batch 16 against one by one, 37 replicas x 500 iterations : each replica's weights within " << worst << ", the errors within " << err << std::endl;
+			Check(a.replicaweights.size() == 37 and b.replicaweights.size() == 37 and worst < 1e-4 and err < 1e-3, "Batch 16 over 37 replicas (the last batch 5) : each replica as one by one within 1e-4, the errors within 1e-3");
+		}
+		// a tolerance : each replica stops on its own, at about the iteration it stops at alone
+		{
+			const std::string it = "Iterations: {Max: 20000, Tolerance: 1.0e-5}\n";
+			const auto a = Bayesian::RunUnfold(Bayesian::ParseConfig(Matrix(f, f.dir + "/bta.root", common + it + "Errors: {Replicas: 12, Seed: 4, Batch: 8}\n"), "bta"));
+			const auto b = Bayesian::RunUnfold(Bayesian::ParseConfig(Matrix(f, f.dir + "/btb.root", common + it + "Errors: {Replicas: 12, Seed: 4, Batch: 1}\n"), "btb"));
+			int lo = 1 << 30, hi = 0, off = 0;
+			for (size_t k = 0; k < a.replicaiterations.size() and k < b.replicaiterations.size(); ++k) {
+				lo = std::min(lo, a.replicaiterations[k]);
+				hi = std::max(hi, a.replicaiterations[k]);
+				off = std::max(off, std::abs(a.replicaiterations[k] - b.replicaiterations[k]));
+			}
+			const double worst = WorstReplica(a, b, 1000.0);
+			std::cout << "Tolerance 1e-5, Batch 8 : the replicas stop at " << lo << " to " << hi << " iterations, at most " << off << " from one by one ; the weights within " << worst << std::endl;
+			Check(hi > lo and off <= std::max(5, lo / 20) and worst < 2e-3, "a tolerance in a batch : each replica stops on its own (near its iteration alone), the weights within 2e-3");
+		}
+		// three spectra, the triangle : batched against one by one
+		{
+			const CFiles cf = MakeCascades(base + "/batch");
+			const std::string it = "Iterations: {Max: 400, Tolerance: 0}\nCompute: {Device: gpu}\n" + Simulated;
+			const auto a = Bayesian::RunUnfold(Bayesian::ParseConfig(CascadeConfig(cf, base + "/batch/ca.root", it + "Errors: {Replicas: 20, Seed: 6, Batch: 32}\n"), "ca"));
+			const auto b = Bayesian::RunUnfold(Bayesian::ParseConfig(CascadeConfig(cf, base + "/batch/cb.root", it + "Errors: {Replicas: 20, Seed: 6, Batch: 1}\n"), "cb"));
+			double lv = 0.0;
+			for (size_t k = 0; k < a.errorsof.levelfeeding.size(); ++k) {
+				lv = std::max(lv, std::fabs(a.errorsof.levelfeeding[k] - b.errorsof.levelfeeding[k]) / b.errorsof.levelfeeding[k]);
+			}
+			std::cout << "three spectra, Batch 32 (20 replicas) : each replica within " << WorstReplica(a, b, 1e-3) << ", the level errors within " << lv << std::endl;
+			Check(WorstReplica(a, b, 1e-3) < 1e-4 and WorstReplica(a, b, 1e-3) > 0.0 and lv < 1e-3, "three spectra and the triangle in a batch : as one by one");
+		}
+		// free scales with a prior, resampled backgrounds : batched against one by one
+		{
+			const BFiles bf = MakeBackgrounds(f.dir, f);
+			const std::string bgs = "  - {File: " + bf.roomlow + ", Hist: room, Scale: free, Prior: {Mean: 85, Sigma: 3}}\n  - {File: " + bf.daughter + ", Hist: daughter, Scale: free, Resample: false}\n";
+			auto cfg = [&](const std::string& out, int batch) {
+				std::string s = BgConfig(f, bf, out, bgs, "Errors: {Replicas: 24, Seed: 9, Batch: " + std::to_string(batch) + "}\n");
+				s.replace(s.find("Compute: {Device: cpu}"), 22, "Compute: {Device: gpu}");
+				const std::string longit = "Iterations: {Max: 40000, Tolerance: 1.0e-11}";
+				s.replace(s.find(longit), longit.size(), "Iterations: {Max: 800, Tolerance: 0}");
+				return s;
+			};
+			const auto a = Bayesian::RunUnfold(Bayesian::ParseConfig(cfg(f.dir + "/bsa.root", 16), "bsa"));
+			const auto b = Bayesian::RunUnfold(Bayesian::ParseConfig(cfg(f.dir + "/bsb.root", 1), "bsb"));
+			const double worst = WorstReplica(a, b, 1e-3);
+			const double es = std::fabs(a.errors[NY] - b.errors[NY]) / b.errors[NY], ed = std::fabs(a.errors[NY + 1] - b.errors[NY + 1]) / b.errors[NY + 1];
+			std::cout << "free scales with a prior, resampled, Batch 16 (24 replicas) : each replica within " << worst << ", the scales' errors within " << es << " and " << ed << " (" << a.errors[NY] << ", " << a.errors[NY + 1] << ")" << std::endl;
+			Check(worst < 1e-4 and es < 1e-3 and ed < 1e-3, "free scales, a prior, resampled backgrounds in a batch : as one by one");
+		}
+		Check(Throws([&] { Bayesian::ParseConfig("Data: {File: a, Hist: b}\nResponse: {Mode: Matrix2D, File: a, Hist: b}\nErrors: {Replicas: 5, Batch: 0}\n", "x"); }, "Errors.Batch must be"), "Errors.Batch 0 : an error");
+		Check(Bayesian::ParseConfig("Data: {File: a, Hist: b}\nResponse: {Mode: Matrix2D, File: a, Hist: b}\n", "x").batch == 32, "Errors.Batch is 32 by default");
+	}
 }
 
 int main() {
@@ -1199,6 +1283,7 @@ int main() {
 	TestGpu(f);
 	TestCascades(dir);
 	TestBackgroundScales(f);
+	TestBatch(f, dir);
 	if (std::getenv("GENBAYES_TEST_KEEP")) {
 		std::cout << "the test files are kept in " << dir << std::endl;
 	} else {

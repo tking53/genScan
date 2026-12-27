@@ -1,6 +1,7 @@
 // GenBayesBench : the time of an iteration on the CPU and the GPU at a size given on the command line (not installed,
 // not in ctest) : GenBayesBench [states 4000] [cpu iterations 20] [gpu iterations 1000] [packed]
 // packed : the two 2D spectra as their lower triangles (Triangle: lower), 14365 cells each instead of 28672
+// GenBayesBench states 0 iterations packed batch K1,K2,... : the replicas, K at once, against one by one on the GPU
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
@@ -23,7 +24,7 @@ namespace {
 
 int main(int argc, char* argv[]) {
 	const int m = argc > 1 ? std::atoi(argv[1]) : 4000;
-	const int cpuit = argc > 2 ? std::atoi(argv[2]) : 20;
+	const int cpuit = argc > 2 ? std::max(1, std::atoi(argv[2])) : 20;
 	const int gpuit = argc > 3 ? std::atoi(argv[3]) : 1000;
 	spdlog::set_level(spdlog::level::warn);
 	const bool packed = argc > 4 and std::string(argv[4]) == "packed";
@@ -102,6 +103,53 @@ int main(int argc, char* argv[]) {
 		}
 	}
 	std::cout << "after " << cpuit << " iterations the GPU weights are within " << worst << " of the CPU's" << std::endl;
-	run(*gpu, gpuit, "GPU");
+	if (argc > 6 and std::string(argv[5]) == "batch") {
+		// the replicas : one by one, then K at once, gpuit iterations each (Tolerance 0)
+		std::vector<int> ks;
+		for (std::string s = argv[6]; not s.empty();) {
+			const size_t c = s.find(',');
+			ks.push_back(std::atoi(s.substr(0, c).c_str()));
+			s = c == std::string::npos ? "" : s.substr(c + 1);
+		}
+		Bayesian::RLOptions o;
+		o.maxiterations = gpuit;
+		o.tolerance = 0.0;
+		o.historyevery = -1;
+		auto copy = [&]() {
+			std::vector<double> d = set.GetData();
+			for (double& v : d) {
+				if (v > 0.0) {
+					std::poisson_distribution<long long> p(v);
+					v = static_cast<double>(p(rng));
+				}
+			}
+			return d;
+		};
+		const int single = 2;
+		auto t1 = std::chrono::steady_clock::now();
+		for (int k = 0; k < single; ++k) {
+			Bayesian::RichardsonLucy(*gpu, set, copy(), o);
+		}
+		const double one = std::chrono::duration<double>(std::chrono::steady_clock::now() - t1).count() / single;
+		std::cout << "one by one : " << 1000.0 * one / gpuit << " ms per iteration per replica" << std::endl;
+		for (int k : ks) {
+			auto* b = Bayesian::MakeBatch(*gpu, k);
+			if (b == nullptr) {
+				std::cout << "K " << k << " : no batch" << std::endl;
+				continue;
+			}
+			std::vector<std::vector<double>> datas;
+			for (int q = 0; q < k; ++q) {
+				datas.push_back(copy());
+				b->SetBatchBackground(q, set.GetBackground());
+			}
+			auto t2 = std::chrono::steady_clock::now();
+			const auto rs = Bayesian::RichardsonLucyBatch(*b, set, datas, o);
+			const double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t2).count();
+			std::cout << "K " << k << " : " << 1000.0 * s / gpuit << " ms per iteration for all " << k << ", " << 1000.0 * s / gpuit / k << " per replica : " << one * k / s << " x one by one" << std::endl;
+		}
+	} else {
+		run(*gpu, gpuit, "GPU");
+	}
 	return EXIT_SUCCESS;
 }

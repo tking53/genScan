@@ -40,47 +40,46 @@ namespace Bayesian {
 		return out;
 	}
 
-	RLResult RichardsonLucy(const ResponseSet& set, const std::vector<double>& data, const RLOptions& o) {
-		CpuBackend cpu(set);
-		return RichardsonLucy(cpu, set, data, o);
-	}
-
-	RLResult RichardsonLucy(RLBackend& backend, const ResponseSet& set, const std::vector<double>& data, const RLOptions& o) {
-		const auto& states = set.GetStates();
-		const size_t m = states.size();
-		const size_t n = data.size();
-		RLResult r;
-		// the sums of the responses, the bins nothing covers
-		std::vector<bool> covered(n, false);
-		double total = 0.0, scaled = 0.0;
-		int fitted = 0;
-		for (const auto& s : states) {
+	StartCoverage Coverage(const ResponseSet& set) {
+		StartCoverage c;
+		const size_t n = set.Size();
+		c.covered.assign(n, false);
+		for (const auto& s : set.GetStates()) {
 			if (s.scale) {
-				scaled += s.start * s.sum;
-				fitted += s.priorsigma > 0.0 ? 0 : 1;
+				c.scaled += s.start * s.sum;
+				c.fitted += s.priorsigma > 0.0 ? 0 : 1;
 			} else {
-				total += s.sum;
-				++fitted;
+				c.total += s.sum;
+				++c.fitted;
 			}
 			for (size_t i = s.first; i < s.last; ++i) {
-				covered[i] = covered[i] or s.r[i] > 0.0;
+				c.covered[i] = c.covered[i] or s.r[i] > 0.0;
 			}
 		}
-		double sumd = 0.0, sumb = 0.0;
-		int used = 0;
 		for (size_t i = 0; i < n; ++i) {
+			c.sumb += set.GetBackground()[i];
+			c.covered[i] = c.covered[i] or set.GetBackground()[i] > 0.0;
+		}
+		return c;
+	}
+
+	void StartWeights(const ResponseSet& set, const StartCoverage& c, const std::vector<double>& data, RLResult& r) {
+		const auto& states = set.GetStates();
+		const size_t m = states.size();
+		double sumd = 0.0;
+		int used = 0;
+		for (size_t i = 0; i < data.size(); ++i) {
 			sumd += data[i];
-			sumb += set.GetBackground()[i];
-			covered[i] = covered[i] or set.GetBackground()[i] > 0.0;
-			if (covered[i]) {
+			if (c.covered[i]) {
 				++used;
 			} else if (data[i] > 0.0) {
 				++r.uncovered;
 			}
 		}
 		// the free scales without a prior are fitted parameters too (a prior is as a measurement of its scale)
-		r.ndf = used - fitted;
+		r.ndf = used - c.fitted;
 		// the flat start : the folded sum is the data's (less the fixed background and the scales at their start)
+		const double sumb = c.sumb, scaled = c.scaled, total = c.total;
 		const double net = sumd - sumb - scaled > 0.0 ? sumd - sumb - scaled : (sumd - sumb > 0.0 ? sumd - sumb : sumd);
 		r.weights.assign(m, total > 0.0 ? net / total : 1.0);
 		for (size_t j = 0; j < m; ++j) {
@@ -88,6 +87,21 @@ namespace Bayesian {
 				r.weights[j] = states[j].start;
 			}
 		}
+	}
+
+	void StartWeights(const ResponseSet& set, const std::vector<double>& data, RLResult& r) {
+		StartWeights(set, Coverage(set), data, r);
+	}
+
+	RLResult RichardsonLucy(const ResponseSet& set, const std::vector<double>& data, const RLOptions& o) {
+		CpuBackend cpu(set);
+		return RichardsonLucy(cpu, set, data, o);
+	}
+
+	RLResult RichardsonLucy(RLBackend& backend, const ResponseSet& set, const std::vector<double>& data, const RLOptions& o) {
+		const size_t m = set.GetStates().size();
+		RLResult r;
+		StartWeights(set, data, r);
 		r.historyevery = o.historyevery;
 		if (r.historyevery == 0) {
 			const double values = static_cast<double>(m) * (o.maxiterations + 1.0);
@@ -141,5 +155,63 @@ namespace Bayesian {
 		backend.GetWeights(r.weights);
 		backend.GetFolded(r.folded);
 		return r;
+	}
+
+	std::vector<RLResult> RichardsonLucyBatch(RLBatch& batch, const ResponseSet& set, const std::vector<std::vector<double>>& datas, const RLOptions& o) {
+		const size_t kb = static_cast<size_t>(batch.BatchSize());
+		const size_t used = std::min(kb, datas.size());
+		std::vector<RLResult> rs(used);
+		std::vector<std::vector<double>> w(kb);
+		const StartCoverage cover = Coverage(set);
+		for (size_t k = 0; k < kb; ++k) {
+			// the slots past the replicas given : a copy of the first, never active
+			const auto& d = datas[k < used ? k : 0];
+			batch.SetBatchData(static_cast<int>(k), d);
+			RLResult start;
+			StartWeights(set, cover, d, start);
+			w[k] = start.weights;
+			if (k < used) {
+				rs[k] = start;
+				rs[k].historyevery = -1;
+				rs[k].stop = "the maximum of iterations";
+			}
+		}
+		const std::vector<double> c0 = batch.SetBatchWeights(w);
+		std::vector<int> active(kb, 0);
+		for (size_t k = 0; k < used; ++k) {
+			rs[k].chi2.push_back(c0[k]);
+			active[k] = 1;
+		}
+		size_t left = used;
+		for (int it = 1; it <= o.maxiterations and left > 0; ++it) {
+			const std::vector<double> c = batch.IterateBatch(active);
+			for (size_t k = 0; k < used; ++k) {
+				if (active[k] == 0) {
+					continue;
+				}
+				RLResult& r = rs[k];
+				const double before = r.chi2.back();
+				r.chi2.push_back(c[k]);
+				r.iterations = it;
+				bool stop = it == o.maxiterations;
+				if (o.tolerance > 0.0 and std::fabs(c[k] - before) <= o.tolerance * std::max(before, 1e-300)) {
+					r.stop = "the tolerance";
+					stop = true;
+				}
+				if (o.chi2target and r.ndf > 0 and c[k] / r.ndf <= *o.chi2target) {
+					r.stop = "the chi2 target";
+					stop = true;
+				}
+				if (stop) {
+					active[k] = 0;
+					--left;
+				}
+			}
+		}
+		batch.GetBatchWeights(w);
+		for (size_t k = 0; k < used; ++k) {
+			rs[k].weights = w[k];
+		}
+		return rs;
 	}
 }

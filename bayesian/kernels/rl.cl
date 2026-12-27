@@ -87,3 +87,186 @@ __kernel void back_chunk(__global const float* R, __global const float* q, __glo
 		}
 	}
 }
+
+#ifdef KB
+// ---- batched replicas : KB fits at once, each read of R used by all of them (built with -DKB=K) ----
+// the data, fold, ratio and fixed background are bin-major, the replica fastest : x[i * KB + k] ; the weights
+// state-major : w[j * KB + k] ; the free background scales (after the response functions, mresp on) have their rows
+// per replica : srows[(q * n + i) * KB + k], their sums ssum[q * KB + k]
+
+float update_weight(const float w, const float a, const float s, const float mu, const float iv) {
+	if (iv > 0.0f) {
+		const float z = w * a, c = s - mu * iv, disc = sqrt(c * c + 4.0f * z * iv);
+		return c >= 0.0f ? (disc + c > 0.0f ? 2.0f * z / (c + disc) : 0.0f) : (disc - c) / (2.0f * iv);
+	}
+	return s > 0.0f ? w * a / s : w;
+}
+
+__kernel void fold_init_batch(__global float* f, __global const float* b, const int nk) {
+	const int t = get_global_id(0);
+	if (t < nk) {
+		f[t] = b[t];
+	}
+}
+
+// f[i, k] += sum_j R_ij w[j, k] over the response functions of a chunk : one work-item per bin, R read once for KB
+// fits ; the weights and spans of TS states at a time loaded once per work-group into local memory
+#define TS 64
+__kernel void fold_batch(__global const float* R, __global const float* w, __global const int* first, __global const int* last, const int j0, const int nj, const int n, const int mresp, __global float* f, __local float* wl, __local int* fl) {
+	const int i = get_global_id(0), l = get_local_id(0), size = get_local_size(0);
+	float acc[KB];
+	for (int k = 0; k < KB; ++k) {
+		acc[k] = i < n ? f[(ulong)i * KB + k] : 0.0f;
+	}
+	const int stop = min(nj, mresp - j0);
+	for (int t0 = 0; t0 < stop; t0 += TS) {
+		const int ts = min(TS, stop - t0);
+		for (int x = l; x < ts * KB; x += size) {
+			wl[x] = w[(ulong)(j0 + t0) * KB + x];
+		}
+		for (int x = l; x < ts; x += size) {
+			fl[2 * x] = first[j0 + t0 + x];
+			fl[2 * x + 1] = last[j0 + t0 + x];
+		}
+		barrier(CLK_LOCAL_MEM_FENCE);
+		if (i < n) {
+			for (int jj = 0; jj < ts; ++jj) {
+				if (i >= fl[2 * jj] && i < fl[2 * jj + 1]) {
+					const float r = R[(ulong)(t0 + jj) * (ulong)n + (ulong)i];
+					if (r != 0.0f) {
+						for (int k = 0; k < KB; ++k) {
+							acc[k] += r * wl[jj * KB + k];
+						}
+					}
+				}
+			}
+		}
+		barrier(CLK_LOCAL_MEM_FENCE);
+	}
+	if (i < n) {
+		for (int k = 0; k < KB; ++k) {
+			f[(ulong)i * KB + k] = acc[k];
+		}
+	}
+}
+
+// f[i, k] += sum_q scale[q, k] srows[q, i, k] : one work-item per (bin, replica)
+__kernel void fold_scales_batch(__global const float* srows, __global const float* w, const int nq, const int mresp, const int n, __global float* f) {
+	const int t = get_global_id(0);
+	if (t >= n * KB) {
+		return;
+	}
+	const int i = t / KB, k = t % KB;
+	float acc = f[t];
+	for (int q = 0; q < nq; ++q) {
+		acc += w[(ulong)(mresp + q) * KB + k] * srows[((ulong)q * (ulong)n + (ulong)i) * KB + k];
+	}
+	f[t] = acc;
+}
+
+// q = d / f and the chi2 of each replica : compensated sums per work-item, reduced per replica into partial[group, k]
+__kernel void ratio_chi2_batch(__global const float* d, __global const float* f, __global float* q, const int n, __global float* partial, __local float* scratch) {
+	float sum[KB], comp[KB];
+	for (int k = 0; k < KB; ++k) {
+		sum[k] = 0.0f;
+		comp[k] = 0.0f;
+	}
+	for (int i = get_global_id(0); i < n; i += get_global_size(0)) {
+		for (int k = 0; k < KB; ++k) {
+			const ulong at = (ulong)i * KB + k;
+			const float fi = f[at];
+			float qi = 0.0f;
+			if (fi > 0.0f) {
+				const float di = d[at];
+				qi = di / fi;
+				const float r = di - fi;
+				const float y = r * r / fi - comp[k];
+				const float t = sum[k] + y;
+				comp[k] = (t - sum[k]) - y;
+				sum[k] = t;
+			}
+			q[at] = qi;
+		}
+	}
+	const int l = get_local_id(0);
+	for (int k = 0; k < KB; ++k) {
+		scratch[l] = sum[k];
+		barrier(CLK_LOCAL_MEM_FENCE);
+		for (int s = get_local_size(0) / 2; s > 0; s >>= 1) {
+			if (l < s) {
+				scratch[l] += scratch[l + s];
+			}
+			barrier(CLK_LOCAL_MEM_FENCE);
+		}
+		if (l == 0) {
+			partial[get_group_id(0) * KB + k] = scratch[0];
+		}
+		barrier(CLK_LOCAL_MEM_FENCE);
+	}
+}
+
+// the update of the response functions of a chunk : one work-group per state, R read once for KB fits ; a replica
+// with active 0 has stopped and keeps its weights
+__kernel void back_batch(__global const float* R, __global const float* q, __global const int* first, __global const int* last, __global const float* s, const int j0, const int n, const int mresp, __global float* w, __local float* scratch, __global const float* mu, __global const float* iv, __global const int* active) {
+	const int g = j0 + get_group_id(0);
+	if (g >= mresp) {
+		return;
+	}
+	const int l = get_local_id(0);
+	__global const float* row = R + (ulong)get_group_id(0) * (ulong)n;
+	float sums[KB];
+	for (int k = 0; k < KB; ++k) {
+		sums[k] = 0.0f;
+	}
+	for (int i = first[g] + l; i < last[g]; i += get_local_size(0)) {
+		const float r = row[i];
+		if (r != 0.0f) {
+			__global const float* qi = q + (ulong)i * KB;
+			for (int k = 0; k < KB; ++k) {
+				sums[k] += r * qi[k];
+			}
+		}
+	}
+	// the KB sums of every work-item reduced together : scratch holds local size x KB
+	for (int k = 0; k < KB; ++k) {
+		scratch[l * KB + k] = sums[k];
+	}
+	barrier(CLK_LOCAL_MEM_FENCE);
+	for (int t = get_local_size(0) / 2; t > 0; t >>= 1) {
+		if (l < t) {
+			for (int k = 0; k < KB; ++k) {
+				scratch[l * KB + k] += scratch[(l + t) * KB + k];
+			}
+		}
+		barrier(CLK_LOCAL_MEM_FENCE);
+	}
+	if (l < KB && active[l] != 0) {
+		const ulong at = (ulong)g * KB + l;
+		w[at] = update_weight(w[at], scratch[l], s[g], mu[g], iv[g]);
+	}
+}
+
+// the update of the free background scales : one work-group per (scale, replica)
+__kernel void back_scales_batch(__global const float* srows, __global const float* q, __global const float* ssum, const int nq, const int mresp, const int n, __global float* w, __global const float* mu, __global const float* iv, __global const int* active, __local float* scratch) {
+	const int t = get_group_id(0);
+	const int qs = t / KB, k = t % KB;
+	const int l = get_local_id(0);
+	float sum = 0.0f;
+	for (int i = l; i < n; i += get_local_size(0)) {
+		sum += srows[((ulong)qs * (ulong)n + (ulong)i) * KB + k] * q[(ulong)i * KB + k];
+	}
+	scratch[l] = sum;
+	barrier(CLK_LOCAL_MEM_FENCE);
+	for (int s = get_local_size(0) / 2; s > 0; s >>= 1) {
+		if (l < s) {
+			scratch[l] += scratch[l + s];
+		}
+		barrier(CLK_LOCAL_MEM_FENCE);
+	}
+	if (l == 0 && active[k] != 0) {
+		const int g = mresp + qs;
+		const ulong at = (ulong)g * KB + k;
+		w[at] = update_weight(w[at], scratch[0], ssum[qs * KB + k], mu[g], iv[g]);
+	}
+}
+#endif

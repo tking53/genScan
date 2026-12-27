@@ -46,6 +46,28 @@ namespace Bayesian {
 			virtual void SetResponse(size_t j, const std::vector<double>& r, double sum) = 0;
 	};
 
+	/// K fits of the same response functions at once (the replicas), each read of the matrix used by all of them ;
+	/// replica k has its own data, fixed background and free-scale rows (resampled), and stops on its own
+	class RLBatch {
+		public:
+			virtual ~RLBatch() = default;
+			/// K
+			virtual int BatchSize() const = 0;
+			virtual void SetBatchData(int k, const std::vector<double>& d) = 0;
+			virtual void SetBatchBackground(int k, const std::vector<double>& b) = 0;
+			/// the rows of the free background scales of replica k (states Responses() on), over the whole vector
+			virtual void SetBatchScaleRows(int k, const std::vector<std::vector<double>>& rows) = 0;
+			/// the weights of each replica (w[k], all the states) : folds them, returns the chi2 of each
+			virtual std::vector<double> SetBatchWeights(const std::vector<std::vector<double>>& w) = 0;
+			/// one iteration of the replicas with active[k] != 0 (the others keep their weights) ; the chi2 of each
+			virtual std::vector<double> IterateBatch(const std::vector<int>& active) = 0;
+			virtual void GetBatchWeights(std::vector<std::vector<double>>& w) = 0;
+	};
+
+	/// the batch of a backend : the OpenCL one with K >= 2 (its matrix is shared), nullptr otherwise (the CPU, or the
+	/// kernels would not build : then the replicas run one by one, and the log says why) ; owned by the backend
+	RLBatch* MakeBatch(RLBackend& backend, int k);
+
 	/// the update of one weight : w a / s (Richardson-Lucy), or with a gaussian prior (mean mu, 1 / sigma^2 iv) the
 	/// maximum of the EM step's posterior, z ln w - w s - (w - mu)^2 iv / 2 with z = w a, the positive root of
 	/// iv w^2 + (s - mu iv) w - z = 0
