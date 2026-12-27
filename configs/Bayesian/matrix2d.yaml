@@ -1,0 +1,37 @@
+# GenBayesUnfold : the response functions as a 2D matrix, each y bin one response function (its x distribution)
+#   GenBayesUnfold -c matrix2d.yaml            writes unfold_matrix.root and unfold_matrix.log
+#   GenBayesUnfold -c matrix2d.yaml -o run7    writes run7.root and run7.log instead
+# the files are read from the current directory when the paths are not absolute ; bayesian/README.md has every key
+
+# the measured spectrum, a TH1 of counts (not background subtracted : give the background below instead)
+Data: {File: run.root, Hist: MTAS_total}
+
+# x : the measured axis, with the binning of the data ; y : one response function per bin, tagged by the bin
+# (its index, its centre and its edges)
+Response: {Mode: Matrix2D, File: response.root, Hist: response_matrix}
+
+# the measured bins used (by bin centre), for the data, the background and every response function
+Range: [50, 4000]
+
+# the response functions used, by their tag (the y bin centre) ; without it all of them
+ResponseRange: [100, 4000]
+
+# each response function scaled to a sum of 1 over its whole x range : a weight is then the counts that state
+# puts in the data (incident times its efficiency) ; false keeps the units of the matrix (with a matrix per
+# emitted event the weights are the incident counts)
+Normalize: true
+
+# stop at Max iterations, when chi2 changes by less than Tolerance (relative), or at chi2/ndf Chi2Target
+Iterations: {Max: 5000, Tolerance: 1.0e-6}
+
+# a fixed background added to the folded spectrum, with the binning of the data
+# Background: {File: room.root, Hist: MTAS_total}
+
+# the errors of the weights from Poisson copies of the data (each unfolded as the data are) : N times the run
+# Errors: {Replicas: 50, Seed: 12345}
+
+# keep the weights every N iterations for weights_history (without : every one, thinned past 2 million values)
+# History: {Every: 10}
+
+# the output prefix : unfold_matrix.root and unfold_matrix.log ; it may not be one of the inputs
+Output: unfold_matrix

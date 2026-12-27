@@ -401,6 +401,15 @@ namespace {
 		Check(not c.normalize, "a misspelt key (Normalise) is left out with a warning");
 	}
 
+	/// the configs of configs/Bayesian : read without errors, the keys as their comments say
+	void TestExamples() {
+		const std::string dir = BAYES_EXAMPLE_DIR;
+		const auto m = Bayesian::LoadConfig(dir + "/matrix2d.yaml");
+		Check(m.mode == Bayesian::ResponseMode::Matrix2D and m.matrix.hist == "response_matrix" and m.range and m.range->first == 50.0 and m.responserange and m.normalize and m.maxiterations == 5000 and not m.background and m.replicas == 0 and m.output == "unfold_matrix", "configs/Bayesian/matrix2d.yaml reads as it says");
+		const auto l = Bayesian::LoadConfig(dir + "/list.yaml");
+		Check(l.mode == Bayesian::ResponseMode::List and l.list.size() == 4 and l.list[1].tag and *l.list[1].tag == 1279.0 and l.list[0].ref.file == "levels.root" and l.list[3].ref.file == "more_levels.root" and l.chi2target and l.replicas == 50 and l.output == "unfold_list", "configs/Bayesian/list.yaml reads as it says");
+	}
+
 	void TestHistory(const Files& f) {
 		const std::string out = f.dir + "/h.root";
 		Bayesian::RunUnfold(Bayesian::ParseConfig(Matrix(f, out, "Iterations: {Max: 1000, Tolerance: 0}\nHistory: {Every: 100}\n"), "h"));
@@ -425,6 +434,7 @@ int main() {
 	TestReplicas(f);
 	TestErrors(f);
 	TestHistory(f);
+	TestExamples();
 	if (std::getenv("GENBAYES_TEST_KEEP")) {
 		std::cout << "the test files are kept in " << dir << std::endl;
 	} else {

@@ -1,0 +1,25 @@
+# GenBayesUnfold : the response functions as a list of TH1, each tagged by a value (a level energy, ...)
+#   GenBayesUnfold -c list.yaml                 writes unfold_list.root and unfold_list.log
+# the files are read from the current directory when the paths are not absolute ; bayesian/README.md has every key
+
+Data: {File: run.root, Hist: MTAS_total}
+
+Response:
+  Mode: List
+  # the file of the entries that do not give their own
+  File: levels.root
+  Hists:
+    # each one TH1 with the binning of the data ; without Tag it is tagged by its place in the list (from 1)
+    - {Hist: level_0, Tag: 0}
+    - {Hist: level_1279, Tag: 1279}
+    - {Hist: level_2614, Tag: 2614}
+    - {Hist: level_3200, Tag: 3200, File: more_levels.root}
+
+Range: [50, 4000]
+# the levels used, by their Tag
+# ResponseRange: [0, 3000]
+Normalize: true
+# stop when chi2/ndf reaches 1, before Richardson-Lucy starts fitting the noise
+Iterations: {Max: 20000, Tolerance: 1.0e-8, Chi2Target: 1.0}
+Errors: {Replicas: 50, Seed: 2026}
+Output: unfold_list

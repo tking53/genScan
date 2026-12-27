@@ -21,6 +21,8 @@ list(APPEND EXE_LIST GenBayesUnfold)
 
 add_executable(GenBayesTest test/bayesian_test.cpp)
 target_link_libraries(GenBayesTest PRIVATE GenBayesCore)
+# the example configs are read by the tests
+target_compile_definitions(GenBayesTest PRIVATE BAYES_EXAMPLE_DIR="${PROJECT_SOURCE_DIR}/configs/Bayesian")
 add_test(NAME GenBayesUnfold COMMAND GenBayesTest WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
 
 set(ALL_TARGETS GenBayesCore GenBayesUnfold GenBayesTest)

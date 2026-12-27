@@ -16,6 +16,8 @@ from a flat start scaled so that the folded sum is the data's. The weights stay 
 
 ## The config
 
+Commented examples : `configs/Bayesian/matrix2d.yaml` (a 2D matrix) and `configs/Bayesian/list.yaml` (a list of TH1) ; the tests read both.
+
 ```yaml
 Data: {File: run.root, Hist: total}          # a TH1 (the counts : not background subtracted)
 Response:
