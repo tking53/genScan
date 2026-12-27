@@ -193,6 +193,9 @@ EFF ADD SRC ...     the CALF peaks of source SRC (CALF MATCH SRC first) : ACT A 
                     DATE YYYY-MM-DD MEAS YYYY-MM-DD (decay correction, HALFLIFE in the sources) LIVE T (s) [REAL T]
 EFF                 the fit ln eff = sum a_i ln(E/1000)^i and the table     EFF DEG 1-5 (3)   EFF REL / ABS  relative / from activities
 EFF AT E  EFF DRAW  the efficiency at E with its error / log-log plot     EFF DEL N  EFF CLR  EFF WRITE file.txt [REPL]
+PEAKS [PLOT name]   the CALF peaks with the EFF curve : E, area, eff, N = area / eff (gamma rays emitted), each with its error
+PEAKS REF N|E [S]   and I = S N / N_ref (S 100) for CALF entry N or the peak nearest E keV, the curve's error mostly cancels
+PEAKS LIVE T        N per s (EFF ABS)          PEAKS WRITE file.txt [REPL]  the last table
 DRIFT [kf] ID PEAK X   a peak through the time axis (y) of a 2D plot : slices of MIN 500 counts (SLICE N : N bins),
                     each fitted, factor = REF / x ; PEAK2 X2 (gain and offset)  WIN LO,HI  FWHM W  REF E [E2] | FIRST | ALL
                     TRACK (the window follows the peak)  X (the time on x)

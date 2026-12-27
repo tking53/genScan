@@ -56,6 +56,20 @@ namespace Viewer {
 		std::optional<double> energy;
 		double area = 0.0;
 		double dfwhm = 0.0, darea = 0.0;
+		/// the fit ended at DXMAX, WLIM or ALIM
+		bool atlimit = false;
+	};
+
+	/// PEAKS : a CALF peak, its efficiency and the gamma rays it stands for
+	struct PeaksRow {
+		size_t entry = 0;
+		std::string plot;
+		double x = 0.0, e = 0.0, de = 0.0, area = 0.0, darea = 0.0;
+		/// the efficiency, N = area / eff (per s with LIVE), relative errors
+		double eff = 0.0, deff = 0.0, n = 0.0, dn = 0.0;
+		/// with REF : SCALE N / N_ref and its relative error
+		std::optional<double> rel, drel;
+		bool given = false, extrapolated = false, atlimit = false, skipped = false;
 	};
 
 	/// EFF : one source measurement, its activity at the measurement (Bq) with the decay correction applied
@@ -407,6 +421,7 @@ namespace Viewer {
 		const std::optional<EffFit>& GetEff() const { return this->EffResult; }
 		const std::vector<EffSource>& GetEffSources() const { return this->EffSources; }
 		const std::vector<EffPoint>& GetEffPoints() const { return this->EffPoints; }
+		const std::vector<PeaksRow>& GetPeaks() const { return this->PeaksTable; }
 		const std::optional<CalwFit>& GetCalw() const { return this->CalwResult; }
 		const std::vector<DriftSlice>& GetDrift() const { return this->Drift; }
 		const std::vector<MfitRow>& GetMfit() const { return this->Mfit; }
@@ -516,6 +531,9 @@ namespace Viewer {
 		void EffAdd(const CommandLine& cmd);
 		void EffFitNow(bool quiet);
 		void EffDraw();
+		/// PEAKS (CommandsPeaks.cpp)
+		void PeaksCommand(const CommandLine& cmd);
+		void PeaksWrite(const CommandLine& cmd);
 		/// DRIFT (CommandsDrift.cpp)
 		void DriftCommand(const CommandLine& cmd);
 		void DriftRun(const CommandLine& cmd);
@@ -659,6 +677,10 @@ namespace Viewer {
 		int EffDegree;
 		bool EffRelative;
 		std::optional<EffFit> EffResult;
+		std::vector<PeaksRow> PeaksTable;
+		std::string PeaksText;
+		double PeaksLive;
+		bool PeaksRelative;
 		int CalwDegree;
 		std::optional<CalwFit> CalwResult;
 		std::vector<DriftSlice> Drift;

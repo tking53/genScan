@@ -2304,6 +2304,123 @@ namespace {
 		Check(s.ErrorCount() == errors + 1, "MFIT DRAW STEP needs WOOD ON");
 	}
 
+	void TestPeaks(const std::string& dir) {
+		const std::string none = dir + "/no_sources_peaks.txt";
+		{
+			std::ofstream f(none);
+			f << "; nothing\n";
+		}
+		setenv("GENVIEWER_SOURCES", none.c_str(), 1);
+		auto eff = [](double e) {
+			const double x = std::log(e / 1000.0);
+			return std::exp(std::log(0.01) - 0.8 * x - 0.1 * x * x);
+		};
+		const std::vector<std::pair<double, double>> eu = {{121.7817, 28.53}, {244.6974, 7.55}, {344.2785, 26.59}, {411.1165, 2.237}, {443.9606, 2.827}, {778.9045, 12.93}, {867.380, 4.23}, {964.057, 14.51}, {1085.837, 10.11}, {1112.076, 13.67}, {1408.013, 20.87}};
+		// 10 kBq, an hour, no decay correction (DATE = MEAS)
+		const double activity = 1e4 * [] {
+			const double lambda = std::log(2.0) / (13.517 * 365.2422 * 86400.0);
+			return (1.0 - std::exp(-lambda * 3600.0)) / (lambda * 3600.0);
+		}();
+		// the sample : lines (keV) and the gamma rays they emitted ; the one at 900 is fitted at DXMAX, the one at 2500 is past the EFF peaks
+		const std::vector<std::pair<double, double>> lines = {{300.0, 1e6}, {320.0, 5e5}, {600.0, 2e6}, {900.0, 1e6}, {1200.0, 8e5}, {1800.0, 4e5}};
+		const std::string path = dir + "/peaks.root";
+		{
+			TFile f(path.c_str(), "RECREATE");
+			TH1D h("Eu", "Eu", 2000, 0, 2000);
+			std::vector<std::array<double, 3>> peaks;
+			for (const auto& [e, i] : eu) {
+				peaks.push_back({e, 1.5, eff(e) * i / 100.0 * activity * 3600.0});
+			}
+			Gauss(h, peaks);
+			h.Write();
+			TH1D g("Smp", "Smp", 2000, 0, 2000);
+			peaks.clear();
+			for (const auto& [e, n] : lines) {
+				peaks.push_back({e, 1.5, eff(e) * n});
+			}
+			Gauss(g, peaks);
+			g.Write();
+		}
+		std::vector<std::string> out;
+		Viewer::Session s([&out](const std::string& l) { out.push_back(l); }, true);
+		int errors = s.ErrorCount();
+		Run(s, {"IN " + path, "PEAKS"}, out);
+		Check(s.ErrorCount() == errors + 1, "PEAKS without an EFF fit is an error");
+		for (const auto& [e, i] : eu) {
+			Run(s, {"PZOT", "PK " + std::to_string(e), "GFIT Eu," + std::to_string(e - 7) + "," + std::to_string(e + 7)}, out);
+		}
+		Run(s, {"CALF MATCH EU152", "EFF ADD EU152 ACT 10 KBQ 2% DATE 2026-01-01 MEAS 2026-01-01 LIVE 3600", "EFF DEG 2"}, out);
+		for (const auto& [e, n] : lines) {
+			if (e == 900.0) {
+				Run(s, {"PZOT", "FW 3.53,0,0", "DPX 0.2,3", "PK 895", "FIT Smp,880,920", "DPX 0.2,5"}, out);
+			} else {
+				Run(s, {"PZOT", "PK " + std::to_string(e), "GFIT Smp," + std::to_string(e - 7) + "," + std::to_string(e + 7)}, out);
+			}
+		}
+		Run(s, {"PEAKS PLOT Smp"}, out);
+		const auto& t = s.GetPeaks();
+		bool back = t.size() == lines.size();
+		for (size_t k = 0; back and k < t.size(); ++k) {
+			if (lines[k].first == 900.0) {
+				continue;
+			}
+			back = back and Near(t[k].e, lines[k].first, 0.05) and std::fabs(t[k].n - lines[k].second) < 3.0 * t[k].dn * t[k].n and std::fabs(t[k].n / lines[k].second - 1.0) < 0.01 and not t[k].atlimit;
+		}
+		Check(back, "PEAKS PLOT Smp : N = area / eff gives back the gamma rays emitted, E from the position (no CAL)");
+		Check(t.size() == lines.size() and t[3].atlimit and Contains(out, "at a limit") and t[5].extrapolated and not t[4].extrapolated and Contains(out, "extrapolated : outside the EFF peaks"), "the peak fitted at DXMAX and the one past the EFF peaks are flagged");
+		Check(Contains(out, "the activities add EU152 2%"), "the activity error is named apart");
+		Run(s, {"PEAKS"}, out);
+		Check(s.GetPeaks().size() == lines.size() + eu.size() and s.GetPeaks()[0].given, "PEAKS : every CALF peak, the Eu ones with their line energies");
+		errors = s.ErrorCount();
+		Run(s, {"PEAKS PLOT Nope"}, out);
+		Check(s.ErrorCount() == errors + 1, "PEAKS PLOT of no CALF peak is an error");
+
+		// I relative to the 300 keV line, by energy, and the error of a close pair
+		Run(s, {"PEAKS PLOT Smp REF 300"}, out);
+		const auto& u = s.GetPeaks();
+		Check(u.size() == lines.size() and u[0].rel and Near(*u[0].rel, 100.0, 1e-9) and u[1].rel and std::fabs(*u[1].rel - 50.0) < 3.0 * *u[1].drel * *u[1].rel and Near(*u[1].rel, 50.0, 0.5) and Contains(out, "ref"), "PEAKS REF 300 : I = 100 N / N(300), 320 keV at 50");
+		if (u.size() == lines.size() and u[1].drel) {
+			const double areas = std::hypot(u[0].darea / u[0].area, u[1].darea / u[1].area);
+			const double without = std::sqrt(areas * areas + u[0].deff * u[0].deff + u[1].deff * u[1].deff);
+			std::cout << "PEAKS : 320/300 error " << *u[1].drel << " (areas alone " << areas << ", the eff errors added without the covariance " << without << ")" << std::endl;
+			Check(*u[1].drel >= areas and *u[1].drel < 0.1 * without, "the ratio of two close lines : the curve's error mostly cancels (the data have no noise, so the areas' errors are tiny)");
+		} else {
+			Check(false, "the ratio of two close lines : the curve's error cancels");
+		}
+		const size_t e1200 = u.size() == lines.size() ? u[4].entry : 0;
+		Run(s, {"PEAKS PLOT Smp REF " + std::to_string(e1200) + " 1"}, out);
+		const auto& w = s.GetPeaks();
+		Check(w.size() == lines.size() and w[2].rel and std::fabs(*w[2].rel - 2.5) < 3.0 * *w[2].drel * *w[2].rel and Near(*w[2].rel, 2.5, 0.03), "PEAKS REF N 1 : by entry number, scaled to 1 (600 keV at 2.5)");
+		errors = s.ErrorCount();
+		Run(s, {"PEAKS PLOT Smp REF 1500"}, out);
+		Check(s.ErrorCount() == errors + 1, "PEAKS REF that matches no peak is an error");
+
+		Run(s, {"PEAKS PLOT Smp LIVE 3600"}, out);
+		Check(s.GetPeaks().size() == lines.size() and Near(s.GetPeaks()[0].n, 1e6 / 3600.0, 0.01 * 1e6 / 3600.0) and Contains(out, "per s"), "PEAKS LIVE : the gamma rays per s");
+
+		const std::string file = dir + "/peaks.txt";
+		Run(s, {"PEAKS WRITE " + file}, out);
+		std::ifstream in(file);
+		std::string l;
+		int n = 0;
+		bool limit = false;
+		while (std::getline(in, l)) {
+			n += (not l.empty() and l[0] != '#') ? 1 : 0;
+			limit = limit or l.find(" limit") != std::string::npos;
+		}
+		Check(n == static_cast<int>(lines.size()) and limit, "PEAKS WRITE : the last table, with its flags");
+		errors = s.ErrorCount();
+		Run(s, {"PEAKS WRITE " + file}, out);
+		Check(s.ErrorCount() == errors + 1, "PEAKS WRITE over a file needs REPL");
+
+		Run(s, {"EFF REL", "PEAKS PLOT Smp"}, out);
+		Check(Contains(out, "only the ratios mean something"), "with EFF REL : N has the scale of the first source");
+		errors = s.ErrorCount();
+		Run(s, {"PEAKS PLOT Smp LIVE 10"}, out);
+		Check(s.ErrorCount() == errors + 1, "PEAKS LIVE with EFF REL is an error");
+		unsetenv("GENVIEWER_SOURCES");
+	}
+
 	void TestFitLimits(const std::string& dir) {
 		const std::string path = dir + "/limits.root";
 		{
@@ -2597,6 +2714,7 @@ int main() {
 	TestSb(dir);
 	TestWoodStep(dir);
 	TestFitLimits(dir);
+	TestPeaks(dir);
 	TestSave(dir);
 	// GENVIEWER_TEST_KEEP keeps the files, to look at the PNGs
 	if (std::getenv("GENVIEWER_TEST_KEEP") == nullptr) {

@@ -613,6 +613,10 @@ namespace Viewer {
 		if (v == "EFF") {
 			return this->EffCommand(cmd);
 		}
+		if (v == "PEAKS") {
+			this->PeaksCommand(cmd);
+			return true;
+		}
 		if (v == "DRIFT") {
 			this->DriftCommand(cmd);
 			return true;

@@ -257,6 +257,18 @@ On the 1460 keV peak of MTAS_3200 (gainmatch_001, 1250-1700, NBC 2) WOOD took ch
 
 GFIT and FIT vary a position within DXMAX of its start (`DPX STEP,DXMAX`), a width within WLIM times its start and the asymmetries within ALIM. A parameter the search leaves at one of these limits is decided by the limit, not the data, and its error means nothing. Each fit now marks such a peak `at DXMAX`, `at WLIM` or `at ALIM` on its row and adds a warning naming the command that widens the limit. Fixed parameters (`VX FIX`, fixed peaks) and LFIT are never marked. GFIT's limits are taken from the width it really starts from (the half height width of the tallest bin), and MFIT's `pinned` uses these marks.
 
+### Intensities from the efficiency curve (PEAKS)
+
+`PEAKS` takes the peaks of the CALF list (every FIT and GFIT) and the `EFF` curve and gives, for each peak, E, the area, the efficiency at E and N = area / eff, the number of gamma rays emitted in that line, each with its relative error. The energy is the one given to the entry (CALF, CALF MATCH), or else the position through ECAL or CAL.
+
+- `PEAKS PLOT name` keeps the peaks of one plot (the EFF curve belongs to one detector).
+- `PEAKS REF N|E [S]` adds I = S N / N_ref (S is 100 by default) relative to CALF entry N or to the peak nearest E keV. The error of a ratio uses the covariance of the EFF fit, so the error of the curve mostly cancels between close lines: on the test spectrum 320 against 300 keV has 0.02 %, where adding both efficiency errors would give 0.36 %.
+- `PEAKS LIVE T` gives N per s; it needs `EFF ABS`. With `EFF REL` the curve has the scale of the first source and only the REF ratios mean something.
+- Peaks outside the energies of the EFF points are flagged `extrapolated`, and peaks whose fit ended at DXMAX, WLIM or ALIM `at a limit`. The activity errors are named apart: they scale every N alike and leave I alone.
+- `PEAKS WRITE file.txt [REPL]` writes the last table.
+
+Not done: coincidence summing corrections, the MFIT table as the source of the peaks, and total absorption spectra like the MTAS sums, where a peak is not one gamma line.
+
 ## Not included
 - Zeroing.
 - damm's other .his file editing (HOU, HGEN, HSET, HRAN, HZOT, FADD ...): use GenHMerge or ROOT macros.

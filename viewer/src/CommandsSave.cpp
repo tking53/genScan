@@ -107,8 +107,9 @@ namespace Viewer {
 				it->area = p.area;
 				it->dfwhm = p.dw;
 				it->darea = p.darea;
+				it->atlimit = p.atx or p.atw or p.atasym;
 			} else {
-				this->CalPeaks.push_back({r.hist, p.x, p.dx, p.w, std::nullopt, p.area, p.dw, p.darea});
+				this->CalPeaks.push_back({r.hist, p.x, p.dx, p.w, std::nullopt, p.area, p.dw, p.darea, p.atx or p.atw or p.atasym});
 			}
 			added.push_back(FormatValue(p.x, 7));
 		}
