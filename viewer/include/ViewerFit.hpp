@@ -81,6 +81,9 @@ namespace Viewer {
 		double besidemean[2] = {0.0, 0.0}, besideerr[2] = {0.0, 0.0}, besidebkg[2] = {0.0, 0.0};
 		int besiden[2] = {0, 0};
 		double wood = 0.0;
+		/// WOOD ON in this fit, the error of wood
+		bool woodon = false;
+		double dwood = 0.0;
 		double chi2 = 0.0;
 		double qfn = 0.0;
 		int npoints = 0;
@@ -92,6 +95,9 @@ namespace Viewer {
 		bool BesideOff(int s, double& rel, double& sigma) const;
 		double Peak(size_t k, double x) const;
 		double Wood(double x) const;
+		/// WOOD : the step under peak k (the jog far above it less far below) in % of the peak's height, and its error ;
+		/// above 0 the background is higher above the peak
+		bool Step(size_t k, double& percent, double& error) const;
 		double Total(double x) const;
 	};
 

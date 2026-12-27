@@ -2254,6 +2254,63 @@ namespace {
 		Check(s.ErrorCount() == errors + 5, "SB : ITER 0, ADD 5, a bad option, a bad SMOOTH and a fit with ITER too wide are errors");
 	}
 
+	void TestWoodStep(const std::string& dir) {
+		const std::string path = dir + "/wood.root";
+		TRandom3 rng(99);
+		const double sigma = 8.0, fwhm = 2.3548 * sigma, area = 4e4, h = area / (sigma * std::sqrt(2.0 * M_PI));
+		{
+			TFile f(path.c_str(), "RECREATE");
+			// Wstep : a peak at 1000 with a step 10 % of its height, higher below it ; Wflat : no step ; W0..W3 : steps of 0, 5, 10, 15 %
+			auto make = [&](const std::string& name, double step) {
+				TH1D hh(name.c_str(), "", 2048, 0, 2048);
+				for (int b = 1; b <= 2048; ++b) {
+					const double x = hh.GetBinCenter(b);
+					const double jog = 1.0 / (1.0 + std::exp(4.714 * (1000.0 - x) / fwhm));
+					const double mu = 800.0 - 0.05 * (x - 1000.0) - step * h * jog + h * std::exp(-0.5 * std::pow((x - 1000.0) / sigma, 2));
+					hh.SetBinContent(b, rng.Poisson(std::max(mu, 0.0)));
+				}
+				hh.Write();
+			};
+			make("Wstep", 0.10);
+			make("Wflat", 0.0);
+			for (int k = 0; k < 4; ++k) {
+				make("W" + std::to_string(k), 0.05 * k);
+			}
+		}
+		std::vector<std::string> out;
+		Viewer::Session s([&out](const std::string& l) { out.push_back(l); }, true);
+		Run(s, {"IN " + path, "FW 18.84,0,0", "PZOT", "PK 1000", "NBC 2", "WOOD OFF", "FIT Wstep 900 1100"}, out);
+		const double plain = s.GetFit().last.peaks.at(0).area;
+		Run(s, {"WOOD ON", "FIT Wstep 900 1100", "DR"}, out);
+		double pc = 0.0, dpc = 0.0;
+		const bool has = s.GetFit().last.Step(0, pc, dpc);
+		const double withwood = s.GetFit().last.peaks.at(0).area;
+		std::cout << "WOOD : the step " << pc << " +- " << dpc << " % (true -10), the area " << withwood << " with WOOD, " << plain << " without (true 40000)" << std::endl;
+		Check(has and std::fabs(pc + 10.0) < 3.0 * dpc and dpc > 0.0 and Contains(out, "WOOD$ step under the peaks"), "DR gives the WOOD step in % of the peak height, near the true -10 %");
+		const double dw = s.GetFit().last.peaks.at(0).darea;
+		Check(std::fabs(withwood - area) < 3.0 * dw and std::fabs(plain - area) < 3.0 * dw, "the area with and without WOOD within 3 errors of the truth (a symmetric region : the linear term takes most of the step)");
+		Run(s, {"FIT Wflat 900 1100", "DR"}, out);
+		Check(s.GetFit().last.Step(0, pc, dpc) and std::fabs(pc) < 3.0 * dpc and (std::fabs(pc) >= 2.0 * dpc or Contains(out, "not significant")), "no step in the data : WOOD gives one within its error");
+		Run(s, {"WOOD OFF", "FIT Wflat 900 1100"}, out);
+		Check(not s.GetFit().last.Step(0, pc, dpc), "WOOD OFF : no step");
+		// MFIT : the step of each plot, a column, DRAW STEP and WRITE
+		Run(s, {"WOOD ON", "MFIT W0 W1 W2 W3 900,1100 FIT", "MFIT DRAW STEP"}, out);
+		const auto& m = s.GetMfit();
+		bool steps = m.size() == 4;
+		for (size_t k = 0; steps and k < 4; ++k) {
+			steps = m[k].peaks.size() == 1 and m[k].peaks[0].step and std::fabs(*m[k].peaks[0].step + 5.0 * k) < 3.0 * *m[k].peaks[0].dstep;
+		}
+		const auto& g = s.GetWindows().front().graphs;
+		Check(steps and Contains(out, "step %") and not g.empty() and g[0].t.size() == 4, "MFIT with WOOD : the step of each plot (0, -5, -10, -15 %), a table column and DRAW STEP");
+		Run(s, {"MFIT WRITE " + dir + "/wood.txt"}, out);
+		std::ifstream wf(dir + "/wood.txt");
+		std::string wt((std::istreambuf_iterator<char>(wf)), std::istreambuf_iterator<char>());
+		Check(wt.find("pinned step dstep status") != std::string::npos, "MFIT WRITE has the step");
+		const int errors = s.ErrorCount();
+		Run(s, {"WOOD OFF", "MFIT DRAW STEP"}, out);
+		Check(s.ErrorCount() == errors + 1, "MFIT DRAW STEP needs WOOD ON");
+	}
+
 	void TestMfit(const std::string& dir) {
 		const std::string path = dir + "/mfit.root";
 		{
@@ -2507,6 +2564,7 @@ int main() {
 	TestDecay(dir);
 	TestSnip(dir);
 	TestSb(dir);
+	TestWoodStep(dir);
 	TestSave(dir);
 	// GENVIEWER_TEST_KEEP keeps the files, to look at the PNGs
 	if (std::getenv("GENVIEWER_TEST_KEEP") == nullptr) {

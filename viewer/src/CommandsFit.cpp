@@ -268,6 +268,19 @@ namespace Viewer {
 					out << " " << FormatValue(r.bkg[j], 6) << (j > 0 ? " t^" + std::to_string(j) : "");
 				}
 			}
+			if (r.woodon) {
+				// the jog : one size for all the peaks, the step of each in % of its height
+				out << "\nWOOD$ step under the peaks (the background above a peak less below it, % of the peak height) :";
+				for (size_t k = 0; k < r.peaks.size(); ++k) {
+					double pc = 0.0, dpc = 0.0;
+					r.Step(k, pc, dpc);
+					out << " " << k + 1 << " " << FormatValue(pc, 4) << " +- " << FormatValue(dpc, 3) << " %";
+				}
+				double pc = 0.0, dpc = 0.0;
+				if (r.Step(0, pc, dpc) and std::fabs(pc) < 2.0 * dpc) {
+					out << " (not significant : WOOD OFF fits as well)";
+				}
+			}
 			for (int s = 0; s < 2; ++s) {
 				double rel = 0.0, sig = 0.0;
 				if (r.BesideOff(s, rel, sig)) {

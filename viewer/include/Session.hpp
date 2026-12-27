@@ -104,6 +104,8 @@ namespace Viewer {
 		size_t lib = 0;
 		double x = 0.0, dx = 0.0, w = 0.0, dw = 0.0, area = 0.0, darea = 0.0;
 		std::optional<double> e;
+		/// WOOD ON : the step under the peak in % of its height
+		std::optional<double> step, dstep;
 		bool pinned = false;
 	};
 	/// MFIT : the fit of one plot ; ok, empty, fit failed, pinned, poor fit, not 1D, dropped

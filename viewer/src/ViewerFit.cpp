@@ -234,6 +234,19 @@ namespace Viewer {
 		return this->wood * sum;
 	}
 
+	bool FitResult::Step(size_t k, double& percent, double& error) const {
+		percent = 0.0;
+		error = 0.0;
+		if (not this->woodon or k >= this->peaks.size()) {
+			return false;
+		}
+		const auto& p = this->peaks[k];
+		const double integral = ShapeIntegral(p.w, p.aslo, p.ashi);
+		percent = 100.0 * this->wood * integral;
+		error = 100.0 * this->dwood * integral;
+		return true;
+	}
+
 	double FitResult::Total(double x) const {
 		double sum = this->Background(x) + this->Wood(x);
 		for (size_t k = 0; k < this->peaks.size(); ++k) {
@@ -651,6 +664,8 @@ namespace Viewer {
 			result.bkg.push_back(lin.coef[static_cast<size_t>(bkgcol + j)]);
 		}
 		result.wood = (woodcol >= 0) ? lin.coef[static_cast<size_t>(woodcol)] : 0.0;
+		result.woodon = woodcol >= 0;
+		result.dwood = (woodcol >= 0) ? std::sqrt(std::max(lin.err2[static_cast<size_t>(woodcol)], 0.0) * result.qfn) : 0.0;
 		result.snip = snip;
 		result.snipfree = snipcol >= 0;
 		if (snipcol >= 0) {

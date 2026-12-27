@@ -164,6 +164,11 @@ namespace Viewer {
 				p.dw = q.dw;
 				p.area = q.area;
 				p.darea = q.darea;
+				double pc = 0.0, dpc = 0.0;
+				if (r.Step(static_cast<size_t>(&q - r.peaks.data()), pc, dpc)) {
+					p.step = pc;
+					p.dstep = dpc;
+				}
 				if (f.hasecal) {
 					p.e = f.eco + f.eca * q.x + f.ecb * q.x * q.x;
 				}
@@ -215,17 +220,23 @@ namespace Viewer {
 			return;
 		}
 		const bool energy = this->Fit.hasecal;
+		bool steps = false;
+		for (const auto& r : this->Mfit) {
+			for (const auto& p : r.peaks) {
+				steps = steps or p.step.has_value();
+			}
+		}
 		std::ostringstream out;
 		out << std::setw(4) << "#" << "  " << std::left << std::setw(22) << "plot" << std::right << std::setw(11) << "counts" << std::setw(10) << "chi2/ndf" << std::setw(4) << "pk" << std::setw(11) << "x" << std::setw(10) << "dx";
 		if (energy) {
 			out << std::setw(11) << "E";
 		}
-		out << std::setw(10) << "FWHM" << std::setw(10) << "dFWHM" << std::setw(13) << "area" << std::setw(9) << "darea" << "  status";
+		out << std::setw(10) << "FWHM" << std::setw(10) << "dFWHM" << std::setw(13) << "area" << std::setw(9) << "darea" << (steps ? "   step %" : "") << "  status";
 		for (size_t ii = 0; ii < this->Mfit.size(); ++ii) {
 			const MfitRow& r = this->Mfit[ii];
 			const std::string plot = (r.code == 'N' ? std::string() : std::string(1, r.code) + " ") + r.name;
 			if (r.peaks.empty()) {
-				out << "\n" << std::setw(4) << ii + 1 << "  " << std::left << std::setw(22) << plot << std::right << std::setw(11) << FormatValue(r.counts, 7) << std::setw(10) << "" << std::setw(4) << "-" << std::string(energy ? 84 : 73, ' ') << "  " << r.status;
+				out << "\n" << std::setw(4) << ii + 1 << "  " << std::left << std::setw(22) << plot << std::right << std::setw(11) << FormatValue(r.counts, 7) << std::setw(10) << "" << std::setw(4) << "-" << std::string((energy ? 84 : 73) + (steps ? 18 : 0), ' ') << "  " << r.status;
 				continue;
 			}
 			for (size_t k = 0; k < r.peaks.size(); ++k) {
@@ -241,6 +252,9 @@ namespace Viewer {
 					out << std::setw(11) << (p.e ? FormatValue(*p.e, 7) : std::string("-"));
 				}
 				out << " " << std::setw(9) << FormatValue(p.w, 5) << " " << std::setw(9) << FormatValue(p.dw, 3) << " " << std::setw(12) << FormatValue(p.area, 7) << " " << std::setw(8) << (p.area != 0.0 ? FormatValue(100.0 * p.darea / std::fabs(p.area), 3) + "%" : std::string("-"));
+				if (steps) {
+					out << " " << std::setw(17) << (p.step ? FormatValue(*p.step, 3) + " +- " + FormatValue(*p.dstep, 2) : std::string("-"));
+				}
 				if (k == 0) {
 					out << "  " << r.status << (r.dropped ? " (dropped)" : "") << (r.shift != 0.0 ? " shift " + FormatValue(r.shift, 4) : std::string());
 				} else if (p.pinned) {
@@ -306,18 +320,21 @@ namespace Viewer {
 			for (size_t ii = 1; ii < cmd.args.size(); ++ii) {
 				const std::string up = cmd.Upper(ii);
 				double n = 0.0;
-				if (up == "X" or up == "FWHM" or up == "AREA" or up == "CHI" or up == "E") {
+				if (up == "X" or up == "FWHM" or up == "AREA" or up == "CHI" or up == "E" or up == "STEP") {
 					q = up;
 				} else if (up == "REL") {
 					rel = true;
 				} else if (this->Syms.Number(cmd.args[ii], n) and n >= 1) {
 					peak = static_cast<size_t>(n);
 				} else {
-					throw std::runtime_error("MFIT DRAW X|E|FWHM|AREA|CHI [N] [REL] : peak N (1), REL divided by the first plot");
+					throw std::runtime_error("MFIT DRAW X|E|FWHM|AREA|CHI|STEP [N] [REL] : peak N (1), REL divided by the first plot");
 				}
 			}
 			if (q == "E" and not this->Fit.hasecal) {
 				throw std::runtime_error("MFIT DRAW E needs ECAL");
+			}
+			if (q == "STEP" and not this->Fit.wood) {
+				throw std::runtime_error("MFIT DRAW STEP needs WOOD ON (the step under the peaks)");
 			}
 			RateCurve good, flagged;
 			good.label = "ok";
@@ -339,8 +356,11 @@ namespace Viewer {
 						continue;
 					}
 					const MfitPeak& p = r.peaks[peak - 1];
-					v = q == "X" ? p.x : q == "E" ? p.e.value_or(0.0) : q == "FWHM" ? p.w : p.area;
-					dv = q == "X" ? p.dx : q == "E" ? std::fabs(this->Fit.eca + 2.0 * this->Fit.ecb * p.x) * p.dx : q == "FWHM" ? p.dw : p.darea;
+					if (q == "STEP" and not p.step) {
+						continue;
+					}
+					v = q == "X" ? p.x : q == "E" ? p.e.value_or(0.0) : q == "FWHM" ? p.w : q == "STEP" ? *p.step : p.area;
+					dv = q == "X" ? p.dx : q == "E" ? std::fabs(this->Fit.eca + 2.0 * this->Fit.ecb * p.x) * p.dx : q == "FWHM" ? p.dw : q == "STEP" ? *p.dstep : p.darea;
 				}
 				if (rel) {
 					if (not first) {
@@ -367,7 +387,7 @@ namespace Viewer {
 				w.graphs.push_back(flagged);
 			}
 			w.graphx = "plot (MFIT lists them)";
-			w.graphy = (q == "CHI" ? std::string("chi2/ndf") : q + " of peak " + std::to_string(peak)) + (rel ? " / the first" : "");
+			w.graphy = (q == "CHI" ? std::string("chi2/ndf") : q == "STEP" ? "step % of peak " + std::to_string(peak) : q + " of peak " + std::to_string(peak)) + (rel ? " / the first" : "");
 			w.title = "MFIT : " + w.graphy;
 			this->ShowWindow(this->ActiveWindow, true);
 		} else if (what == "WRITE") {
@@ -383,17 +403,17 @@ namespace Viewer {
 				throw std::runtime_error("unable to write " + path);
 			}
 			o << "# MFIT " << MethodName(this->MfitMethod) << " in " << Full(this->MfitLo) << " " << Full(this->MfitHi) << (this->MfitTrack ? " TRACK" : "") << "\n";
-			o << "# index code plot counts chi2 ndf shift peak x dx e w dw area darea pinned status\n";
+			o << "# index code plot counts chi2 ndf shift peak x dx e w dw area darea pinned step dstep status (step : % of the peak height, WOOD ON)\n";
 			for (size_t ii = 0; ii < this->Mfit.size(); ++ii) {
 				const MfitRow& r = this->Mfit[ii];
 				const std::string head = std::to_string(ii + 1) + " " + std::string(1, r.code) + " " + r.name + " " + Full(r.counts) + " " + Full(r.chi2) + " " + std::to_string(r.ndf) + " " + Full(r.shift);
 				const std::string status = " \"" + r.status + (r.dropped ? " dropped" : "") + "\"";
 				if (r.peaks.empty()) {
-					o << head << " 0 nan nan nan nan nan nan nan 0" << status << "\n";
+					o << head << " 0 nan nan nan nan nan nan nan 0 nan nan" << status << "\n";
 				}
 				for (size_t k = 0; k < r.peaks.size(); ++k) {
 					const MfitPeak& p = r.peaks[k];
-					o << head << " " << k + 1 << " " << Full(p.x) << " " << Full(p.dx) << " " << (p.e ? Full(*p.e) : std::string("nan")) << " " << Full(p.w) << " " << Full(p.dw) << " " << Full(p.area) << " " << Full(p.darea) << " " << (p.pinned ? 1 : 0) << status << "\n";
+					o << head << " " << k + 1 << " " << Full(p.x) << " " << Full(p.dx) << " " << (p.e ? Full(*p.e) : std::string("nan")) << " " << Full(p.w) << " " << Full(p.dw) << " " << Full(p.area) << " " << Full(p.darea) << " " << (p.pinned ? 1 : 0) << " " << (p.step ? Full(*p.step) + " " + Full(*p.dstep) : std::string("nan nan")) << status << "\n";
 				}
 			}
 			this->Out("MFIT : " + std::to_string(this->Mfit.size()) + " plots to " + path);

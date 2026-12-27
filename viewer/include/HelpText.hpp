@@ -202,7 +202,7 @@ DRIFT FIX           the good slices summed corrected (P ID_fixed) and as they ar
 MFIT IDS ILO,IHI    the fit setup (library peaks, background, widths) on each plot : IDS as D takes them (3 to 40, MTAS_32*) ;
                     GFIT|FIT|LFIT (the last fit's by default)  TRACK (the library follows the top)  MIN N (100 counts)
 MFIT                the table : x, E, FWHM, area of each peak, chi2/ndf, status (ok, empty, no peak, pinned, poor fit ...)
-MFIT DRAW X|E|FWHM|AREA|CHI [N] [REL]   peak N against the plot, REL / the first     MFIT SHOW N  that plot fitted again
+MFIT DRAW X|E|FWHM|AREA|CHI|STEP [N] [REL]  peak N against the plot, REL / the first    MFIT SHOW N  that plot fitted again
 MFIT DROP N  MFIT CLR  MFIT WRITE file.txt [REPL]
 DECAY ID LO,HI [MODEL 1|2|PD|PDN]   half-lives of a time spectrum, Poisson likelihood (chi2 for rates) ; 1 : one decay + B,
                     2 : two, PD : parent and daughter T2, PDN : + beta-n daughter T3 with PN ; T V, T2 V, T3 V, PN V start values,

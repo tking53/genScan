@@ -247,6 +247,12 @@ Where it helps and where it does not, on test spectra with a 20000 count peak (F
 
 On a smooth continuum the SB area does not depend on the region. With a Compton-edge-like step 100 channels above the peak, SNIP clips the shoulder of the step as if it were a peak and the background comes out 27 % low under the peak (SB gave 25000, SB SCALE 20300 to 22400 depending on the region, the polynomial 19764 to 22320). So DR checks the data against the fitted background on each side of the peaks (points more than 1.5 FWHM from every peak) and warns when either side is off by more than 3 sigma and 3 %; MFIT gives such a plot the status `bkg off`. A free size (SCALE) does not hide it: the data are then over on one side and under on the other. With SB fixed, the area errors are those of the counts alone.
 
+### The step under the peaks (WOOD)
+
+`WOOD ON` is damm's Woods-Saxon "jog" under each peak, 1 / (1 + exp(4.714 (x0 - x) / FWHM)), proportional to the peak's intensity with one size for all the peaks of the fit; it is the same idea as the step of RadWare's gf3. DR gives the step of each peak (the background above it less below it) in % of the peak's height with its error, and says when it is not significant. MFIT has a step % column with WOOD ON, `MFIT DRAW STEP` and the step in `MFIT WRITE`.
+
+On the 1460 keV peak of MTAS_3200 (gainmatch_001, 1250-1700, NBC 2) WOOD took chi2/ndf from 3.6 to 1.2 with a step of -7.9 +- 0.2 % (the background higher below the peak) and moved the position by 2.2 keV. It is not in CALX and DRIFT: in CALX's window of 1.5 FWHM each side of one line the step, the slope and the position trade off (channels that were ok moved by up to 20 % in gain), and in DRIFT's slices of about 2000 counts it made the factors 37 % less precise without changing the drift, since DRIFT measures positions relative to the whole plot.
+
 ## Not included
 - Zeroing.
 - damm's other .his file editing (HOU, HGEN, HSET, HRAN, HZOT, FADD ...): use GenHMerge or ROOT macros.
