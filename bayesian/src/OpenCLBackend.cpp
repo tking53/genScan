@@ -174,6 +174,9 @@ namespace Bayesian {
 			}
 
 			~OpenCLBackend() override {
+				if (this->Profile and this->FoldCalls[0] > 0) {
+					spdlog::warn("profile, one fit : the fold's kernel {:.3f} ms per fold ({} folds, the fold {})", 1000.0 * this->FoldKernel[0] / static_cast<double>(this->FoldCalls[0]), this->FoldCalls[0], this->Lists ? "by lists" : "over every state");
+				}
 				this->ReleaseBatch();
 				this->Release();
 			}
@@ -680,15 +683,20 @@ namespace Bayesian {
 						Ok(clSetKernelArg(this->XKFoldList, 3, sizeof(cl_mem), c.list.Ptr()), "fold_batch_list list");
 						Ok(clSetKernelArg(this->XKFoldList, 4, sizeof(cl_int), &j0), "fold_batch_list j0");
 						this->TableArg(this->XKFoldList, 10, c);
+						this->StartKernel();
 						Ok(clEnqueueNDRangeKernel(this->Queue, this->XKFoldList, 1, nullptr, &gn, &local, 0, nullptr, nullptr), "fold_batch_list");
+						this->EndKernel(1);
 						continue;
 					}
 					Ok(clSetKernelArg(this->XKFold, 0, sizeof(cl_mem), c.buffer.Ptr()), "fold_batch R");
 					Ok(clSetKernelArg(this->XKFold, 4, sizeof(cl_int), &j0), "fold_batch j0");
 					Ok(clSetKernelArg(this->XKFold, 5, sizeof(cl_int), &nj), "fold_batch nj");
 					this->TableArg(this->XKFold, 11, c);
+					this->StartKernel();
 					Ok(clEnqueueNDRangeKernel(this->Queue, this->XKFold, 1, nullptr, &gn, &local, 0, nullptr, nullptr), "fold_batch");
+					this->EndKernel(1);
 				}
+				++this->FoldCalls[1];
 				if (this->NQ > 0) {
 					Ok(clEnqueueNDRangeKernel(this->Queue, this->XKFoldScales, 1, nullptr, &gnk, &local, 0, nullptr, nullptr), "fold_scales_batch");
 				}
@@ -710,9 +718,11 @@ namespace Bayesian {
 
 			void ReleaseBatch() {
 				if (this->Profile and this->KBatch > 0) {
-					spdlog::warn("profile K {} ({}, the fold {}) : back {:.3f} s, fold {:.3f} s, ratio {:.3f} s", this->KBatch, this->Tiled ? "tiled" : "per state", this->Lists ? "by lists" : "over every state", this->StageTime[0], this->StageTime[1], this->StageTime[2]);
+					spdlog::warn("profile K {} ({}, the fold {}) : back {:.3f} s, fold {:.3f} s, ratio {:.3f} s ; the fold's kernel {:.3f} ms per fold ({} folds)", this->KBatch, this->Tiled ? "tiled" : "per state", this->Lists ? "by lists" : "over every state", this->StageTime[0], this->StageTime[1], this->StageTime[2], this->FoldCalls[1] > 0 ? 1000.0 * this->FoldKernel[1] / static_cast<double>(this->FoldCalls[1]) : 0.0, this->FoldCalls[1]);
 				}
 				this->StageTime[0] = this->StageTime[1] = this->StageTime[2] = 0.0;
+				this->FoldKernel[1] = 0.0;
+				this->FoldCalls[1] = 0;
 				this->XD = Buffer();
 				this->XB = Buffer();
 				this->XF = Buffer();
@@ -879,15 +889,20 @@ namespace Bayesian {
 						Ok(clSetKernelArg(this->KFoldList, 3, sizeof(cl_mem), c.list.Ptr()), "fold_list list");
 						Ok(clSetKernelArg(this->KFoldList, 4, sizeof(cl_int), &j0), "fold_list j0");
 						this->TableArg(this->KFoldList, 7, c);
+						this->StartKernel();
 						Ok(clEnqueueNDRangeKernel(this->Queue, this->KFoldList, 1, nullptr, &global, &local, 0, nullptr, nullptr), "fold_list");
+						this->EndKernel(0);
 						continue;
 					}
 					Ok(clSetKernelArg(this->KFoldChunk, 0, sizeof(cl_mem), c.buffer.Ptr()), "fold_chunk R");
 					Ok(clSetKernelArg(this->KFoldChunk, 4, sizeof(cl_int), &j0), "fold_chunk j0");
 					Ok(clSetKernelArg(this->KFoldChunk, 5, sizeof(cl_int), &nj), "fold_chunk nj");
 					this->TableArg(this->KFoldChunk, 8, c);
+					this->StartKernel();
 					Ok(clEnqueueNDRangeKernel(this->Queue, this->KFoldChunk, 1, nullptr, &global, &local, 0, nullptr, nullptr), "fold_chunk");
+					this->EndKernel(0);
 				}
+				++this->FoldCalls[0];
 				(void)n;
 			}
 
@@ -1042,6 +1057,27 @@ namespace Bayesian {
 			Buffer BB, BD, BF, BQ, BW, BS, BMu, BIv, BFirst, BLast, BPartial;
 			bool Profile = std::getenv("GENBAYES_PROFILE") != nullptr;
 			double StageTime[3] = {0.0, 0.0, 0.0};
+			/// GENBAYES_PROFILE : the time of the folds' kernels alone, summed over the chunks, and the folds done ; [0] the
+			/// one fit's (fold_list or fold_chunk), [1] the batch's (fold_batch_list or fold_batch). By the wall clock with the
+			/// queue finished before and after each kernel : OpenCL's event times are not in nanoseconds on every platform
+			/// (Apple's M1 gives ticks of 41.67 ns)
+			double FoldKernel[2] = {0.0, 0.0};
+			size_t FoldCalls[2] = {0, 0};
+			std::chrono::steady_clock::time_point KernelStart;
+
+			void StartKernel() {
+				if (this->Profile) {
+					clFinish(this->Queue);
+					this->KernelStart = std::chrono::steady_clock::now();
+				}
+			}
+
+			void EndKernel(int which) {
+				if (this->Profile) {
+					clFinish(this->Queue);
+					this->FoldKernel[which] += std::chrono::duration<double>(std::chrono::steady_clock::now() - this->KernelStart).count();
+				}
+			}
 			std::chrono::steady_clock::time_point Last;
 			/// the batch : its buffers and the host copies its setters fill
 			Buffer XD, XB, XF, XQ, XW, XS, XSS, XPartial, XActive;

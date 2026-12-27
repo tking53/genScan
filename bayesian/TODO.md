@@ -50,10 +50,16 @@ An iteration on the GPU is limited by reading the matrix twice (about 53 GB/s on
 already halves the 2D parts).
 
 1. **Host memory** : the stored pieces are double ; float would halve them again (the CPU backend's sums stay double).
-2. **The fold by lists** (`fold_list`, `fold_batch_list` : the states with a run in each block of 256 bins) gives
-   1.05 to 1.16 x, less than the about half of the (state, block) pairs it skips : the batch's fold is still 29 ms of
-   59 per iteration at K 64 (runs, triangle). Next : time the fold by itself against the share of pairs listed (the
-   log gives it) to see whether it is the reading of R or the work per listed state that is left.
+2. **Where the folds' time goes** (measured 2026-12-27, M1, 4000 x 36922, runs, Triangle: lower ; GENBAYES_PROFILE
+   gives each fold kernel's time, GenBayesBench with GENBAYES_WIDTH sweeps the share of the pairs listed) :
+   - the batch's fold (K 64, 29 ms) : the 64 multiply-adds per value not 0 and their 64 sums per work-item about
+     45 %, reading R about 24 %, the walk of the lists and runs about 25 %, loading the weights 6 %. It makes 122 G
+     multiply-adds per s, a quarter of the 519 G the M1 reaches, and reads R at 7.6 GB/s of 50 : neither limit, the
+     64 sums per work-item leave too few work-items to hide the reads. Its time grows with K (15.7 ms at K 32), so
+     per replica it barely changes. The arithmetic alone would take 6.9 ms ; three other shapes of this kernel
+     (below) were slower, so a fourth needs a reason first.
+   - the one fit's fold (7.6 ms) : reading R about two thirds (28 GB/s of 50). R in half precision would halve that
+     read (about 2.5 ms of an iteration of 13.7) at the cost of 11-bit response values : a question for the user.
 3. **The batched fold** (`fold_batch`) is half of a batch's time (42 of 90 ms per iteration at K 64, 4000 x
    36922 ; about 11, 13, 23, 42 ms at K 8, 16, 32, 64). Tried on the M1 (2026-12-27), none faster :
    - a tiled product (`fold_tiled` : blocks of 64 bins, tiles of 32 states of R and w in local memory, 4 bins x 4

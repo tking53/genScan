@@ -4,6 +4,8 @@
 // GenBayesBench states 0 iterations packed batch K1,K2,... : the replicas, K at once, against one by one on the GPU
 // GENBAYES_SUPPORT=1 : each level's response stops at its energy plus 4 sigma (1D, and both axes of the 2D parts),
 // as real responses do ; otherwise every bin has counts (the worst case for the sparse layout)
+// GENBAYES_WIDTH=w (with GENBAYES_SUPPORT) : the responses reach w of the range further (0 to 1), for a sweep of the
+// share of the (state, block of 256 bins) pairs the folds' lists hold ; the counts are printed
 // Storage from GENBAYES_STORAGE (auto, dense, sparse). The spectra are three segments (a TH1, two TH2 with the cells in
 // the order GenBayesUnfold flattens them, MakeSegment2D), so the rows of the runs are those of a real fit
 #include <chrono>
@@ -38,6 +40,7 @@ int main(int argc, char* argv[]) {
 	const int n2 = packed ? side * (side + 1) / 2 : side * side;
 	const int n = n1 + 2 * n2;
 	const bool support = std::getenv("GENBAYES_SUPPORT") != nullptr;
+	const double width = std::getenv("GENBAYES_WIDTH") != nullptr ? std::atof(std::getenv("GENBAYES_WIDTH")) : 0.0;
 	Bayesian::ResponseSet set;
 	std::vector<double> edges1, edges2;
 	for (int i = 0; i <= n1; ++i) {
@@ -68,7 +71,7 @@ int main(int argc, char* argv[]) {
 		const double e = (j + 0.5) / m;
 		// the detector's resolution : sigma 0.003 of the range at the top, growing as the root of the energy
 		const double sigma = 0.003 * std::sqrt(std::max(e, 0.01));
-		const double top = e + 4.0 * sigma;
+		const double top = e + 4.0 * sigma + width;
 		for (int i = 0; i < n1; ++i) {
 			const double x = (i + 0.5) / n1;
 			if (support and x > top) {
@@ -108,6 +111,28 @@ int main(int argc, char* argv[]) {
 		std::vector<double>().swap(rows[j]);
 	}
 	std::cout << set.Rows() << " rows : " << 100.0 * Bayesian::EmptyFraction(set) << " % of the values outside the runs" << std::endl;
+	{
+		// what the folds' lists hold : the (state, block) pairs, the bins they visit, those in runs (R read) and not 0
+		const size_t fb = 256, blocks = (static_cast<size_t>(n) + fb - 1) / fb;
+		size_t pairs = 0, visited = 0, inruns = 0, nonzero = 0;
+		for (const auto& st : set.GetStates()) {
+			std::vector<char> hit(blocks, 0);
+			for (const auto& run : st.r.Runs()) {
+				for (size_t b = run.lo / fb; b <= (run.hi - 1) / fb; ++b) {
+					hit[b] = 1;
+				}
+			}
+			for (size_t b = 0; b < blocks; ++b) {
+				if (hit[b] != 0) {
+					++pairs;
+					visited += std::min(fb, static_cast<size_t>(n) - b * fb);
+				}
+			}
+			inruns += st.r.Stored();
+			st.r.Each([&](size_t, double v) { nonzero += v != 0.0 ? 1 : 0; });
+		}
+		std::cout << "lists : " << pairs << " pairs of " << blocks * set.GetStates().size() << " (" << 100.0 * static_cast<double>(pairs) / static_cast<double>(blocks * set.GetStates().size()) << " %), " << visited << " bins visited, " << inruns << " in runs, " << nonzero << " not 0" << std::endl;
+	}
 	std::cout << m << " states x " << n << " bins (" << static_cast<double>(m) * n * 4 / 1048576.0 << " MB as float)" << std::endl;
 	auto run = [&](Bayesian::RLBackend& b, int iterations, const char* what) {
 		Bayesian::RLOptions o;
