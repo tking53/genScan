@@ -8,6 +8,7 @@
 #include <stdexcept>
 
 #include <spdlog/spdlog.h>
+#include <spdlog/fmt/ranges.h>
 
 #include <TDirectory.h>
 #include <TFile.h>
@@ -586,6 +587,9 @@ namespace Bayesian {
 			}
 		}
 		TNamed("config", c.text.c_str()).Write();
+		if (not u.floatwarnings.empty()) {
+			TNamed("float_bins", fmt::format("{}", fmt::join(u.floatwarnings, "\n")).c_str()).Write();
+		}
 		std::string per;
 		for (size_t k = 0; k < segs.size(); ++k) {
 			per += fmt::format("{}{} {:.8g} ({} cells)", k == 0 ? " ; chi2 of each spectrum : " : ", ", segs[k].name, u.segmentchi2[k], segs[k].Size());
@@ -622,6 +626,19 @@ namespace Bayesian {
 			spdlog::warn("Iterations.Tolerance {} : on the GPU (float) changes of chi2 this small are near its rounding, the iteration it stops at may differ from the CPU's by some %, or it may only stop at Max ; 1e-5 or Chi2Target is steadier", o.tolerance);
 		}
 		UnfoldResult u;
+		// counts a float cannot hold : the GPU rounds them ; a TH1F / TH2F rounded them in its file already
+		for (const auto& fb : FindFloatBins(set)) {
+			const std::string bins = fmt::format("{} bin{} above 2^24 (16777216) counts, the largest {:.0f} : {}{}", fb.bins, fb.bins == 1 ? "" : "s", fb.largest, fmt::join(fb.named, ", "), fb.bins > fb.named.size() ? fmt::format(" and {} more", fb.bins - fb.named.size()) : std::string());
+			if (backend->SinglePrecision()) {
+				u.floatwarnings.push_back(fmt::format("{} : {} ; the GPU holds them in float, rounded by at most {:.0f} count{}, {:.2g} of their statistical error (the replicas' copies of these bins too) ; Compute: {{Device: cpu}} keeps them exact", fb.what, bins, fb.worstround, fb.worstround == 1.0 ? "" : "s", fb.worstfraction));
+			}
+			if (fb.storedfloat) {
+				u.floatwarnings.push_back(fmt::format("{} : {} ; stored as float in the file (a TH1F / TH2F), so they were already rounded there, on any device", fb.what, bins));
+			}
+		}
+		for (const auto& w : u.floatwarnings) {
+			spdlog::warn("{}", w);
+		}
 		u.fit = RichardsonLucy(*backend, set, set.GetData(), o);
 		const RLResult& r = u.fit;
 		u.levels = FindLevels(set);

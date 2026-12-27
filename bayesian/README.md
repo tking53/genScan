@@ -191,6 +191,8 @@ Each iteration reads the response functions twice (the fold and the back-project
 | Batch 64, dense, Triangle: lower | 1.13 ms | 1.04 ms |
 | Batch 64, dense, full TH2 | 1.82 ms | 1.60 ms |
 
+**Counts a float cannot hold.** The GPU holds the data, the fixed background and the background histograms in float, which holds whole counts exactly only up to 2^24 = 16 777 216 per bin : above that it rounds (to even counts up to 33 554 432, to multiples of 8 near 10^8). There is no double on the GPU (the M1's OpenCL has none, and GenBayesUnfold must run there), so when a bin is above 2^24 on the GPU the log warns, per spectrum or background : how many bins, the largest count, up to five of them by their x (and y), and the largest rounding in counts and as a fraction of that bin's statistical error (the root of its counts : 1 count against about 5000 for 2.5 x 10^7). The replicas' Poisson copies of those bins round the same way. A data or background histogram stored as TH1F / TH2F was rounded in its file already : that is warned on any device, the CPU too. The warnings are also written to the output as the TNamed `float_bins` (absent when there are none). `Compute: {Device: cpu}` keeps such counts exact (double).
+
 **Integers on the GPU.** The kernels hold bins, states, rows and the places of the values in a chunk in an int ; the host checks each fits (with room for a loop's last step) and stops with a message naming `Compute: {Device: cpu}` when one does not, so nothing wraps. Every index that multiplies two of them is computed in 64 bits. At most about 2.1 x 10^9 bins x replicas at once (Batch), far above any spectrum now.
 
 The GPU reads about 53 GB/s there, near what the M1's memory gives : the next gains come from reading less (TODO.md).

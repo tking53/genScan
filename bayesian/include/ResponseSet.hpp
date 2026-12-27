@@ -87,6 +87,8 @@ namespace Bayesian {
 		/// the state of its free scale, -1 when fixed
 		int state = -1;
 		bool resample = true;
+		/// its histogram is a TH1F / TH2F : its counts were stored as float in the file
+		bool storedfloat = false;
 	};
 
 	/// one measured spectrum : its cut cells are entries offset .. offset + cells.size() - 1 of the measured vector
@@ -103,6 +105,8 @@ namespace Bayesian {
 		/// only the cells with y <= x (Triangle: lower)
 		bool triangle = false;
 		size_t offset = 0;
+		/// the data histogram is a TH1F / TH2F : its counts were stored as float in the file
+		bool storedfloat = false;
 
 		size_t Size() const { return this->cells.size(); }
 	};
@@ -159,6 +163,25 @@ namespace Bayesian {
 			std::vector<Segment> Segments;
 			std::vector<State> States;
 	};
+
+	/// the largest count a float holds exactly, 2^24 : the GPU (float) rounds counts above it
+	constexpr double FloatExact = 16777216.0;
+
+	/// the bins of one set of counts (a spectrum's data, its fixed background, a background component) above
+	/// FloatExact : how many, the largest, up to five named, the largest rounding in counts and as a fraction of that
+	/// bin's statistical error (the root of its counts)
+	struct FloatBins {
+		std::string what;
+		size_t bins = 0;
+		double largest = 0.0, worstround = 0.0, worstfraction = 0.0;
+		std::vector<std::string> named;
+		/// the histogram was a TH1F / TH2F in its file : rounded there already
+		bool storedfloat = false;
+	};
+
+	/// the counts of the set (data, fixed background, background components) that a float cannot hold exactly ; only
+	/// those with bins above FloatExact are returned
+	std::vector<FloatBins> FindFloatBins(const ResponseSet& set);
 
 	/// a cascade's file name (without .root) as its nucleus and levels : Mo105_3200L_76L_0L is Mo105, 3200 76 0 ; false
 	/// when it is not one

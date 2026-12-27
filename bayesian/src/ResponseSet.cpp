@@ -11,6 +11,7 @@
 #include <spdlog/spdlog.h>
 #include <spdlog/fmt/ranges.h>
 
+#include <TArrayF.h>
 #include <TAxis.h>
 #include <TFile.h>
 #include <TH1.h>
@@ -385,6 +386,7 @@ namespace Bayesian {
 				throw std::runtime_error("Data " + sc.name + " : no cell is left in its Range (and below the diagonal)");
 			}
 			d = Cells(data, s);
+			s.storedfloat = dynamic_cast<const TArrayF*>(&data) != nullptr;
 			for (size_t k = 0; k < d.size(); ++k) {
 				if (d[k] < 0.0) {
 					throw std::runtime_error("Data " + sc.name + " : " + sc.data.hist + " has negative counts : Richardson-Lucy needs counts ; give the background as Background instead of subtracting it");
@@ -403,6 +405,7 @@ namespace Bayesian {
 				comp.free = bc.free;
 				comp.factor = bc.factor;
 				comp.resample = bc.resample;
+				comp.storedfloat = dynamic_cast<const TArrayF*>(b.get()) != nullptr;
 				int fractional = 0;
 				for (double& v : comp.raw) {
 					v = std::max(0.0, v);
@@ -465,6 +468,60 @@ namespace Bayesian {
 			}
 			throw std::runtime_error("Simulated : no number of events for " + name + " (no Simulated." + name + ", no Default" + (sc.object.empty() ? "" : ", no " + sc.object) + ")");
 		}
+	}
+
+	namespace {
+		/// the bins of values (the cells of segment s) above FloatExact, as a FloatBins named what
+		FloatBins CountFloat(const Segment& s, const std::vector<double>& values, size_t offset, const std::string& what, bool storedfloat) {
+			FloatBins f;
+			f.what = what;
+			f.storedfloat = storedfloat;
+			for (size_t q = 0; q < s.cells.size(); ++q) {
+				const double v = values[offset + q];
+				if (not (std::fabs(v) > FloatExact)) {
+					continue;
+				}
+				++f.bins;
+				f.largest = std::max(f.largest, std::fabs(v));
+				// every float converts to double exactly : the difference is the rounding, exactly
+				const double round = std::fabs(static_cast<double>(static_cast<float>(v)) - v);
+				f.worstround = std::max(f.worstround, round);
+				f.worstfraction = std::max(f.worstfraction, round / std::sqrt(std::fabs(v)));
+				if (f.named.size() < 5) {
+					const auto [ix, iy] = s.cells[q];
+					const double x = 0.5 * (s.xedges[static_cast<size_t>(ix)] + s.xedges[static_cast<size_t>(ix) + 1]);
+					if (s.dim == 2) {
+						const double y = 0.5 * (s.yedges[static_cast<size_t>(iy)] + s.yedges[static_cast<size_t>(iy) + 1]);
+						f.named.push_back(fmt::format("({:g}, {:g}) {:.0f}", x, y, v));
+					} else {
+						f.named.push_back(fmt::format("{:g} {:.0f}", x, v));
+					}
+				}
+			}
+			return f;
+		}
+	}
+
+	std::vector<FloatBins> FindFloatBins(const ResponseSet& set) {
+		std::vector<FloatBins> out;
+		const auto& segs = set.GetSegments();
+		auto keep = [&out](FloatBins f) {
+			if (f.bins > 0) {
+				out.push_back(std::move(f));
+			}
+		};
+		for (size_t k = 0; k < segs.size(); ++k) {
+			keep(CountFloat(segs[k], set.GetData(), segs[k].offset, "the data of " + segs[k].name, segs[k].storedfloat));
+			if (k < set.backgrounds.size() and set.backgrounds[k]) {
+				keep(CountFloat(segs[k], set.GetBackground(), segs[k].offset, "the fixed background of " + segs[k].name, false));
+			}
+		}
+		for (const auto& comp : set.components) {
+			if (comp.segment < segs.size()) {
+				keep(CountFloat(segs[comp.segment], comp.raw, 0, "the background " + comp.hist + " of " + comp.file + " (" + segs[comp.segment].name + ")", comp.storedfloat));
+			}
+		}
+		return out;
 	}
 
 	ResponseSet LoadResponses(const Config& c) {

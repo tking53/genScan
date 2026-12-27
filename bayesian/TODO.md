@@ -58,8 +58,8 @@ already halves the 2D parts).
      64 sums per work-item leave too few work-items to hide the reads. Its time grows with K (15.7 ms at K 32), so
      per replica it barely changes. The arithmetic alone would take 6.9 ms ; three other shapes of this kernel
      (below) were slower, so a fourth needs a reason first.
-   - the one fit's fold (7.6 ms) : reading R about two thirds (28 GB/s of 50). R in half precision would halve that
-     read (about 2.5 ms of an iteration of 13.7) at the cost of 11-bit response values : a question for the user.
+   - the one fit's fold (7.6 ms) : reading R about two thirds (28 GB/s of 50). Not to be sped up by storing R in less
+     than float : the user ruled out half precision (2026-12-27) ; some unfoldings need double, not only float.
 3. **The batched fold** (`fold_batch`) is half of a batch's time (42 of 90 ms per iteration at K 64, 4000 x
    36922 ; about 11, 13, 23, 42 ms at K 8, 16, 32, 64). Tried on the M1 (2026-12-27), none faster :
    - a tiled product (`fold_tiled` : blocks of 64 bins, tiles of 32 states of R and w in local memory, 4 bins x 4

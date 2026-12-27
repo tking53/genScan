@@ -1478,6 +1478,87 @@ namespace {
 }
 
 namespace {
+	/// the counts a float cannot hold : bins above 2^24 warned about on the GPU, a TH1F's on any device, float_bins
+	void TestFloatBins(const Files& f) {
+		const std::string dir = f.dir;
+		std::unique_ptr<TH1D> big;
+		{
+			TFile in(f.data.c_str(), "READ");
+			big.reset(static_cast<TH1D*>(in.Get<TH1D>("data")->Clone("data")));
+			big->SetDirectory(nullptr);
+		}
+		// 2^24 exactly (no warning), 2^24 + 1 (rounds by 1), 3e9 (a multiple of 256 : exact in float, no overflow), and
+		// six more of 2e7 + an odd count (each rounds by 1) : 8 bins above
+		big->SetBinContent(10, 16777216.0);
+		big->SetBinContent(11, 16777217.0);
+		big->SetBinContent(12, 3.0e9);
+		for (int b = 13; b < 19; ++b) {
+			big->SetBinContent(b, 2.0e7 + 2 * b + 1);
+		}
+		const std::string bigd = dir + "/bigdata.root", bigf = dir + "/bigdata_f.root", bigb = dir + "/bigbkg.root";
+		{
+			TFile out(bigd.c_str(), "RECREATE");
+			big->Write();
+		}
+		{
+			TFile out(bigf.c_str(), "RECREATE");
+			TH1F hf("data", "", big->GetNbinsX(), big->GetXaxis()->GetXmin(), big->GetXaxis()->GetXmax());
+			for (int b = 1; b <= big->GetNbinsX(); ++b) {
+				hf.SetBinContent(b, big->GetBinContent(b));
+			}
+			hf.Write();
+		}
+		{
+			TFile out(bigb.c_str(), "RECREATE");
+			TH1D hb("bkg", "", big->GetNbinsX(), big->GetXaxis()->GetXmin(), big->GetXaxis()->GetXmax());
+			hb.SetBinContent(40, 25000001.0);
+			hb.Write();
+		}
+		const std::string it = "Iterations: {Max: 20, Tolerance: 0}\n";
+		auto has = [](const Bayesian::UnfoldResult& u, const std::string& part) {
+			for (const auto& w : u.floatwarnings) {
+				if (w.find(part) != std::string::npos) {
+					return true;
+				}
+			}
+			return false;
+		};
+		auto named = [](const std::string& path) {
+			TFile in(path.c_str(), "READ");
+			return in.Get<TNamed>("float_bins") != nullptr;
+		};
+		// the CPU, a TH1D : nothing to say
+		const auto cpu = Bayesian::RunUnfold(Bayesian::ParseConfig(Matrix(f, dir + "/fb_cpu.root", it, bigd), "fb_cpu"));
+		Check(cpu.floatwarnings.empty() and not named(dir + "/fb_cpu.root"), "bins above 2^24 in a TH1D on the CPU : no warning, no float_bins");
+		// a TH1F : rounded in its file, said on the CPU too
+		const auto cpuf = Bayesian::RunUnfold(Bayesian::ParseConfig(Matrix(f, dir + "/fb_cpuf.root", it, bigf), "fb_cpuf"));
+		Check(cpuf.floatwarnings.size() == 1 and has(cpuf, "stored as float in the file") and named(dir + "/fb_cpuf.root"), "bins above 2^24 in a TH1F : said on the CPU (rounded in the file), float_bins written");
+		// FindFloatBins on a TH2 segment : the bins named by x and y
+		{
+			Bayesian::ResponseSet set;
+			std::vector<double> e{0.0, 10.0, 20.0, 30.0};
+			const auto s2 = Bayesian::MakeSegment2D("im", e, e, false);
+			std::vector<double> d(9, 1.0);
+			d[5] = 16777219.0;
+			set.AddSegment(s2, d, {});
+			const auto fb = Bayesian::FindFloatBins(set);
+			Check(fb.size() == 1 and fb[0].bins == 1 and fb[0].named.size() == 1 and fb[0].named[0] == "(25, 15) 16777219" and fb[0].worstround == 1.0, "a TH2 bin above 2^24 : named by its x and y, rounded by 1 count");
+		}
+		if (Bayesian::GpuDevices().empty()) {
+			std::cout << "no OpenCL GPU : the GPU float warnings are not tested" << std::endl;
+			return;
+		}
+		const std::string gpu = "Compute: {Device: gpu}\n";
+		const auto g = Bayesian::RunUnfold(Bayesian::ParseConfig(Matrix(f, dir + "/fb_gpu.root", it + gpu, bigd), "fb_gpu"));
+		std::cout << "the GPU's float warning : " << (g.floatwarnings.empty() ? std::string("none") : g.floatwarnings[0]) << std::endl;
+		Check(g.floatwarnings.size() == 1 and has(g, "8 bins above 2^24") and has(g, "the largest 3000000000") and has(g, "and 3 more") and has(g, "at most 1 count,") and named(dir + "/fb_gpu.root"), "bins above 2^24 on the GPU : 8 bins (not 2^24 itself), the largest 3e9, five named and 3 more, rounded by at most 1 count, float_bins written");
+		// a background component above 2^24 : the component and the fixed background it makes are both named
+		std::string cb = Matrix(f, dir + "/fb_bkg.root", it + gpu);
+		cb.replace(cb.find(", Hist: data}"), 13, ", Hist: data, Background: {File: " + bigb + ", Hist: bkg}}");
+		const auto gb = Bayesian::RunUnfold(Bayesian::ParseConfig(cb, "fb_bkg"));
+		Check(gb.floatwarnings.size() == 2 and has(gb, "the background bkg of " + bigb) and has(gb, "the fixed background of") and has(gb, ": 1 bin above"), "a background component above 2^24 on the GPU : it and the fixed background are named");
+	}
+
 	/// the folds by the lists of the states per block against over every state (GENBAYES_FOLD=simple) : the same, to the
 	/// bit
 	void TestLists(const Files& f, const std::string& base) {
@@ -1583,6 +1664,7 @@ int main() {
 	TestBatch(f, dir);
 	TestSparse(f, dir);
 	TestLists(f, dir);
+	TestFloatBins(f);
 	if (std::getenv("GENBAYES_TEST_KEEP")) {
 		std::cout << "the test files are kept in " << dir << std::endl;
 	} else {

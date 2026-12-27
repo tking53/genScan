@@ -47,6 +47,9 @@ namespace Bayesian {
 		/// the priors' share of chi2, sum ((s - mean) / sigma)^2 ; each free scale's strongest correlation (replicas)
 		double priorchi2 = 0.0;
 		std::vector<double> scalecorrelation;
+		/// the warnings about counts a float cannot hold (bins above 2^24 on the GPU, or rounded in a TH1F / TH2F file),
+		/// also written as float_bins
+		std::vector<std::string> floatwarnings;
 	};
 
 	/// the weights of N Poisson copies of the data (and of the background histograms with Resample), each unfolded as the
