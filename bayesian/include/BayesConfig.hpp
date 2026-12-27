@@ -87,6 +87,8 @@ namespace Bayesian {
 		ResponseMode mode;
 		/// Matrix2D : the matrix
 		HistRef matrix;
+		/// Matrix2D with States: x : the states along the TH2's x axis, the measured energy along y
+		bool statesx;
 		/// List : the response functions
 		std::vector<ListEntry> list;
 		/// Files : the glob of the cascade files

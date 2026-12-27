@@ -27,6 +27,7 @@ namespace Bayesian {
 
 	Config::Config() :
 		mode(ResponseMode::Matrix2D),
+		statesx(false),
 		normalize(false),
 		maxiterations(1000),
 		tolerance(1.0e-6),
@@ -512,11 +513,21 @@ namespace Bayesian {
 		const std::string mode = Text(resp, "Mode", "Response", path);
 		if (mode == "Matrix2D") {
 			c.mode = ResponseMode::Matrix2D;
-			CheckKeys(resp, {"Mode", "File", "Hist"}, "Response", path);
+			CheckKeys(resp, {"Mode", "File", "Hist", "States"}, "Response", path);
 			c.matrix = {Text(resp, "File", "Response", path), Text(resp, "Hist", "Response", path)};
+			if (resp["States"]) {
+				std::string s = Value<std::string>(resp, "States", "Response.", path);
+				std::transform(s.begin(), s.end(), s.begin(), [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+				if (s != "x" and s != "y") {
+					Fail(path, "Response.States " + s + " is not known : y (the default, a response function per y bin) or x (per x bin, the measured energy along y)");
+				}
+				c.statesx = s == "x";
+			}
 			if (c.spectra.size() != 1) {
 				Fail(path, "Response Mode Matrix2D unfolds one spectrum, there are " + std::to_string(c.spectra.size()) + " : Files or List");
 			}
+		} else if (resp["States"]) {
+			Fail(path, "Response.States goes with Mode Matrix2D (which axis of the TH2 holds the states)");
 		} else if (mode == "List") {
 			c.mode = ResponseMode::List;
 			CheckKeys(resp, {"Mode", "File", "Hists"}, "Response", path);

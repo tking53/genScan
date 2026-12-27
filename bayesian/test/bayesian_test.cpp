@@ -1925,6 +1925,72 @@ namespace {
 		Check(filled, "the tree replicas batched on the GPU : the iterations and chi2 of each replica");
 	}
 
+	/// Response States: x : the test matrix transposed gives the fit of States y bit for bit, with ResponseRange,
+	/// Normalize, Simulated by name, Levels, Prior, the replicas and the GPU ; the wrong orientation named, bad keys
+	void TestStatesX(const Files& f) {
+		const std::string dir = f.dir;
+		const std::string tr = dir + "/resp_t.root";
+		{
+			TFile in(f.resp.c_str(), "READ");
+			auto* m = in.Get<TH2D>("resp");
+			TH2D t("resp", "", NY, 0, XMAX, NX, 0, XMAX);
+			for (int i = 1; i <= NX; ++i) {
+				for (int j = 1; j <= NY; ++j) {
+					t.SetBinContent(j, i, m->GetBinContent(i, j));
+				}
+			}
+			TFile out(tr.c_str(), "RECREATE");
+			t.Write();
+		}
+		auto text = [&](const std::string& name, const std::string& extra, bool x) {
+			std::string s = Matrix(f, dir + "/" + name + ".root", extra);
+			if (x) {
+				s.replace(s.find("File: " + f.resp + ", Hist: resp}"), ("File: " + f.resp + ", Hist: resp}").size(), "File: " + tr + ", Hist: resp, States: x}");
+			}
+			return s;
+		};
+		auto pair = [&](const std::string& name, const std::string& extra, const std::string& what, const std::string& simy = "", const std::string& simx = "") {
+			const auto y = Bayesian::RunUnfold(Bayesian::ParseConfig(text(name + "_y", extra + simy, false), name));
+			const auto x = Bayesian::RunUnfold(Bayesian::ParseConfig(text(name + "_x", extra + simx, true), name));
+			const bool same = x.fit.weights == y.fit.weights and x.errors == y.errors and x.values.incident == y.values.incident and x.values.feeding == y.values.feeding and x.fit.chi2 == y.fit.chi2;
+			Check(same, "Response States: x, " + what + " : the fit of States y bit for bit");
+			return x;
+		};
+		const std::string it = "Iterations: {Max: 300, Tolerance: 0}\nErrors: {Replicas: 8, Seed: 3}\n";
+		pair("sx_plain", it, "the matrix transposed");
+		pair("sx_range", it + "ResponseRange: [300, 3700]\nNormalize: true\n", "ResponseRange and Normalize");
+		pair("sx_sim", it, "Simulated by name", "Simulated: {Default: 1000000, \"y bin 3 (500)\": 2000000}\n", "Simulated: {Default: 1000000, \"x bin 3 (500)\": 2000000}\n");
+		pair("sx_levels", it + "Levels: {Discrete: [500, 1500], Continuum: {From: 2400, Width: 400}}\n", "Levels");
+		{
+			const std::string pf = dir + "/sx_prior.root";
+			{
+				TFile out(pf.c_str(), "RECREATE");
+				TH1D h("flat", "", 40, 0, XMAX);
+				for (int i = 1; i <= 40; ++i) {
+					h.SetBinContent(i, 1.0 + i);
+				}
+				h.Write();
+			}
+			pair("sx_prior", it + "Prior: {File: " + pf + ", Hist: flat}\n", "Prior");
+		}
+		if (not Bayesian::GpuDevices().empty()) {
+			pair("sx_gpu", "Iterations: {Max: 300, Tolerance: 0}\nErrors: {Replicas: 8, Seed: 3, Batch: 8}\nCompute: {Device: gpu}\n", "on the GPU, batched");
+		}
+		{
+			const auto set = Bayesian::LoadResponses(Bayesian::ParseConfig(text("sx_names", "", true), "sx"));
+			const auto& s = set.GetStates()[2];
+			Check(s.name == "x bin 3 (500)" and s.tag == 500.0 and s.lo == 400.0 and s.hi == 600.0 and s.hasedges, "Response States: x : the states named by their x bins, tagged by their centre, with their edges");
+			TFile in((dir + "/sx_plain_x.root").c_str(), "READ");
+			auto* r = in.Get<TH2D>("response/data");
+			Check(r != nullptr and r->GetNbinsX() == NX and r->GetNbinsY() == NY and std::string(r->GetTitle()).find("states along x") != std::string::npos, "Response States: x : response/ written as usual (the measured energy along x), its title says how it was read");
+		}
+		// the wrong way round named
+		Check(Throws([&] { Bayesian::LoadResponses(Bayesian::ParseConfig(text("sx_w1", "", false).replace(text("sx_w1", "", false).find(f.resp), f.resp.size(), tr), "sx")); }, "Response States: x reads its states along x"), "Response : a transposed matrix without States: x, the message says States: x");
+		Check(Throws([&] { Bayesian::LoadResponses(Bayesian::ParseConfig(text("sx_w2", "", true).replace(text("sx_w2", "", true).find(tr), tr.size(), f.resp), "sx")); }, "States: y (the default)"), "Response : States: x on a matrix the usual way, the message says States: y");
+		Check(Throws([&] { Bayesian::ParseConfig(text("sx_b1", "", true).replace(text("sx_b1", "", true).find("States: x"), 9, "States: z"), "sx"); }, "Response.States z is not known"), "Response.States z refused");
+		Check(Throws([&] { Bayesian::ParseConfig("Data: {File: a, Hist: b}\nResponse: {Mode: List, States: x, Hists: [{Hist: h, Tag: 1}]}\n", "sx"); }, "Response.States goes with Mode Matrix2D"), "Response.States on Mode List refused");
+	}
+
 	/// Levels : one state per window as no Levels, a set made by the model recovered within its errors, the rules
 	/// (a level without a state, two in one, the dropped, a level above From, cascades, Temperature), the GPU, Prior on
 	/// pseudo-levels, the outputs, bad configs refused
@@ -2543,6 +2609,7 @@ int main() {
 	TestDeviance(f);
 	TestPrior(f, dir);
 	TestLevels(f, dir);
+	TestStatesX(f);
 	if (std::getenv("GENBAYES_TEST_KEEP")) {
 		std::cout << "the test files are kept in " << dir << std::endl;
 	} else {

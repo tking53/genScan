@@ -9,6 +9,8 @@ Data: {File: run.root, Hist: MTAS_total}
 # x : the measured axis, with the binning of the data ; y : one response function per bin, tagged by the bin
 # (its index, its centre and its edges)
 Response: {Mode: Matrix2D, File: response.root, Hist: response_matrix}
+# a matrix with the states along x and the measured energy along y : States: x
+# Response: {Mode: Matrix2D, File: response.root, Hist: response_matrix, States: x}
 
 # the measured bins used (by bin centre), for the data, the background and every response function
 Range: [50, 4000]

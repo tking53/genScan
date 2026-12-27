@@ -43,8 +43,8 @@ its line in the README, a commented line in configs/Bayesian (the tests read tho
 ## 1. More response modes
 
 `ResponseMode` and `LoadResponses` : one branch per mode, filling `State` (index, tag, lo, hi, hasedges, r).
-Candidates : a TH2 with the states along x (a transposed matrix), a simulation tree (fill the responses from it
-with a cut per state), a text file of columns. Each needs its keys in `ParseConfig` (and its `CheckKeys` list),
+Candidates : a simulation tree (fill the responses from it with a cut per state), a text file of columns. (A TH2
+with the states along x is `States: x` of Matrix2D, done.) Each needs its keys in `ParseConfig` (and its `CheckKeys` list),
 its files in `CheckOutputs`, an example in configs/Bayesian and a test that it gives the weights of Matrix2D for
 the same responses.
 

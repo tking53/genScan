@@ -814,8 +814,26 @@ namespace Bayesian {
 			if (m == nullptr) {
 				throw std::runtime_error("Response : " + c.matrix.hist + " in " + c.matrix.file + " is not a TH2");
 			}
-			SameBinning(*datas[0]->GetXaxis(), "the data " + segs[0].name, *m->GetXaxis(), "the response " + c.matrix.hist + " (its x axis)");
-			const TAxis& ay = *m->GetYaxis();
+			// the measured energy along x and the states along y, or the other way with States: x
+			const char* const measuredaxis = c.statesx ? "y" : "x";
+			const char* const statesaxis = c.statesx ? "x" : "y";
+			const TAxis& measured = c.statesx ? *m->GetYaxis() : *m->GetXaxis();
+			const TAxis& ay = c.statesx ? *m->GetXaxis() : *m->GetYaxis();
+			try {
+				SameBinning(*datas[0]->GetXaxis(), "the data " + segs[0].name, measured, "the response " + c.matrix.hist + " (its " + measuredaxis + " axis)");
+			} catch (const std::runtime_error& e) {
+				// the data match the other axis : the matrix is the other way round
+				bool other = true;
+				try {
+					SameBinning(*datas[0]->GetXaxis(), "the data", ay, "the response");
+				} catch (const std::runtime_error&) {
+					other = false;
+				}
+				if (other) {
+					throw std::runtime_error(std::string(e.what()) + " ; the data match its " + statesaxis + " axis : " + (c.statesx ? "States: y (the default) reads its states along y" : "Response States: x reads its states along x"));
+				}
+				throw;
+			}
 			for (int jj = 1; jj <= ay.GetNbins(); ++jj) {
 				State s;
 				s.index = jj;
@@ -824,13 +842,13 @@ namespace Bayesian {
 				s.hi = ay.GetBinUpEdge(jj);
 				s.hasedges = true;
 				std::ostringstream name;
-				name << "y bin " << jj << " (" << s.tag << ")";
+				name << statesaxis << " bin " << jj << " (" << s.tag << ")";
 				s.name = name.str();
 				if (not inrange(s.tag)) {
 					++outside;
 					continue;
 				}
-				std::unique_ptr<TH1> slice(m->ProjectionX("__genbayes_slice", jj, jj));
+				std::unique_ptr<TH1> slice(c.statesx ? m->ProjectionY("__genbayes_slice", jj, jj) : m->ProjectionX("__genbayes_slice", jj, jj));
 				slice->SetDirectory(nullptr);
 				s.simulated = Simulated(c.simulated, s.name, nullptr, c.matrix.file);
 				build(s, {slice.get()}, {s.name});

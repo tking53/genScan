@@ -625,7 +625,7 @@ namespace Bayesian {
 				std::vector<int> bin;
 				const std::vector<double> yedges = StateEdges(states, m, bin);
 				const int nx = static_cast<int>(s.xedges.size()) - 1;
-				std::unique_ptr<TH2D> resp = yedges.empty() ? std::make_unique<TH2D>(s.name.c_str(), ("the response functions of " + s.name + " as used, by number").c_str(), nx, s.xedges.data(), static_cast<int>(m), 0.5, m + 0.5) : std::make_unique<TH2D>(s.name.c_str(), ("the response functions of " + s.name + " as used").c_str(), nx, s.xedges.data(), static_cast<int>(yedges.size()) - 1, yedges.data());
+				std::unique_ptr<TH2D> resp = yedges.empty() ? std::make_unique<TH2D>(s.name.c_str(), ("the response functions of " + s.name + " as used, by number" + (c.statesx ? " (read from a TH2 with the states along x)" : "")).c_str(), nx, s.xedges.data(), static_cast<int>(m), 0.5, m + 0.5) : std::make_unique<TH2D>(s.name.c_str(), ("the response functions of " + s.name + " as used" + (c.statesx ? " (read from a TH2 with the states along x)" : "")).c_str(), nx, s.xedges.data(), static_cast<int>(yedges.size()) - 1, yedges.data());
 				resp->SetDirectory(nullptr);
 				for (size_t j = 0; j < m; ++j) {
 					const int b = yedges.empty() ? static_cast<int>(j) + 1 : bin[j];
