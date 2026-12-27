@@ -80,7 +80,24 @@ copy stays double (the CPU backend, the double reference, computes with it).
   varying state by state is not, in the quasi-continuum (up to 6 sigma) : Errors.StartSpread puts it in the errors.
 - **chi2 of few counts** : Pearson's (d - f)^2 / f gives spikes where f is near 0 (tails). A Poisson deviance,
   2 (f - d + d ln(d / f)), as an option for `chi2_bins`, `chi2_iter`, the tolerance and the target.
-- **Smoothing between iterations** (regularised Richardson-Lucy) for many close states : on 100 states of 40 keV a
-  weak quasi-continuum stayed under-covered by its errors with StartSpread and Sums (38 to 50 % of its windows within
-  one sigma, 2026-12-27), the bias of the stop that all replicas share ; smoothing is the usual handle on it.
+- **Smoothing between iterations** : tried and not kept (2026-12-27). A one-step-late penalty (Green 1990) on the
+  differences of neighbouring levels' detected counts, U = 1/2 sum c_kl (D_k - D_l)^2 / (D_k + D_l) with c_kl from
+  the resolution (within 3 sigma), on the CPU and the GPU, worked as designed (two states of one response started
+  16 : 1 ended 1 : 1 ; the GPU within 2e-7 of the CPU) but made every result worse on the synthetic set of 100 states
+  of 40 keV (FWHM 24 to 118 keV, strong discrete levels inside the overlapping region) :
+
+  | Strength | continuum states within 1 sigma | continuum windows | continuum RMS | strong levels' bias (sigma) | chi2/ndf |
+  |---|---|---|---|---|---|
+  | 0 | 35 % | 38 % | 1277 | -0.5 to -2.1 | 1.14 |
+  | 0.001 | 15 % | 25 % | 2184 | -0.5 to -4.1 | 1.17 |
+  | 0.01 | 30 % | 12 % | 8905 | -0.5 to -22 | 2.41 |
+  | 1 | 0 % | 0 % | 44145 | down to -1033 | 359 |
+
+  A strong level beside empty neighbours costs about c D / 2 in chi2 units, so any Strength drains it into them : a
+  smoothness penalty works against sharp lines, and log differences, curvature or a Range would meet the same. For
+  an unresolved continuum among discrete levels the usual way is to fit the discrete levels as such and only the
+  continuum with pseudo-levels. Two lessons kept for any such kernel : in float the penalty's (a + b)^2 underflows
+  for weights near 1e-38 (0 / 0, NaN spreading to every weight) ; write it as 1/2 r (1 + 2 q), r = (a - b) / (a + b),
+  q = b / (a + b). The weak continuum's under-covered errors (38 to 50 % of its windows within one sigma with
+  StartSpread and Sums) stay open.
 - **The CPU** stays single threaded by design : it is the reference and the fallback.
