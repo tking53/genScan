@@ -10,6 +10,11 @@
 DeuteratedLiquidScintillatorProcessor::DeuteratedLiquidScintillatorProcessor(const std::string& log)
 	: Processor(log, "DeuteratedLiquidScintillatorProcessor", {"dls"}) {
 
+	this->h1dsettings = {
+		{9000, {1000, 0.0, 5000.0}},
+		{9001, {1000, 0.0, 5000.0}},
+	};
+
 	this->h2dsettings = {
 		// Energy plots (we ignore the yaxis limits)
 		{1000, {4096, 0, 4096, -1, -1, -1}},
@@ -88,6 +93,15 @@ DeuteratedLiquidScintillatorProcessor::~DeuteratedLiquidScintillatorProcessor() 
 		hismanager->Fill("DLS_7000_" + std::to_string(detpos), rawenergy/tmax, llr);
 		const auto& pileup = evt->GetTracePileup();
 		this->data.push_back({psd, energy, evt->GetTimeStamp(), tmax, evt->GetSaturation(), evt->GetPileup(), evt->GetSubType(), evt->GetGroup(), evt->GetTags(), detpos, llr, pileup.Total(), pileup.after > 0 ? pileup.distance[0] : -1.0f});
+
+		if (this->NeutronPSDCutExists[detpos]) {
+			std::string currcutid = "NeutronPSD_"+std::to_string(detpos);
+			if (cutmanager->IsWithin(currcutid, energy, psd)) {
+				hismanager->Fill("DLS_9000_" + std::to_string(detpos), energy);
+			} else {
+				hismanager->Fill("DLS_9001_" + std::to_string(detpos), energy);
+			}
+		}
 	}
 
 	Processor::EndProcess();
@@ -117,6 +131,10 @@ void DeuteratedLiquidScintillatorProcessor::Init(const pugi::xml_node& config) {
 
 	this->LoadHistogramSettings(config);
 	this->LoadCustomCuts(config);
+
+	for (int ii = 0; ii < this->NumScintillator; ++ii) {
+		this->NeutronPSDCutExists.push_back(this->customcuts.find("NeutronPSD_"+std::to_string(ii)) != this->customcuts.end());
+	}
 }
 
 void DeuteratedLiquidScintillatorProcessor::Finalize() {
@@ -167,6 +185,14 @@ void DeuteratedLiquidScintillatorProcessor::DeclarePlots(PLOTS::PlotRegistry* hi
 		name = "DLS_7000_"+std::to_string(ii);
 		title = "Scintillator " + std::to_string(ii) + " LLR v rawEnergy/TraceMax; TPSD (arb.); LLR (arb.)";
 		hismanager->RegisterPlot<TH2D>(name,title,this->h2dsettings.at(7000));
+	
+		name = "DLS_9000_"+std::to_string(ii);
+		title = "Scintillator " + std::to_string(ii) + " Neutron Energy; Energy (keVee)";
+		hismanager->RegisterPlot<TH1D>(name,title,this->h1dsettings.at(9000)); 
+	
+		name = "DLS_9001_"+std::to_string(ii);
+		title = "Scintillator " + std::to_string(ii) + " Not Neutron Energy; Energy (keVee)";
+		hismanager->RegisterPlot<TH1D>(name,title,this->h1dsettings.at(9001)); 
 	}
 	this->console->info("Finished Declaring Plots");
 }

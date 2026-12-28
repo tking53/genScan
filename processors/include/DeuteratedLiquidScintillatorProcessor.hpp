@@ -31,6 +31,7 @@ private:
 	bool UseTracePSD; ///< psd_source="trace" : PSD from the PSDAnalyzer, otherwise 1 - QDC/Energy of the digitizer
 	unsigned long long NumTracePSD;
 	unsigned long long NumNoTracePSD;
+	std::vector<bool> NeutronPSDCutExists;
 };
 
 #endif
