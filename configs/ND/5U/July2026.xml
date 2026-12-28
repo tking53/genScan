@@ -10,47 +10,74 @@
 		XML for 5U rotational stage setup
 	</Description>
 
-	<Global EventWidth="1.0e-5" EventWidthUnit="s" CorrelationType="rolling-trigger" />
+	<Global EventWidth="1.0e-7" EventWidthUnit="s" CorrelationType="rolling-trigger" />
 
 	<DetectorDriver >
-		<Analyzer name="WaveformAnalyzer" included_types="eljen" >
-			<settings Crate="[0]" Module="[1]" Channel="[02468]">
+		<Analyzer name="WaveformAnalyzer" included_types="dls" >
+			<settings Crate="[0]" Module="[1]" Channel="[0]">
 				<Baseline min="0" max="10" polarity="negative" />
 				<PostBaseline min="200" max="240" />
 				<QDC bounds="0,10" />
 				<FixedPSD begin="10" middle="55" end="125" />
+				<CMA halfWidth="10" rejectThreshold="3.5" />
+        			<TracePSD baseline="38" min="38" max="62" begin="-6" tail="10" end="80" step="2" weights="weights_ch0.txt" />
+			</settings>
+			<settings Crate="[0]" Module="[1]" Channel="[2]">
+				<Baseline min="0" max="10" polarity="negative" />
+				<PostBaseline min="200" max="240" />
+				<QDC bounds="0,10" />
+				<FixedPSD begin="10" middle="55" end="125" />
+				<CMA halfWidth="10" rejectThreshold="3.5" />
+				<TracePSD baseline="38" min="38" max="58" begin="-6" tail="10" end="60" step="2" weights="weights_ch2.txt" />
+			</settings>
+			<settings Crate="[0]" Module="[1]" Channel="[4]">
+				<Baseline min="0" max="10" polarity="negative" />
+				<PostBaseline min="200" max="240" />
+				<QDC bounds="0,10" />
+				<FixedPSD begin="10" middle="55" end="125" />
+				<CMA halfWidth="10" rejectThreshold="3.5" />
+				<TracePSD baseline="38" min="38" max="62" begin="-6" tail="10" end="70" step="2" weights="weights_ch4.txt" />
+			</settings>
+			<settings Crate="[0]" Module="[1]" Channel="[6]">
+				<Baseline min="0" max="10" polarity="negative" />
+				<PostBaseline min="200" max="240" />
+				<QDC bounds="0,10" />
+				<FixedPSD begin="10" middle="55" end="125" />
+				<CMA halfWidth="10" rejectThreshold="3.5" />
+				<TracePSD baseline="38" min="38" max="58" begin="-6" tail="6" end="40" step="2" weights="weights_ch6.txt" />
 			</settings>
 		</Analyzer>
-		<Processor name="RootDevProcessor" included_types="eljen,hpge" />
+		<Processor name="RootDevProcessor" included_types="dls,hpge" />
+		<Processor name="DeuteratedLiquidScintillatorProcessor" number="4" psd_idx="0" psd_source="trace"/> 
 	</DetectorDriver>
 
 	<Map>
 		<Crate number="0">
 			<!-- We don't need the Frequency and Firmware for CAEN, but it needs to be defined -->
-			<Module number="1" Revision="F" Frequency="250" Firmware="R42950" TraceDelay="264">
-				<Channel number="0" type="eljen" subtype="301D" group="fixed" tags="fixed">
+			<Module number="1" Revision="F" Frequency="250" Firmware="R42950" TraceDelay="96">
+				<Channel number="0" type="dls" subtype="EJ301D" group="0" tags="fixed">
 					<Calibration model="linear" min="0">	
 						0	4.08
 					</Calibration>
 				</Channel>
-				<Channel number="2" type="eljen" subtype="301D" group="rotational" tags="left">
+				<Channel number="2" type="dls" subtype="EJ301D" group="1" tags="left">
 					<Calibration model="linear" min="0"> 
 						0	6.47
 					</Calibration>
 				</Channel>
-				<Channel number="4" type="eljen" subtype="301D" group="rotational" tags="center">
+				<Channel number="4" type="dls" subtype="EJ301D" group="2" tags="center">
 					<Calibration model="linear" min="0">	
 						0	5.18
 					</Calibration>
 				</Channel>
-				<Channel number="6" type="eljen" subtype="301D" group="rotational" tags="right">
+				<Channel number="6" type="dls" subtype="EJ301D" group="3" tags="right">
 					<Calibration model="linear" min="0">	
 						0	20.9
 					</Calibration>
 				</Channel>
 			</Module>
 			<!-- We don't need the Frequency and Firmware for CAEN, but it needs to be defined -->
-			<Module number="0" Revision="F" Frequency="250" Firmware="R42950" TraceDelay="264">
+			<Module number="0" Revision="F" Frequency="250" Firmware="R42950" TraceDelay="1000">
 				<Channel number="0" type="hpge" subtype="coax" group="fixed" tags="fixed">
 					<Calibration model="linear" min="0"> 
 						0 0.58989413
