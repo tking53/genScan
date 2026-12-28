@@ -4,6 +4,8 @@
 #include <unordered_map>
 #include <string>
 #include <regex>
+#include <tuple>
+#include <vector>
 
 #include <spdlog/common.h>
 #include <spdlog/spdlog.h>
@@ -30,6 +32,9 @@ namespace CUTS {
 
 	private:
 		bool CutIDExists(const std::string&) const;
+		/// the points (index, x, y) of the first TCutG in the text of a .C/.cxx file : one SetPoint(index,x,y) per point
+		/// (ROOT before 6.32, GenViewer) or two vectors given to the constructor (ROOT 6.32 on). Throws on a broken file
+		std::vector<std::tuple<int, double, double>> ParseCutFile(const std::string&, const std::string&) const;
 		std::vector<std::string> CutIDs;
 		std::vector<std::string> Paths;
 		std::string PathList;
@@ -37,8 +42,6 @@ namespace CUTS {
 		std::string LogName;
 		std::string RegistryName;
 		std::shared_ptr<spdlog::logger> console;
-		std::regex SetPointRegex;
-		std::regex NumberPattern;
 	};
 
 } // namespace CUTS
