@@ -2,11 +2,11 @@
 
 Richardson-Lucy (Bayesian) unfolding of measured spectra (TH1 and TH2, together) with a set of response functions, from a yaml config : the weights of the response functions and, for cascades, the β-feeding of each level.
 
-    GenBayesUnfold -c config.yaml [-o prefix] [-f file | -f spectrum=file ...]
+    GenBayesUnfold -c config.yaml [-o prefix] [-f file | -f spectrum=file ...] [-H histogram | -H spectrum=histogram ...]
 
 writes prefix.root (the results) and prefix.log (what the console shows) ; `-o` replaces the config's Output, also a prefix (a .root given is taken off : run7 and run7.root both write run7.root and run7.log). `SPDLOG_LEVEL=debug` logs every iteration. GenBayesUnfold refuses to start when prefix.root or prefix.log is one of its inputs (the data, a response file, the background or the config), compared as files on disk, so links and ./ paths are caught too.
 
-`-f` (`--file`) reads the data from another file, with the Hists, Ranges, Triangle and Backgrounds of the config : one config over many runs (`for r in run*.root; do GenBayesUnfold -c unfold.yaml -f $r -o unfold_$(basename $r .root); done`). A bare file replaces the Data file of every spectrum (refused when the config reads them from different files) ; `-f spectrum=file`, repeatable, replaces that spectrum's, and a bare file beside them the others'. Only the data are replaced : the responses, the backgrounds (also one in the same file as the data, the log says so) and the prior are read from the files the config gives. The log and info/overrides list the replacements ; info/config stays the config as read, so give -f again to run it again.
+`-f` (`--file`) reads the data from another file, with the Hists, Ranges, Triangle and Backgrounds of the config : one config over many runs (`for r in run*.root; do GenBayesUnfold -c unfold.yaml -f $r -o unfold_$(basename $r .root); done`). A bare file replaces the Data file of every spectrum (refused when the config reads them from different files) ; `-f spectrum=file`, repeatable, replaces that spectrum's, and a bare file beside them the others'. Only the data are replaced : the responses, the backgrounds (also one in the same file as the data, the log says so) and the prior are read from the files the config gives. `-H` (`--histogram`) reads another histogram the same way : `-H spectrum=histogram`, repeatable, or a bare histogram when the config has a single spectrum (or one left unnamed ; over several it is refused). The spectrum keeps its Name (the names in the output, Sums, the Hists of a List) and its ResponseHist, also when they came from the config's Hist by default. With both, `-f run12.root -H E_gated` reads E_gated of run12.root. The log and info/overrides list the replacements ; info/config stays the config as read, so give -f and -H again to run it again.
 
 ## The algorithm
 
@@ -159,7 +159,7 @@ For the states and the fit :
 | covariance | the covariance of the weights, by state number, the free scales after the response functions, labelled (with Replicas, up to 2000) |
 | info/config | the yaml config as it was read, line by line (TMacro) |
 | info/command | the command line GenBayesUnfold was started with (TMacro) |
-| info/overrides | with -f : the Data files replaced, one line each (TMacro) |
+| info/overrides | with -f or -H : the Data files and histograms replaced, one line each (TMacro) |
 | info/result | the iterations, why it stopped, chi2 and ndf, the chi2 of each spectrum, the scales, the priors' share of chi2, one line each (TMacro) |
 | info/float_bins | the counts a float cannot hold (TMacro, see below ; absent when there are none) |
 

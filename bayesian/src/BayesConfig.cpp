@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <fnmatch.h>
 #include <fstream>
+#include <functional>
 #include <map>
 #include <set>
 #include <sstream>
@@ -257,52 +258,73 @@ namespace Bayesian {
 		return name;
 	}
 
-	void OverrideData(Config& c, const std::vector<std::string>& files) {
-		if (files.empty()) {
-			return;
-		}
-		std::map<std::string, size_t> byname;
-		std::string known;
-		for (size_t k = 0; k < c.spectra.size(); ++k) {
-			byname[c.spectra[k].name] = k;
-			known += (known.empty() ? "" : ", ") + c.spectra[k].name + " (" + c.spectra[k].data.file + ")";
-		}
-		std::map<size_t, std::string> named;
-		std::string bare;
-		for (const auto& f : files) {
-			const size_t eq = f.find('=');
-			const std::string name = eq == std::string::npos ? std::string() : f.substr(0, eq);
-			if (eq != std::string::npos and byname.count(name)) {
-				const size_t k = byname.at(name);
-				if (named.count(k)) {
-					throw std::runtime_error("-f " + f + " : the spectrum " + name + " is given twice");
-				}
-				named[k] = f.substr(eq + 1);
-			} else if (eq != std::string::npos and not std::filesystem::exists(f)) {
-				throw std::runtime_error("-f " + f + " : there is no spectrum " + name + " in " + c.path + " (the spectra : " + known + ")");
-			} else if (not bare.empty()) {
-				throw std::runtime_error("-f " + bare + " and -f " + f + " : only one file without a spectrum name ; give the others as spectrum=file (the spectra : " + known + ")");
-			} else {
-				bare = f;
-			}
-		}
-		if (not bare.empty()) {
-			std::set<std::string> theirs;
+	namespace {
+		/// the -f or -H values as spectrum index to value : spectrum=value for that spectrum, a bare value (at most one)
+		/// for the spectra not named ; isbare says whether a value with an = but no known spectrum before it is bare
+		std::map<size_t, std::string> ByName(const Config& c, const std::vector<std::string>& values, const std::string& option, const std::string& what, const std::function<bool(const std::string&)>& isbare, std::string& bare) {
+			std::map<std::string, size_t> byname;
+			std::string known;
 			for (size_t k = 0; k < c.spectra.size(); ++k) {
-				if (not named.count(k)) {
-					theirs.insert(c.spectra[k].data.file);
+				byname[c.spectra[k].name] = k;
+				known += (known.empty() ? "" : ", ") + c.spectra[k].name + " (" + c.spectra[k].data.hist + " of " + c.spectra[k].data.file + ")";
+			}
+			std::map<size_t, std::string> named;
+			bare.clear();
+			for (const auto& v : values) {
+				const size_t eq = v.find('=');
+				const std::string name = eq == std::string::npos ? std::string() : v.substr(0, eq);
+				if (eq != std::string::npos and byname.count(name)) {
+					const size_t k = byname.at(name);
+					if (named.count(k)) {
+						throw std::runtime_error(option + " " + v + " : the spectrum " + name + " is given twice");
+					}
+					named[k] = v.substr(eq + 1);
+				} else if (eq != std::string::npos and not isbare(v)) {
+					throw std::runtime_error(option + " " + v + " : there is no spectrum " + name + " in " + c.path + " (the spectra : " + known + ")");
+				} else if (not bare.empty()) {
+					throw std::runtime_error(option + " " + bare + " and " + option + " " + v + " : only one " + what + " without a spectrum name ; give the others as spectrum=" + what + " (the spectra : " + known + ")");
+				} else {
+					bare = v;
 				}
 			}
-			if (theirs.size() > 1) {
-				throw std::runtime_error("-f " + bare + " : the spectra are read from different files (" + known + ") : give spectrum=file for each to replace");
-			}
-			for (size_t k = 0; k < c.spectra.size(); ++k) {
-				if (not named.count(k)) {
+			if (not bare.empty()) {
+				std::vector<size_t> rest;
+				std::set<std::string> theirs;
+				for (size_t k = 0; k < c.spectra.size(); ++k) {
+					if (not named.count(k)) {
+						rest.push_back(k);
+						theirs.insert(c.spectra[k].data.file);
+					}
+				}
+				if (what == "file" and theirs.size() > 1) {
+					throw std::runtime_error(option + " " + bare + " : the spectra are read from different files (" + known + ") : give spectrum=file for each to replace");
+				}
+				if (what == "histogram" and rest.size() > 1) {
+					throw std::runtime_error(option + " " + bare + " : it would be the histogram of " + std::to_string(rest.size()) + " spectra (" + known + ") : give spectrum=histogram for each to replace");
+				}
+				for (size_t k : rest) {
 					named[k] = bare;
 				}
 			}
+			return named;
 		}
-		for (const auto& [k, to] : named) {
+	}
+
+	void OverrideData(Config& c, const std::vector<std::string>& files, const std::vector<std::string>& hists) {
+		std::string bare;
+		// the histograms first : the file's line in the log then names the histogram read
+		const auto newhists = ByName(c, hists, "-H", "histogram", [](const std::string&) { return false; }, bare);
+		for (const auto& [k, to] : newhists) {
+			SpectrumConfig& s = c.spectra[k];
+			if (to.empty()) {
+				throw std::runtime_error("-H : no histogram given for the spectrum " + s.name);
+			}
+			spdlog::info("Data {} : Hist {} replaced by {} (-H), the spectrum still called {}", s.name, s.data.hist, to, s.name);
+			c.dataoverrides.push_back({s.name, "histogram", s.data.hist, to});
+			s.data.hist = to;
+		}
+		const auto newfiles = ByName(c, files, "-f", "file", [](const std::string& v) { return std::filesystem::exists(v); }, bare);
+		for (const auto& [k, to] : newfiles) {
 			SpectrumConfig& s = c.spectra[k];
 			if (to.empty() or not std::filesystem::exists(to)) {
 				throw std::runtime_error("-f : the file " + to + " for the spectrum " + s.name + " does not exist");
@@ -313,7 +335,7 @@ namespace Bayesian {
 					spdlog::info("Data {} : its Background {} is read from {} still (-f replaces the data only)", s.name, b.ref.hist, b.ref.file);
 				}
 			}
-			c.dataoverrides.push_back({s.name, s.data.file, to});
+			c.dataoverrides.push_back({s.name, "file", s.data.file, to});
 			s.data.file = to;
 		}
 	}

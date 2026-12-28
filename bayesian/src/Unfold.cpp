@@ -1105,9 +1105,9 @@ namespace Bayesian {
 		if (not c.dataoverrides.empty()) {
 			std::vector<std::string> lines;
 			for (const auto& o : c.dataoverrides) {
-				lines.push_back(fmt::format("Data {} : {} replaced by {} (-f)", o.spectrum, o.from, o.to));
+				lines.push_back(o.what == "histogram" ? fmt::format("Data {} : Hist {} replaced by {} (-H)", o.spectrum, o.from, o.to) : fmt::format("Data {} : {} replaced by {} (-f)", o.spectrum, o.from, o.to));
 			}
-			text("overrides", "the Data files -f replaced (info/config is as read : give -f again to run it)", lines);
+			text("overrides", "the Data files (-f) and histograms (-H) replaced (info/config is as read : give them again to run it)", lines);
 		}
 		if (not u.floatwarnings.empty()) {
 			text("float_bins", "the counts a float cannot hold, one line per spectrum or background", u.floatwarnings);

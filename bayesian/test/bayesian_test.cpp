@@ -1040,6 +1040,11 @@ namespace {
 					all = all and s.data.file == f.above;
 				}
 				Check(all and c.spectra[1].data.hist == "imo" and c.spectra[1].triangle and c.spectra[0].xrange, "-f file over three spectra of one file : all three replaced, their Hists, Range and Triangle kept");
+				auto h = Bayesian::ParseConfig(CascadeConfig(f, base + "/x.root", fit), "x");
+				Check(Throws([&] { Bayesian::OverrideData(h, {}, {"imo2"}); }, "it would be the histogram of 3 spectra"), "-H histogram over three spectra : refused, the spectra listed");
+				auto g = Bayesian::ParseConfig(CascadeConfig(f, base + "/x.root", fit), "x");
+				Bayesian::OverrideData(g, {"imo=" + f.above}, {"imo=imo2"});
+				Check(g.spectra[1].data.hist == "imo2" and g.spectra[1].data.file == f.above and g.spectra[1].name == "imo" and g.spectra[1].responsehist == "imo" and g.spectra[0].data.hist == "total" and g.spectra[2].data.hist == "c" and g.spectra[0].data.file == f.data and g.dataoverrides.size() == 2, "-f imo=file -H imo=hist : only imo's file and histogram replaced, its Name and ResponseHist kept");
 			}
 			Check(ab.excludeddata.size() == 3 and Near(ab.excludeddata[1], 500.0, 1e-9) and ab.excludeddata[0] == 0.0, "counts above the diagonal are reported (500 in imo)");
 			{
@@ -2166,6 +2171,34 @@ namespace {
 			Check(MacroText(in, "info/overrides") == "Data data : " + f.dir + "/nothere_in_the_config.root replaced by " + copy + " (-f)\n" and o != nullptr and std::string(o->GetTitle()).find("data of " + copy) != std::string::npos, "info/overrides lists the replacement, original/ names the file read");
 			TFile ina((f.dir + "/ov_a.root").c_str(), "READ");
 			Check(ina.Get<TObject>("info/overrides") == nullptr, "without -f : no info/overrides");
+		}
+		// -H : the data under another name in another file : the same weights, the spectrum still called data
+		{
+			const std::string renamed = f.dir + "/renamed.root";
+			{
+				TFile src(f.data.c_str(), "READ");
+				std::unique_ptr<TH1> d(static_cast<TH1*>(src.Get<TH1>("data")->Clone("gated")));
+				d->SetDirectory(nullptr);
+				TFile out(renamed.c_str(), "RECREATE");
+				d->Write();
+			}
+			const std::string extra = "Range: [50, 4000]\nIterations: {Max: 200, Tolerance: 0}\n";
+			const auto u = Bayesian::RunUnfold(Bayesian::ParseConfig(Matrix(f, f.dir + "/ov_a.root", extra), "ov_a"));
+			auto c = Bayesian::ParseConfig(Matrix(f, f.dir + "/ov_h.root", extra), "ov_h");
+			Bayesian::OverrideData(c, {renamed}, {"gated"});
+			Check(c.spectra[0].name == "data" and c.spectra[0].data.hist == "gated" and c.spectra[0].responsehist == "data", "-H gated : the spectrum still called data, its ResponseHist data");
+			const auto v = Bayesian::RunUnfold(c);
+			Check(u.fit.weights == v.fit.weights, "-f -H : the data under another name in another file, the same weights bit for bit");
+			TFile in((f.dir + "/ov_h.root").c_str(), "READ");
+			auto* o = in.Get<TH1>("original/data");
+			Check(in.Get<TH1>("data/data") != nullptr and o != nullptr and std::string(o->GetTitle()).find("gated of " + renamed) != std::string::npos and MacroText(in, "info/overrides") == "Data data : Hist data replaced by gated (-H)\nData data : " + f.data + " replaced by " + renamed + " (-f)\n", "-f -H : the output under the spectrum's name, original/ names gated, info/overrides a line each");
+			auto m = Bayesian::ParseConfig(Matrix(f, f.dir + "/ov_m.root", extra), "ov_m");
+			Bayesian::OverrideData(m, {}, {"nothere"});
+			Check(Throws([&] { Bayesian::RunUnfold(m); }, "there is no nothere in " + f.data), "-H a histogram the file does not have : refused, naming it and the file");
+			auto z = Bayesian::ParseConfig(Matrix(f, f.dir + "/ov_m.root", extra), "ov_m");
+			Check(Throws([&] { Bayesian::OverrideData(z, {}, {"zz=gated"}); }, "there is no spectrum zz"), "-H zz=hist of a spectrum not known : refused");
+			Check(Throws([&] { Bayesian::OverrideData(z, {}, {"data=a", "data=b"}); }, "given twice"), "-H data twice : refused");
+			Check(Throws([&] { Bayesian::OverrideData(z, {}, {"a", "b"}); }, "only one histogram without a spectrum name"), "two bare -H : refused");
 		}
 	}
 
