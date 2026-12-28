@@ -257,6 +257,67 @@ namespace Bayesian {
 		return name;
 	}
 
+	void OverrideData(Config& c, const std::vector<std::string>& files) {
+		if (files.empty()) {
+			return;
+		}
+		std::map<std::string, size_t> byname;
+		std::string known;
+		for (size_t k = 0; k < c.spectra.size(); ++k) {
+			byname[c.spectra[k].name] = k;
+			known += (known.empty() ? "" : ", ") + c.spectra[k].name + " (" + c.spectra[k].data.file + ")";
+		}
+		std::map<size_t, std::string> named;
+		std::string bare;
+		for (const auto& f : files) {
+			const size_t eq = f.find('=');
+			const std::string name = eq == std::string::npos ? std::string() : f.substr(0, eq);
+			if (eq != std::string::npos and byname.count(name)) {
+				const size_t k = byname.at(name);
+				if (named.count(k)) {
+					throw std::runtime_error("-f " + f + " : the spectrum " + name + " is given twice");
+				}
+				named[k] = f.substr(eq + 1);
+			} else if (eq != std::string::npos and not std::filesystem::exists(f)) {
+				throw std::runtime_error("-f " + f + " : there is no spectrum " + name + " in " + c.path + " (the spectra : " + known + ")");
+			} else if (not bare.empty()) {
+				throw std::runtime_error("-f " + bare + " and -f " + f + " : only one file without a spectrum name ; give the others as spectrum=file (the spectra : " + known + ")");
+			} else {
+				bare = f;
+			}
+		}
+		if (not bare.empty()) {
+			std::set<std::string> theirs;
+			for (size_t k = 0; k < c.spectra.size(); ++k) {
+				if (not named.count(k)) {
+					theirs.insert(c.spectra[k].data.file);
+				}
+			}
+			if (theirs.size() > 1) {
+				throw std::runtime_error("-f " + bare + " : the spectra are read from different files (" + known + ") : give spectrum=file for each to replace");
+			}
+			for (size_t k = 0; k < c.spectra.size(); ++k) {
+				if (not named.count(k)) {
+					named[k] = bare;
+				}
+			}
+		}
+		for (const auto& [k, to] : named) {
+			SpectrumConfig& s = c.spectra[k];
+			if (to.empty() or not std::filesystem::exists(to)) {
+				throw std::runtime_error("-f : the file " + to + " for the spectrum " + s.name + " does not exist");
+			}
+			spdlog::info("Data {} : {} replaced by {} (-f), {} read from it", s.name, s.data.file, to, s.data.hist);
+			for (const auto& b : s.backgrounds) {
+				if (b.ref.file == s.data.file) {
+					spdlog::info("Data {} : its Background {} is read from {} still (-f replaces the data only)", s.name, b.ref.hist, b.ref.file);
+				}
+			}
+			c.dataoverrides.push_back({s.name, s.data.file, to});
+			s.data.file = to;
+		}
+	}
+
 	void CheckOutputs(const Config& c) {
 		std::vector<std::pair<std::string, std::string>> inputs;
 		for (const auto& s : c.spectra) {

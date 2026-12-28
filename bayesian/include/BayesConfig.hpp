@@ -160,6 +160,11 @@ namespace Bayesian {
 		bool originals = true;
 		/// the command line GenBayesUnfold was started with, for info/command (empty : not written)
 		std::string command;
+		/// the Data files -f/--file replaced : the spectrum, the file of the config, the file read instead
+		struct DataOverride {
+			std::string spectrum, from, to;
+		};
+		std::vector<DataOverride> dataoverrides;
 		/// the config as it was read
 		std::string text;
 		std::string path;
@@ -176,6 +181,11 @@ namespace Bayesian {
 	/// throws when prefix.root or prefix.log is one of the inputs (the data, a response, a background, the config),
 	/// as the same file on disk (links and ./ included), before anything is written
 	void CheckOutputs(const Config& c);
+	/// -f/--file : each given as file (the Data file of every spectrum not named, which must all share one file) or
+	/// spectrum=file (that spectrum's) ; the Hists, Ranges and Backgrounds stay as the config gives them. Throws on a
+	/// spectrum not known, a spectrum given twice, two bare files, a bare file over spectra of different files, or a
+	/// file that does not exist ; the replacements are logged and kept in c.dataoverrides
+	void OverrideData(Config& c, const std::vector<std::string>& files);
 	/// the windows of s (Width, FWHM x Factor ; Edges as given) from first to past top
 	std::vector<double> WindowEdges(const Config::SumsConfig& s, double first, double top);
 	/// the energies of a text file : numbers separated by blanks, commas or new lines, # to the end of a line a comment

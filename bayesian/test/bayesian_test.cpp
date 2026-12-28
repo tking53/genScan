@@ -1032,6 +1032,15 @@ namespace {
 			std::cout << "dense : " << d.fit.iterations << " iterations (" << d.fit.stop << "), the triangle " << u.fit.iterations << " ; chi2 " << d.fit.chi2.back() << " against " << u.fit.chi2.back() << ", the weights within " << dw << std::endl;
 			Check(same and d.fit.ndf == u.fit.ndf, "Triangle: lower gives the weights, chi2 and ndf of the dense cells (the cells above the diagonal are 0)");
 			const auto ab = Bayesian::RunUnfold(Bayesian::ParseConfig(CascadeConfig(f, base + "/above.root", fit + Simulated, f.above), "above"));
+			{
+				auto c = Bayesian::ParseConfig(CascadeConfig(f, base + "/x.root", fit), "x");
+				Bayesian::OverrideData(c, {f.above});
+				bool all = c.spectra.size() == 3 and c.dataoverrides.size() == 3;
+				for (const auto& s : c.spectra) {
+					all = all and s.data.file == f.above;
+				}
+				Check(all and c.spectra[1].data.hist == "imo" and c.spectra[1].triangle and c.spectra[0].xrange, "-f file over three spectra of one file : all three replaced, their Hists, Range and Triangle kept");
+			}
 			Check(ab.excludeddata.size() == 3 and Near(ab.excludeddata[1], 500.0, 1e-9) and ab.excludeddata[0] == 0.0, "counts above the diagonal are reported (500 in imo)");
 			{
 				TFile in((base + "/above.root").c_str(), "READ");
@@ -2104,6 +2113,62 @@ namespace {
 		Check(Throws([&] { Bayesian::ParseConfig("Data: {File: a, Hist: h}\nResponse: {Mode: Matrix2D, File: m, Hist: m}\nOutput: {Prefix: p, Originals: maybe}\n", "x"); }, "Originals"), "Output.Originals not a bool : an error naming it");
 	}
 
+	/// -f/--file : the Data files replaced, the Hists, Ranges and Backgrounds kept
+	void TestOverrideData(const Files& f) {
+		// two spectra of two files
+		const std::string two = "Data:\n  - {Name: a, File: " + f.data + ", Hist: data}\n  - {Name: b, File: " + f.data2 + ", Hist: data, Range: [50, 4000], Background: {File: " + f.data2 + ", Hist: data}}\nResponse: {Mode: Files, Files: x}\nOutput: " + f.dir + "/ov\n";
+		auto load = [&]() { return Bayesian::ParseConfig(two, "two.yaml"); };
+		{
+			auto c = load();
+			Check(Throws([&] { Bayesian::OverrideData(c, {f.bkg}); }, "the spectra are read from different files"), "-f file over spectra of two files : refused, the files named");
+		}
+		{
+			auto c = load();
+			Bayesian::OverrideData(c, {"b=" + f.bkg});
+			Check(c.spectra[0].data.file == f.data and c.spectra[1].data.file == f.bkg and c.spectra[1].data.hist == "data" and c.spectra[1].xrange and c.spectra[1].backgrounds.size() == 1 and c.spectra[1].backgrounds[0].ref.file == f.data2 and c.dataoverrides.size() == 1 and c.dataoverrides[0].from == f.data2, "-f b=file : only b's Data file replaced, its Hist, Range and Background (in the old file) kept");
+		}
+		{
+			auto c = load();
+			Bayesian::OverrideData(c, {"a=" + f.bkg, f.list});
+			Check(c.spectra[0].data.file == f.bkg and c.spectra[1].data.file == f.list and c.dataoverrides.size() == 2, "-f a=file and a bare file : the bare one for the spectrum not named");
+		}
+		{
+			auto c = load();
+			Bayesian::OverrideData(c, {});
+			Check(c.spectra[0].data.file == f.data and c.dataoverrides.empty(), "no -f : nothing replaced");
+		}
+		{
+			auto c = load();
+			Check(Throws([&] { Bayesian::OverrideData(c, {"z=" + f.bkg}); }, "there is no spectrum z"), "-f z=file of a spectrum not known : refused, the spectra listed");
+			Check(Throws([&] { Bayesian::OverrideData(c, {"a=" + f.bkg, "a=" + f.list}); }, "given twice"), "-f a twice : refused");
+			Check(Throws([&] { Bayesian::OverrideData(c, {f.bkg, f.list}); }, "only one file without a spectrum name"), "two bare -f : refused");
+			Check(Throws([&] { Bayesian::OverrideData(c, {"a=" + f.dir + "/nothere.root"}); }, "does not exist"), "-f of a file that does not exist : refused");
+		}
+		// the output given as the new data file : refused by the output check
+		{
+			std::filesystem::copy_file(f.data, f.dir + "/ov.root", std::filesystem::copy_options::overwrite_existing);
+			auto c = load();
+			Bayesian::OverrideData(c, {"a=" + f.dir + "/ov.root"});
+			Check(Throws([&] { Bayesian::CheckOutputs(c); }, "is the Data file of a"), "-f the output file : refused by the output check");
+		}
+		// a copy of the data in another file : the same weights, info/overrides, original/ names the copy
+		{
+			const std::string copy = f.dir + "/data_copy.root";
+			std::filesystem::copy_file(f.data, copy, std::filesystem::copy_options::overwrite_existing);
+			const std::string extra = "Range: [50, 4000]\nIterations: {Max: 200, Tolerance: 0}\n";
+			const auto u = Bayesian::RunUnfold(Bayesian::ParseConfig(Matrix(f, f.dir + "/ov_a.root", extra), "ov_a"));
+			auto c = Bayesian::ParseConfig(Matrix(f, f.dir + "/ov_b.root", extra, f.dir + "/nothere_in_the_config.root"), "ov_b");
+			Bayesian::OverrideData(c, {copy});
+			const auto v = Bayesian::RunUnfold(c);
+			Check(u.fit.weights == v.fit.weights, "-f a copy of the data : the same weights, bit for bit (the config's own file need not exist)");
+			TFile in((f.dir + "/ov_b.root").c_str(), "READ");
+			auto* o = in.Get<TH1>("original/data");
+			Check(MacroText(in, "info/overrides") == "Data data : " + f.dir + "/nothere_in_the_config.root replaced by " + copy + " (-f)\n" and o != nullptr and std::string(o->GetTitle()).find("data of " + copy) != std::string::npos, "info/overrides lists the replacement, original/ names the file read");
+			TFile ina((f.dir + "/ov_a.root").c_str(), "READ");
+			Check(ina.Get<TObject>("info/overrides") == nullptr, "without -f : no info/overrides");
+		}
+	}
+
 	void TestNotFinite(const Files& f) {
 		const std::string dir = f.dir;
 		auto text = [&](const std::string& name, const std::string& extra) {
@@ -2772,6 +2837,7 @@ int main() {
 	TestStatesX(f);
 	TestNotFinite(f);
 	TestOriginals(f);
+	TestOverrideData(f);
 	if (std::getenv("GENBAYES_TEST_KEEP")) {
 		std::cout << "the test files are kept in " << dir << std::endl;
 	} else {

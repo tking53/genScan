@@ -1102,6 +1102,13 @@ namespace Bayesian {
 		if (not c.command.empty()) {
 			text("command", "the command line", {c.command});
 		}
+		if (not c.dataoverrides.empty()) {
+			std::vector<std::string> lines;
+			for (const auto& o : c.dataoverrides) {
+				lines.push_back(fmt::format("Data {} : {} replaced by {} (-f)", o.spectrum, o.from, o.to));
+			}
+			text("overrides", "the Data files -f replaced (info/config is as read : give -f again to run it)", lines);
+		}
 		if (not u.floatwarnings.empty()) {
 			text("float_bins", "the counts a float cannot hold, one line per spectrum or background", u.floatwarnings);
 		}

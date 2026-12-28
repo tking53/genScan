@@ -23,12 +23,14 @@
 
 int main(int argc, char* argv[]) {
 	std::string config, output;
+	std::vector<std::string> files;
 	// clang-format off
 	boost::program_options::options_description options("GenBayesUnfold options");
 	options.add_options()
 		("help,h", "produce help message")
 		("config,c", boost::program_options::value<std::string>(&config), "the yaml config")
 		("output,o", boost::program_options::value<std::string>(&output), "the output prefix : prefix.root and prefix.log (instead of the config's Output)")
+		("file,f", boost::program_options::value<std::vector<std::string>>(&files)->composing(), "the data file instead of the config's (the same Hist) : file for every spectrum, or spectrum=file, repeatable ; the backgrounds and responses are not replaced")
 		;
 	// clang-format on
 	boost::program_options::positional_options_description p;
@@ -46,7 +48,7 @@ int main(int argc, char* argv[]) {
 		if (vm.count("help") or config.empty()) {
 			std::ostringstream text;
 			text << options;
-			spdlog::info("GenBayesUnfold -c config.yaml [-o prefix]\n{}", text.str());
+			spdlog::info("GenBayesUnfold -c config.yaml [-o prefix] [-f file | -f spectrum=file ...]\n{}", text.str());
 			return vm.count("help") ? EXIT_SUCCESS : EXIT_FAILURE;
 		}
 		Bayesian::Config c = Bayesian::LoadConfig(config);
@@ -61,6 +63,7 @@ int main(int argc, char* argv[]) {
 		if (c.output.empty()) {
 			throw std::runtime_error(config + " : no Output in the config and no -o given");
 		}
+		Bayesian::OverrideData(c, files);
 		// before the log is opened : neither output may be an input
 		Bayesian::CheckOutputs(c);
 		{
