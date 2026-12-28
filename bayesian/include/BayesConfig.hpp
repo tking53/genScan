@@ -155,6 +155,11 @@ namespace Bayesian {
 		ComputeOptions compute;
 		/// the prefix of the output : prefix.root and prefix.log (a .root given is taken off)
 		std::string output;
+		/// Output.Originals : each data spectrum and background histogram as read, whole, in original/ and
+		/// original_background/ (on by default)
+		bool originals = true;
+		/// the command line GenBayesUnfold was started with, for info/command (empty : not written)
+		std::string command;
 		/// the config as it was read
 		std::string text;
 		std::string path;

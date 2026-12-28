@@ -36,7 +36,7 @@ History: {Every: 10}                         # optional : keep the weights every
 WriteResponses: true                         # optional (false) : responses/, each response times its weight
 Compute: {Device: auto, Platform: 0, Index: 0}   # optional : auto (a GPU when there is one), cpu or gpu
                                              # Storage: auto, dense or sparse (the responses on the GPU, by runs)
-Output: unfold                               # the prefix : unfold.root and unfold.log
+Output: unfold                               # the prefix : unfold.root and unfold.log ; or {Prefix: unfold, Originals: false}
 ```
 
 A list of TH1 instead of a matrix, each tagged by a value (a level energy, ...) ; without Tag a response is tagged by its place in the list (from 1) :
@@ -120,8 +120,10 @@ Per spectrum `<name>` (TH1, or TH2 for a TH2 spectrum ; the cells left out by Tr
 | name | what |
 |---|---|
 | data/&lt;name&gt; | the data in Range |
+| original/&lt;name&gt; | the data histogram as read, whole : every bin (not cut to Range, nor masked by Triangle), the under- and overflow, the errors, its type and axis titles ; its title names the histogram and the file. Each spectrum has its own, also when several come from one histogram |
 | background/&lt;name&gt; | the background as fitted, in Range : the fixed components and the free scales times theirs (with Background) |
 | background_components/&lt;name&gt;/&lt;N&gt;_&lt;hist&gt; | each component as fitted (times its factor or its scale), when a spectrum has several |
+| original_background/&lt;name&gt;/&lt;N&gt;_&lt;hist&gt; | each background histogram of the spectrum as read, whole, as original/ (N its place in the spectrum's Background) |
 | folded/&lt;name&gt; | the response functions times their weights, with the background : the fit of the data |
 | chi2_bins/&lt;name&gt; | signed chi2 per bin, sign(d - f) (d - f)^2 / f : positive where the data are above the fit (it underpredicts), negative where below |
 | deviance_bins/&lt;name&gt; | signed Poisson deviance per bin, sign(d - f) 2 (f - d + d ln(d / f)) |
@@ -153,8 +155,14 @@ For the states and the fit :
 | scale_&lt;name&gt; | each free scale (TParameter&lt;double&gt;) |
 | scale_history | the free scales against iteration (THStack of S_&lt;name&gt;) |
 | covariance | the covariance of the weights, by state number, the free scales after the response functions, labelled (with Replicas, up to 2000) |
-| config | the yaml config as it was read (TNamed) |
-| result | the iterations, why it stopped, chi2 and ndf, the chi2 of each spectrum, the scales, the priors' share of chi2 (TNamed) |
+| info/config | the yaml config as it was read, line by line (TMacro) |
+| info/command | the command line GenBayesUnfold was started with (TMacro) |
+| info/result | the iterations, why it stopped, chi2 and ndf, the chi2 of each spectrum, the scales, the priors' share of chi2, one line each (TMacro) |
+| info/float_bins | the counts a float cannot hold (TMacro, see below ; absent when there are none) |
+
+The texts of info/ are TMacros : double-clicked in a TBrowser, or `info/config->Print()`, they print ; `info/config->SaveSource("again.yaml")` writes the config out as a file that runs again (the same fit, bit for bit, with the same input files). Outputs older than these kept config, result and float_bins as TNamed in the top directory (the text in their title, the result one line with " ; " between the parts).
+
+**Output** is the prefix, or a map : `Output: {Prefix: unfold, Originals: false}`. **Originals** (true by default) writes original/ and original_background/ ; they cost the size of the input histograms (compressed, so little for sparse ones), and the log says the size of any above 100 MB before compression : `Originals: false` leaves them out for a very large TH2.
 
 ## Where it runs (Compute)
 
@@ -266,7 +274,7 @@ A good prior is what the continuum needs ; a two-pass prior is not one : it give
 
 **Pearson's chi2 or the Poisson deviance (Iterations.Chi2).** By default the fit's statistic is Pearson's chi2, sum of (d - f)^2 / f over the cells with f > 0. `Iterations: {Chi2: deviance}` makes it the Poisson deviance, 2 sum of (f - d + d ln(d / f)) (2 f where d = 0), over the same cells : the statistic each iteration reports, the Tolerance, the Chi2Target, the replicas' stops and their `chi2` in the tree, `chi2_iter` and `chi2_iter_spectra`. Richardson-Lucy is the EM algorithm of the Poisson likelihood and the deviance is -2 times its log (plus a constant), so it never rises from one iteration to the next : a Tolerance on it watches what the iterations improve. Pearson's chi2 has no such rule and spikes where the fit is near 0 (tails, cells of few counts). Whichever drives the fit, both are given at the end (in double, in the result and the log), and each cell's term is written to chi2_bins and deviance_bins. Written directly the deviance's two large parts nearly cancel where d is near f (in float, 12 % of a cell's term for 10^6 counts within 0.1 %) : it is computed as 2 f g(x), x = (d - f) / f, g(x) = (1 + x) ln(1 + x) - x by its series for |x| < 0.05 and log1p beyond, on the CPU and the GPU (within 1e-5 of the CPU's double on the tests, with cells of 10^7 counts).
 
-**Counts a float cannot hold.** The GPU holds the data, the fixed background and the background histograms in float, which holds whole counts exactly only up to 2^24 = 16 777 216 per bin : above that it rounds (to even counts up to 33 554 432, to multiples of 8 near 10^8). There is no double on the GPU (the M1's OpenCL has none, and GenBayesUnfold must run there), so when a bin is above 2^24 on the GPU the log warns, per spectrum or background : how many bins, the largest count, up to five of them by their x (and y), and the largest rounding in counts and as a fraction of that bin's statistical error (the root of its counts : 1 count against about 5000 for 2.5 x 10^7). The replicas' Poisson copies of those bins round the same way. A data or background histogram stored as TH1F / TH2F was rounded in its file already : that is warned on any device, the CPU too. The warnings are also written to the output as the TNamed `float_bins` (absent when there are none). `Compute: {Device: cpu}` keeps such counts exact (double).
+**Counts a float cannot hold.** The GPU holds the data, the fixed background and the background histograms in float, which holds whole counts exactly only up to 2^24 = 16 777 216 per bin : above that it rounds (to even counts up to 33 554 432, to multiples of 8 near 10^8). There is no double on the GPU (the M1's OpenCL has none, and GenBayesUnfold must run there), so when a bin is above 2^24 on the GPU the log warns, per spectrum or background : how many bins, the largest count, up to five of them by their x (and y), and the largest rounding in counts and as a fraction of that bin's statistical error (the root of its counts : 1 count against about 5000 for 2.5 x 10^7). The replicas' Poisson copies of those bins round the same way. A data or background histogram stored as TH1F / TH2F was rounded in its file already : that is warned on any device, the CPU too. The warnings are also written to the output as the TMacro `info/float_bins`, one line each (absent when there are none). `Compute: {Device: cpu}` keeps such counts exact (double).
 
 **Integers on the GPU.** The kernels hold bins, states, rows and the places of the values in a chunk in an int ; the host checks each fits (with room for a loop's last step) and stops with a message naming `Compute: {Device: cpu}` when one does not, so nothing wraps. Every index that multiplies two of them is computed in 64 bits. At most about 2.1 x 10^9 bins x replicas at once (Batch), far above any spectrum now.
 

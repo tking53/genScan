@@ -546,7 +546,7 @@ namespace Bayesian {
 		}
 
 		/// the segment of a data spectrum, its data and background
-		Segment MakeSegment(const SpectrumConfig& sc, const TH1& data, std::vector<double>& d, std::vector<double>& bg, double& above, std::vector<BackgroundComponent>& comps) {
+		Segment MakeSegment(const SpectrumConfig& sc, const TH1& data, std::vector<double>& d, std::vector<double>& bg, double& above, std::vector<BackgroundComponent>& comps, bool keep) {
 			Segment s;
 			s.name = sc.name;
 			s.dim = data.GetDimension();
@@ -624,6 +624,9 @@ namespace Bayesian {
 					for (size_t i = 0; i < comp.raw.size(); ++i) {
 						bg[i] += bc.factor * comp.raw[i];
 					}
+				}
+				if (keep) {
+					comp.original = std::shared_ptr<const TH1>(b.release());
 				}
 				comps.push_back(std::move(comp));
 			}
@@ -739,7 +742,7 @@ namespace Bayesian {
 			std::vector<double> d, bg;
 			double above = 0.0;
 			std::vector<BackgroundComponent> comps;
-			Segment s = MakeSegment(sc, *data, d, bg, above, comps);
+			Segment s = MakeSegment(sc, *data, d, bg, above, comps, c.originals);
 			if (bg.empty() and not comps.empty()) {
 				// only free components : the fixed part is 0, but the segment has a background
 				bg.assign(d.size(), 0.0);
@@ -1002,6 +1005,12 @@ namespace Bayesian {
 		}
 		if (not c.simulated.given) {
 			spdlog::info("no Simulated : the incident counts and the feeding take the same number of simulated events for every response");
+		}
+		// the data as read, whole, for original/ in the output
+		if (c.originals) {
+			for (auto& d : datas) {
+				set.originals.push_back(std::shared_ptr<const TH1>(d.release()));
+			}
 		}
 		return set;
 	}

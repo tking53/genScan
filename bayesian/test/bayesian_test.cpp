@@ -8,6 +8,7 @@
 #include <iostream>
 #include <memory>
 #include <random>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -19,7 +20,8 @@
 #include <TH2D.h>
 #include <THStack.h>
 #include <TList.h>
-#include <TNamed.h>
+#include <TMacro.h>
+#include <TObjString.h>
 #include <TParameter.h>
 #include <TTree.h>
 
@@ -219,7 +221,7 @@ namespace {
 		}
 		std::mt19937_64 rng(4242);
 		const auto t = Truth();
-		TH1D d("data", "", NX, 0, XMAX), b("bkg", "", NX, 0, XMAX), d2("data", "", NX, 0, XMAX);
+		TH1D d("data", "the data;E (keV);counts", NX, 0, XMAX), b("bkg", "", NX, 0, XMAX), d2("data", "", NX, 0, XMAX);
 		for (int i = 0; i < NX; ++i) {
 			double mu = 0.0;
 			for (int j = 0; j < NY; ++j) {
@@ -293,6 +295,55 @@ namespace {
 		return o;
 	}
 
+	/// the lines of a TMacro of the output (info/config, info/result, ...), joined by new lines ; empty when it is not there
+	std::string MacroText(TFile& in, const std::string& name, bool* found = nullptr) {
+		auto* m = in.Get<TMacro>(name.c_str());
+		if (found != nullptr) {
+			*found = m != nullptr;
+		}
+		std::string s;
+		if (m == nullptr) {
+			return s;
+		}
+		TIter next(m->GetListOfLines());
+		while (auto* l = static_cast<TObjString*>(next())) {
+			s += l->GetString().Data();
+			s += "\n";
+		}
+		return s;
+	}
+
+	/// the histogram name of file : every cell (under- and overflow too), its error, its axes and its class are those of h
+	bool SameHist(TFile& in, const std::string& name, const std::string& file, const std::string& hist) {
+		auto* a = in.Get<TH1>(name.c_str());
+		TFile src(file.c_str(), "READ");
+		auto* b = src.Get<TH1>(hist.c_str());
+		if (a == nullptr or b == nullptr or std::string(a->ClassName()) != b->ClassName() or a->GetNcells() != b->GetNcells() or a->GetDimension() != b->GetDimension()) {
+			std::cout << "  (" << name << " : " << (a ? a->ClassName() : "missing") << " against " << (b ? b->ClassName() : "missing") << ")" << std::endl;
+			return false;
+		}
+		for (int i = 0; i < a->GetNcells(); ++i) {
+			if (a->GetBinContent(i) != b->GetBinContent(i) or a->GetBinError(i) != b->GetBinError(i)) {
+				std::cout << "  (" << name << " : cell " << i << " " << a->GetBinContent(i) << " against " << b->GetBinContent(i) << ")" << std::endl;
+				return false;
+			}
+		}
+		const TAxis* ax[] = {a->GetXaxis(), a->GetYaxis()};
+		const TAxis* bx[] = {b->GetXaxis(), b->GetYaxis()};
+		for (int d = 0; d < a->GetDimension() and d < 2; ++d) {
+			if (std::string(ax[d]->GetTitle()) != bx[d]->GetTitle()) {
+				std::cout << "  (" << name << " : the axis title " << ax[d]->GetTitle() << " against " << bx[d]->GetTitle() << ")" << std::endl;
+				return false;
+			}
+			for (int i = 1; i <= ax[d]->GetNbins() + 1; ++i) {
+				if (ax[d]->GetBinLowEdge(i) != bx[d]->GetBinLowEdge(i)) {
+					return false;
+				}
+			}
+		}
+		return true;
+	}
+
 	bool Throws(const std::function<void()>& f, const std::string& part) {
 		try {
 			f();
@@ -337,7 +388,8 @@ namespace {
 		auto* resp = in.Get<TH2D>("response/data");
 		auto* chi = in.Get<TH1D>("chi2_bins/data");
 		auto* g = in.Get<TGraph>("chi2_iter");
-		Check(data and folded and resp and chi and g and in.Get<THStack>("weights_history") and in.Get<TNamed>("config") and in.Get<TNamed>("result") and in.Get<TH1D>("unfolded") and in.Get<TH1D>("responses/R_8/data"), "the output has data, folded, response, chi2_bins, chi2_iter, weights_history, unfolded, responses/R_N, config, result");
+		Check(data and folded and resp and chi and g and in.Get<THStack>("weights_history") and in.Get<TMacro>("info/config") and in.Get<TMacro>("info/result") and in.Get<TH1D>("unfolded") and in.Get<TH1D>("responses/R_8/data"), "the output has data, folded, response, chi2_bins, chi2_iter, weights_history, unfolded, responses/R_N, info/config, info/result");
+		Check(in.Get<TObject>("config") == nullptr and in.Get<TObject>("result") == nullptr, "nothing of the config or the result is left in the top directory");
 		if (not (data and folded and resp and chi and g)) {
 			return;
 		}
@@ -981,6 +1033,12 @@ namespace {
 			Check(same and d.fit.ndf == u.fit.ndf, "Triangle: lower gives the weights, chi2 and ndf of the dense cells (the cells above the diagonal are 0)");
 			const auto ab = Bayesian::RunUnfold(Bayesian::ParseConfig(CascadeConfig(f, base + "/above.root", fit + Simulated, f.above), "above"));
 			Check(ab.excludeddata.size() == 3 and Near(ab.excludeddata[1], 500.0, 1e-9) and ab.excludeddata[0] == 0.0, "counts above the diagonal are reported (500 in imo)");
+			{
+				TFile in((base + "/above.root").c_str(), "READ");
+				auto* d = in.Get<TH2D>("data/imo");
+				auto* o = in.Get<TH2>("original/imo");
+				Check(SameHist(in, "original/imo", f.above, "imo") and SameHist(in, "original/total", f.above, "total") and SameHist(in, "original/c", f.above, "c") and d != nullptr and o != nullptr and Near(o->Integral() - d->Integral(), 500.0, 1e-6), "a TH2 with Triangle : original/imo is the histogram as read (the 500 counts above the diagonal in it, not in data/imo), and the TH1 too");
+			}
 			bool same2 = true;
 			for (size_t j = 0; j < m; ++j) {
 				same2 = same2 and Near(ab.fit.weights[j], u.fit.weights[j], 1e-6 * std::max(1.0, u.fit.weights[j]));
@@ -1194,6 +1252,7 @@ namespace {
 			TFile in((f.dir + "/bg_group.root").c_str(), "READ");
 			auto* st = in.Get<TTree>("scales");
 			Check(st and st->GetEntries() == 1 and in.Get<TParameter<double>>("scale_room") and in.Get<THStack>("scale_history") and in.Get<TH1D>("background/a"), "the output : the scales tree, scale_room, scale_history, background/<spectrum>");
+			Check(SameHist(in, "original/a", b.data2d, "data2") and SameHist(in, "original/b", b.data2d, "data2") and SameHist(in, "original_background/a/1_room2", b.room, "room2") and SameHist(in, "original_background/b/1_room2", b.room, "room2"), "two spectra of one histogram : original/a and original/b each the whole histogram, and each its background in original_background/");
 		}
 		// several components : background_components/ ; the weights tree leaves the scales out
 		{
@@ -1993,6 +2052,58 @@ namespace {
 
 	/// a fit no longer finite (data reached only by tails of 1e-300) refused with the bins named, on the CPU and the GPU,
 	/// Pearson and the deviance, a batch ; tails within range warned of and fitted ; a good fit without the warning
+	/// original/ and original_background/ : the histograms as read ; Output: {Originals: false} ; info/ : the config, the
+	/// command, the result
+	void TestOriginals(const Files& f) {
+		const std::string out = f.dir + "/orig.root";
+		const std::string text = Matrix(f, out, "Range: [50, 4000]\nBackground: {File: " + f.bkg + ", Hist: bkg}\nIterations: {Max: 200, Tolerance: 0}\n");
+		auto c = Bayesian::ParseConfig(text, "orig.yaml");
+		c.command = "GenBayesUnfold -c 'orig yaml'";
+		const auto u = Bayesian::RunUnfold(c);
+		std::string saved = f.dir + "/orig_again.yaml";
+		{
+			TFile in(out.c_str(), "READ");
+			auto* d = in.Get<TH1D>("data/data");
+			Check(SameHist(in, "original/data", f.data, "data") and SameHist(in, "original_background/data/1_bkg", f.bkg, "bkg") and d != nullptr and d->GetNbinsX() == 395, "original/data and original_background/data/1_bkg are the histograms as read (every bin, the under- and overflow, the errors) ; data/data is its Range");
+			auto* o = in.Get<TH1>("original/data");
+			Check(o != nullptr and std::string(o->GetTitle()).find("data of " + f.data + ", as read") != std::string::npos, "original/ names the histogram and the file it came from");
+			bool found = false;
+			Check(MacroText(in, "info/config", &found) == text + (text.back() == '\n' ? "" : "\n") and found, "info/config : the config text as read, line by line");
+			Check(MacroText(in, "info/command") == "GenBayesUnfold -c 'orig yaml'\n", "info/command : the command line");
+			const std::string res = MacroText(in, "info/result");
+			Check(res.find(" iterations, stopped by ") != std::string::npos and res.find("\n") != res.size() - 1, "info/result : the result, a line per part");
+			Check(in.Get<TObject>("config") == nullptr and in.Get<TObject>("result") == nullptr, "no config or result in the top directory");
+			auto* m = in.Get<TMacro>("info/config");
+			if (m != nullptr) {
+				m->SaveSource(saved.c_str());
+			}
+		}
+		// the config SaveSource writes out runs again to the same weights
+		{
+			std::ifstream again(saved);
+			std::stringstream s;
+			s << again.rdbuf();
+			std::string t2 = s.str();
+			t2.replace(t2.find(out), out.size(), f.dir + "/orig_again.root");
+			const auto v = Bayesian::RunUnfold(Bayesian::ParseConfig(t2, saved));
+			bool same = v.fit.weights.size() == u.fit.weights.size();
+			for (size_t j = 0; same and j < v.fit.weights.size(); ++j) {
+				same = v.fit.weights[j] == u.fit.weights[j];
+			}
+			Check(same, "info/config written out by SaveSource runs again to the same weights, bit for bit");
+		}
+		{
+			const std::string off = f.dir + "/orig_off.root";
+			std::string t3 = text;
+			t3.replace(t3.find("Output: " + out), 8 + out.size(), "Output: {Prefix: " + f.dir + "/orig_off, Originals: false}");
+			const auto w = Bayesian::RunUnfold(Bayesian::ParseConfig(t3, "off.yaml"));
+			TFile in(off.c_str(), "READ");
+			Check(not in.IsZombie() and in.Get<TH1D>("data/data") != nullptr and in.GetDirectory("original") == nullptr and in.GetDirectory("original_background") == nullptr and in.Get<TMacro>("info/config") != nullptr, "Output: {Prefix, Originals: false} : written to the prefix, no original/ or original_background/");
+			Check(w.fit.weights == u.fit.weights, "Originals: false does not change the fit");
+		}
+		Check(Throws([&] { Bayesian::ParseConfig("Data: {File: a, Hist: h}\nResponse: {Mode: Matrix2D, File: m, Hist: m}\nOutput: {Prefix: p, Originals: maybe}\n", "x"); }, "Originals"), "Output.Originals not a bool : an error naming it");
+	}
+
 	void TestNotFinite(const Files& f) {
 		const std::string dir = f.dir;
 		auto text = [&](const std::string& name, const std::string& extra) {
@@ -2104,8 +2215,9 @@ namespace {
 			TFile in((dir + "/lv_model.root").c_str(), "READ");
 			auto* ps = in.Get<TH1D>("pseudo_feeding");
 			auto* lu = in.Get<TTree>("levels_used");
-			auto* res = in.Get<TNamed>("result");
-			const bool ok = ps != nullptr and lu != nullptr and res != nullptr and Near(ps->Integral(), 1.0, 1e-9) and lu->GetEntries() == NY and Near(ps->GetBinContent(ps->FindBin(2500.0)), 0.5 * mo.values.feeding[2], 1e-12) and std::string(res->GetTitle()).find("Levels : 2 discrete levels") != std::string::npos;
+			bool hasres = false;
+			const std::string restext = MacroText(in, "info/result", &hasres);
+			const bool ok = ps != nullptr and lu != nullptr and hasres and Near(ps->Integral(), 1.0, 1e-9) and lu->GetEntries() == NY and Near(ps->GetBinContent(ps->FindBin(2500.0)), 0.5 * mo.values.feeding[2], 1e-12) and restext.find("Levels : 2 discrete levels") != std::string::npos;
 			Check(ok, "Levels : pseudo_feeding (a pseudo-level's feeding half on each of its two levels, sum 1), levels_used, the result");
 		}
 		// the rules
@@ -2285,7 +2397,8 @@ namespace {
 		{
 			TFile in((dir + "/pr_truth.root").c_str(), "READ");
 			auto* ps = in.Get<TH1D>("prior_start");
-			auto* res = in.Get<TNamed>("result");
+			bool hasres = false;
+			const std::string restext = MacroText(in, "info/result", &hasres);
 			const auto t = Truth();
 			bool shape = ps != nullptr;
 			double mean = 0.0;
@@ -2297,7 +2410,7 @@ namespace {
 				const double expect = (t[j] > 0.0 ? t[j] : 1.0e-3 * mean) / t[7];
 				shape = Near(ps->GetBinContent(j + 1) / ps->GetBinContent(8), expect, 1e-12 * expect);
 			}
-			Check(shape and res != nullptr and std::string(res->GetTitle()).find("started from Prior truth") != std::string::npos and std::string(res->GetTitle()).find("16 levels at its floor") != std::string::npos, "Prior : prior_start holds its shape with the floor (1e-3 of the mean), the result names it");
+			Check(shape and hasres and restext.find("started from Prior truth") != std::string::npos and restext.find("16 levels at its floor") != std::string::npos, "Prior : prior_start holds its shape with the floor (1e-3 of the mean), the result names it");
 		}
 		Check(Throws([&] { run("pr_f0", it + prior("truth", ", Floor: 0")); }, "Prior.Floor above 0"), "Prior Floor 0 with levels at 0 : refused");
 		{
@@ -2406,8 +2519,9 @@ namespace {
 		Check(down and dv.fit.weights == p0.fit.weights and Near(segs, dv.poissondeviance, 1e-9 * dv.poissondeviance) and Near(dv.fit.chi2.back(), dv.poissondeviance, 1e-9 * dv.poissondeviance) and Near(p0.pearsonchi2, p0.fit.chi2.back(), 1e-9 * p0.pearsonchi2) and Near(dv.pearsonchi2, p0.pearsonchi2, 1e-12 * p0.pearsonchi2), "Iterations.Chi2 deviance on the CPU : never rising, the same weights (no stop on it), the spectra's deviances sum to it, both statistics at the end");
 		{
 			TFile in((dir + "/dv.root").c_str(), "READ");
-			auto* res = in.Get<TNamed>("result");
-			Check(in.GetDirectory("deviance_bins") != nullptr and in.GetDirectory("chi2_bins") != nullptr and res != nullptr and std::string(res->GetTitle()).find("the Poisson deviance") != std::string::npos, "Iterations.Chi2 deviance : deviance_bins and chi2_bins written, the result names the deviance");
+			bool hasres = false;
+			const std::string restext = MacroText(in, "info/result", &hasres);
+			Check(in.GetDirectory("deviance_bins") != nullptr and in.GetDirectory("chi2_bins") != nullptr and hasres and restext.find("the Poisson deviance") != std::string::npos, "Iterations.Chi2 deviance : deviance_bins and chi2_bins written, the result names the deviance");
 		}
 		// the stops on the deviance
 		const auto tol = run("dv_tol", "Iterations: {Max: 20000, Tolerance: 1.0e-7, Chi2: deviance}\n");
@@ -2508,7 +2622,7 @@ namespace {
 		};
 		auto named = [](const std::string& path) {
 			TFile in(path.c_str(), "READ");
-			return in.Get<TNamed>("float_bins") != nullptr;
+			return in.Get<TMacro>("info/float_bins") != nullptr;
 		};
 		// the CPU, a TH1D : nothing to say
 		const auto cpu = Bayesian::RunUnfold(Bayesian::ParseConfig(Matrix(f, dir + "/fb_cpu.root", it, bigd), "fb_cpu"));
@@ -2657,6 +2771,7 @@ int main() {
 	TestLevels(f, dir);
 	TestStatesX(f);
 	TestNotFinite(f);
+	TestOriginals(f);
 	if (std::getenv("GENBAYES_TEST_KEEP")) {
 		std::cout << "the test files are kept in " << dir << std::endl;
 	} else {

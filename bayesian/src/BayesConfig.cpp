@@ -805,8 +805,20 @@ namespace Bayesian {
 				}
 			}
 		}
+		// Output : the prefix, or {Prefix: ..., Originals: true|false}
 		if (doc["Output"]) {
-			c.output = OutputPrefix(Value<std::string>(doc, "Output", "", path));
+			const YAML::Node out = doc["Output"];
+			if (out.IsMap()) {
+				CheckKeys(out, {"Prefix", "Originals"}, "Output", path);
+				if (out["Prefix"]) {
+					c.output = OutputPrefix(Value<std::string>(out, "Prefix", "Output.", path));
+				}
+				if (out["Originals"]) {
+					c.originals = Value<bool>(out, "Originals", "Output.", path);
+				}
+			} else {
+				c.output = OutputPrefix(Value<std::string>(doc, "Output", "", path));
+			}
 		}
 		return c;
 	}

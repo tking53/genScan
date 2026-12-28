@@ -50,6 +50,11 @@ int main(int argc, char* argv[]) {
 			return vm.count("help") ? EXIT_SUCCESS : EXIT_FAILURE;
 		}
 		Bayesian::Config c = Bayesian::LoadConfig(config);
+		for (int ii = 0; ii < argc; ++ii) {
+			const std::string a = argv[ii];
+			const bool quote = a.empty() or a.find_first_of(" \t'\"\\$") != std::string::npos;
+			c.command += (ii == 0 ? "" : " ") + (quote ? "'" + a + "'" : a);
+		}
 		if (not output.empty()) {
 			c.output = Bayesian::OutputPrefix(output);
 		}

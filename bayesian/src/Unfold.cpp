@@ -7,18 +7,20 @@
 #include <memory>
 #include <random>
 #include <set>
+#include <sstream>
 #include <stdexcept>
 
 #include <spdlog/spdlog.h>
 #include <spdlog/fmt/ranges.h>
 
+#include <TArrayF.h>
 #include <TDirectory.h>
 #include <TFile.h>
 #include <TGraph.h>
 #include <TH1D.h>
 #include <TH2D.h>
 #include <THStack.h>
-#include <TNamed.h>
+#include <TMacro.h>
 #include <TParameter.h>
 #include <TTree.h>
 
@@ -589,6 +591,38 @@ namespace Bayesian {
 			auto d = SegmentHist(s, s.name, "the data " + s.name + " (its Range" + std::string(s.triangle ? ", y <= x" : "") + ")", set.GetData());
 			d->Sumw2();
 			d->Write();
+			// the histograms as read, whole : every bin, the under- and overflow, the errors, the type
+			if (c.originals) {
+				auto original = [&](const TH1& h, const std::string& name, const std::string& hist, const std::string& file, const std::string& what) {
+					std::unique_ptr<TH1> o(static_cast<TH1*>(h.Clone(name.c_str())));
+					o->SetDirectory(nullptr);
+					// no ; in the title : ROOT would read the rest as the axis titles
+					const std::string title = h.GetTitle();
+					o->SetTitle(fmt::format("{}{}({} of {}, as read, the whole histogram : {})", title, title.empty() ? "" : " ", hist, file, what).c_str());
+					const double mb = static_cast<double>(o->GetNcells()) * (dynamic_cast<const TArrayF*>(o.get()) != nullptr ? 4.0 : 8.0) / 1.0e6;
+					if (mb > 100.0) {
+						spdlog::info("{} : {} cells, {:.0f} MB before compression (Output: {{Originals: false}} leaves the originals out)", name, o->GetNcells(), mb);
+					}
+					o->Write();
+				};
+				if (k < set.originals.size() and set.originals[k]) {
+					dir("original")->cd();
+					original(*set.originals[k], s.name, c.spectra[k].data.hist, c.spectra[k].data.file, "data/" + s.name + " is its Range");
+				}
+				size_t q = 0;
+				for (const auto& comp : set.components) {
+					if (comp.segment != k) {
+						continue;
+					}
+					++q;
+					if (comp.original) {
+						TDirectory* od = dir("original_background");
+						TDirectory* sd = od->GetDirectory(s.name.c_str()) != nullptr ? od->GetDirectory(s.name.c_str()) : od->mkdir(s.name.c_str());
+						sd->cd();
+						original(*comp.original, fmt::format("{}_{}", q, comp.hist), comp.hist, comp.file, fmt::format("background {} of {}", q, s.name));
+					}
+				}
+			}
 			if (set.backgrounds[k]) {
 				dir("background")->cd();
 				SegmentHist(s, s.name, "the background of " + s.name + " as fitted (the fixed components and the free scales)", bgfit)->Write();
@@ -1046,9 +1080,30 @@ namespace Bayesian {
 				stack.Write();
 			}
 		}
-		TNamed("config", c.text.c_str()).Write();
+		// info/ : the config, the command, the float warnings and the result, as text (TMacro : Print() shows them,
+		// SaveSource() writes them out, info/config as a yaml that runs again)
+		auto text = [&](const char* name, const char* title, const std::vector<std::string>& lines) {
+			dir("info")->cd();
+			TMacro t(name, title);
+			for (const auto& l : lines) {
+				t.AddLine(l.c_str());
+			}
+			t.Write();
+		};
+		{
+			std::vector<std::string> lines;
+			std::string line;
+			std::istringstream in(c.text);
+			while (std::getline(in, line)) {
+				lines.push_back(line);
+			}
+			text("config", ("the yaml config as it was read (" + c.path + ")").c_str(), lines);
+		}
+		if (not c.command.empty()) {
+			text("command", "the command line", {c.command});
+		}
 		if (not u.floatwarnings.empty()) {
-			TNamed("float_bins", fmt::format("{}", fmt::join(u.floatwarnings, "\n")).c_str()).Write();
+			text("float_bins", "the counts a float cannot hold, one line per spectrum or background", u.floatwarnings);
 		}
 		std::string per;
 		for (size_t k = 0; k < segs.size(); ++k) {
@@ -1060,7 +1115,20 @@ namespace Bayesian {
 		if (u.priorchi2 > 0.0) {
 			per += fmt::format(" ; the priors add {:.6g} to chi2", u.priorchi2);
 		}
-		TNamed("result", (fmt::format("{} iterations, stopped by {} ; {} {:.8g}, ndf {} (at the end in double : Pearson chi2 {:.8g}, Poisson deviance {:.8g}) ; {} response functions, {} measured cells{}{}", r.iterations, r.stop, u.deviance ? "the Poisson deviance" : "chi2 (Pearson)", r.chi2.back(), r.ndf, u.pearsonchi2, u.poissondeviance, m, set.Size(), per, u.replicas > 0 ? fmt::format(" ; errors from {} replicas{}", u.replicas, u.startspread > 1.0 ? fmt::format(", each from its own start (StartSpread {})", u.startspread) : std::string()) : std::string()) + (c.prior.given ? fmt::format(" ; started from Prior {} of {}{}", c.prior.ref.hist, c.prior.ref.file, u.priorfloored > 0 ? fmt::format(", {} levels at its floor", u.priorfloored) : std::string()) : std::string()) + LevelsText(c, set)).c_str()).Write();
+		{
+			// one line per part of the result (the parts of the one line it was, " ; " between them)
+			const std::string result = (fmt::format("{} iterations, stopped by {} ; {} {:.8g}, ndf {} (at the end in double : Pearson chi2 {:.8g}, Poisson deviance {:.8g}) ; {} response functions, {} measured cells{}{}", r.iterations, r.stop, u.deviance ? "the Poisson deviance" : "chi2 (Pearson)", r.chi2.back(), r.ndf, u.pearsonchi2, u.poissondeviance, m, set.Size(), per, u.replicas > 0 ? fmt::format(" ; errors from {} replicas{}", u.replicas, u.startspread > 1.0 ? fmt::format(", each from its own start (StartSpread {})", u.startspread) : std::string()) : std::string()) + (c.prior.given ? fmt::format(" ; started from Prior {} of {}{}", c.prior.ref.hist, c.prior.ref.file, u.priorfloored > 0 ? fmt::format(", {} levels at its floor", u.priorfloored) : std::string()) : std::string()) + LevelsText(c, set));
+			std::vector<std::string> parts;
+			for (size_t from = 0;;) {
+				const size_t at = result.find(" ; ", from);
+				parts.push_back(result.substr(from, at == std::string::npos ? std::string::npos : at - from));
+				if (at == std::string::npos) {
+					break;
+				}
+				from = at + 3;
+			}
+			text("result", "the iterations, why it stopped, chi2 and ndf, per spectrum, the scales, the priors (the lines joined by \" ; \" are the one line of older outputs)", parts);
+		}
 		f->Close();
 	}
 

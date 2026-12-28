@@ -2,9 +2,12 @@
 #define __RESPONSE_SET_HPP__
 
 #include <algorithm>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
+
+class TH1;
 
 namespace Bayesian {
 	struct Config;
@@ -103,6 +106,8 @@ namespace Bayesian {
 		bool resample = true;
 		/// its histogram is a TH1F / TH2F : its counts were stored as float in the file
 		bool storedfloat = false;
+		/// the histogram as read, whole (with Output.Originals)
+		std::shared_ptr<const TH1> original;
 	};
 
 	/// one measured spectrum : its cut cells are entries offset .. offset + cells.size() - 1 of the measured vector
@@ -172,6 +177,8 @@ namespace Bayesian {
 			std::vector<double> excludeddata, excludedresponse;
 			/// per segment : whether it has a background
 			std::vector<bool> backgrounds;
+			/// per segment : the data histogram as read, whole (with Output.Originals, else empty)
+			std::vector<std::shared_ptr<const TH1>> originals;
 
 		private:
 			std::vector<double> Data;
